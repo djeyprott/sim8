@@ -18,7 +18,8 @@ produces nonsense rivers), then is aggregated to cells:
 Sections written:
     DOWN  i32  downstream cell; -1 = flows to the sea (at -130 m) or ends in a sink
     TOPO  i32  all cells ordered so every cell comes before its downstream cell
-    UPAR  f32  upstream catchment area at the cell's outlet, km^2
+    UPAR  f32  upstream catchment area, km^2: land area (at -130 m) of the cell and
+               everything upstream of it on the DOWN graph
     RORD  u8   Strahler stream order on the cell graph (1 = headwater)
 
 Usage:
@@ -374,6 +375,15 @@ def main():
         raise RuntimeError("cycles remain after repair")
     order_cells = topo_order(down)
     rord = strahler(down, order_cells)
+
+    # Catchment area on the cell graph itself (land area at the low stand, summed
+    # downstream), so it always agrees with DOWN. A cell that a big river only
+    # clips at a corner would otherwise inherit that river's pixel-level catchment.
+    from bake_elevation import land_fraction
+    upar = s["AREA"].astype(np.float64) * land_fraction(s["HYPS"], SEA_LEVEL)
+    for c in order_cells:
+        if down[c] >= 0:
+            upar[down[c]] += upar[c]
     print(f"cells: {int(has.sum())} with land at {SEA_LEVEL:.0f} m; non-neighbour links {len(non_nbr)}; "
           f"cycles broken {len(cycles)} ({time.time() - t0:.1f}s)")
 

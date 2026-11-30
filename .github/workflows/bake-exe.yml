@@ -36,7 +36,7 @@ jobs:
           pyinstaller --onefile --name sim8-bake --paths bake \
             --collect-all global_land_mask --collect-all netCDF4 --collect-all cftime \
             --collect-submodules numba --collect-all llvmlite \
-            --hidden-import matplotlib.backends.backend_agg \
+            --hidden-import matplotlib.backends.backend_agg --hidden-import PIL.TiffImagePlugin \
             bake/sim8_bake.py
 
       - name: Check the exe bakes the same world
@@ -67,7 +67,7 @@ jobs:
           gh release delete latest --cleanup-tag --yes || true
           gh release create latest --title "sim8 baker (latest build)" --notes-file notes.md --target "$GITHUB_SHA" \
             dist/sim8-bake.exe \
-            work/world_f77.s8w work/world_f77_elevation.png work/world_f77_rivers.png work/grid_f77.png \
+            work/world_f77.s8w work/world_f77_elevation.png work/world_f77_rivers.png work/world_f77_climate.png work/grid_f77.png \
             work/data/etopo2022_4arcmin.nc work/data/ne_10m_rivers_lake_centerlines.geojson \
             work/data/YDS_v1_10m.zip work/data/EH_v1_10m.zip work/data/MH_v1_10m.zip \
             work/data/LH_v1_10m.zip work/data/CHELSA_cur_V1_2B_r10m.zip

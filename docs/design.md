@@ -1371,20 +1371,20 @@ N = cells, V = corners (2N − 4), E = edges (3N − 6), K = climate snapshots. 
 | `CFLG` | u32 | N | Cell flags: fault zone, volcano, river-shift prone, inland depression | Planned |
 | `DOWN` | i32 | N | Downstream cell (−1 = reaches the sea at −130 m, or ends in an inland sink) | Written |
 | `TOPO` | i32 | N | All cells ordered so each comes before its downstream cell | Written |
-| `UPAR` | f32 | N | Upstream catchment area at the cell's outlet, km² | Written |
+| `UPAR` | f32 | N | Catchment area, km²: land area at −130 m of the cell plus everything upstream on the `DOWN` graph | Written |
 | `RORD` | u8 | N | Strahler stream order on the cell graph (1 = headwater) | Written |
 | `RGID` | i32 | N | Region id per cell | Planned |
 | `RGMR` | i32 | regions | Macro-region per region | Planned |
 | `RSRC` | u32 × 3 | deposits | Sparse (cell, resource id, abundance) | Planned |
 | `SPCM` | u64 | N | Wild species bitmask (up to 64 species) | Planned |
-| `CYRS` | i32 | K | Snapshot years (negative = BCE) | Planned |
-| `TMEA` | i16 | K·N | Mean temperature, 0.01 °C, laid out \[K\]\[N\] | Planned |
-| `TAMP` | i16 | K·N | Seasonal temperature amplitude, 0.01 °C | Planned |
-| `PANN` | u16 | K·N | Annual precipitation, mm | Planned |
-| `PSEA` | u8 | K·N | Precipitation seasonality (0–255) | Planned |
+| `CYRS` | i32 | K | Snapshot years (negative = BCE); currently −10350, −8063, −4313, −300, 1996 | Written |
+| `TMEA` | i16 | K·N | Mean annual temperature, 0.01 °C, laid out \[K\]\[N\] | Written |
+| `TAMP` | i16 | K·N | Seasonal temperature amplitude (half the warmest-minus-coldest-quarter range), 0.01 °C | Written |
+| `PANN` | u16 | K·N | Annual precipitation, mm | Written |
+| `PSEA` | u8 | K·N | Precipitation seasonality: coefficient of variation in %, capped at 255 | Written |
 | `ICEF` | u8 | K·N | Ice-sheet fraction (0–255) | Planned |
 | `SLYR` / `SLVL` | i32 / f32 | samples | Sea-level curve: year, metres relative to present | Planned |
-| `META` | bytes | — | JSON: provenance and licenses, units, grid statistics, pentagon placement, elevation source, land areas, river method and inland sinks | Written |
+| `META` | bytes | — | JSON: provenance and licenses, units, grid statistics, pentagon placement, elevation source, land areas, river method and inland sinks, climate snapshots and runoff model | Written |
 
 **Size:** at \~100 km cells (N ≈ 59k) the grid sections are about 9.5 MB. Adding 24 climate snapshots (one per 500 years) adds about 11 MB, so a full world file should be roughly 25 MB.
 
@@ -1490,9 +1490,10 @@ It runs in about 12 seconds (numba for the pixel loops).
 
 **Known limitations:**
 
-- **Dry regions show channels everywhere** (Sahara, Arabia, central Australia). Catchment area is not discharge; once climate is baked, discharge (rainfall routed down `TOPO`) will make desert wadis carry little or no water.
-- **Arid interior basins** that aren't in the sink list drain to the sea, which inflates a few catchments (Tigris–Euphrates, Paraná). The climate step can decide endorheic basins from water balance instead of a fixed list.
+- **Dry regions show channels everywhere** in the catchment-area preview (Sahara, Arabia, central Australia). That is catchment, not flow: with climate baked, present-day discharge leaves desert channels dry (see "Climate baking step").
+- **Arid interior basins** that aren't in the sink list drain to the sea, which inflates a few catchments (Tigris–Euphrates, Paraná). The climate data could decide endorheic basins from water balance instead of a fixed list.
 - **Inland depressions** below sea level (Caspian, Dead Sea, Qattara, Turpan) currently count as sea in `land_fraction`. A planned `CFLG` "inland depression" flag will keep them from flooding unless connected to the ocean.
+- **Catchment areas are computed on the cell graph** (not from pixels), so `UPAR` always agrees with `DOWN`; a cell that a big river only clips at a corner no longer inherits that river's catchment.
 
 **Run order:**
 
@@ -1501,3 +1502,45 @@ It runs in about 12 seconds (numba for the pixel loops).
 3. `python bake_elevation.py grid_f77.s8w data/etopo2022_4arcmin.nc world_f77.s8w`
 4. `python bake_rivers.py world_f77.s8w data/etopo2022_4arcmin.nc world_f77.s8w --burn data/ne_10m_rivers_lake_centerlines.geojson`
 5. `python test_grid.py`, `test_elevation.py`, `test_rivers.py` on `world_f77.s8w`
+
+## Climate baking step
+
+`bake/bake_climate.py` adds `CYRS`, `TMEA`, `TAMP`, `PANN` and `PSEA`; `bake/test_climate.py` checks them and river discharge; `bake/preview_climate.py` renders maps.
+
+**Source:** PaleoClim (Brown et al. 2018, *Scientific Data*, CC BY 4.0) bioclimatic variables at 10 arc-minutes, plus present day from CHELSA (Karger et al. 2017). The files are downloaded by the GitHub build and attached to the `latest` release.
+
+| Snapshot | Period (thousand years before 1950) | Stored year |
+| --- | --- | --- |
+| Younger Dryas | 12.9–11.7 | −10350 |
+| Early Holocene | 11.7–8.326 | −8063 |
+| Mid Holocene | 8.326–4.2 | −4313 |
+| Late Holocene | 4.2–0.3 | −300 |
+| Present (CHELSA 1979–2013) | — | 1996 |
+
+**Method:**
+
+- Per cell, area-weighted means over the land pixels it contains: mean temperature (`bio_1`), amplitude = (warmest quarter − coldest quarter) / 2, annual precipitation (`bio_12`), precipitation seasonality (`bio_15`).
+- **Cells with no data** (open ocean, and shelves a given period treats as sea) are filled from the 8 nearest cells with data, inverse-distance weighted, temperatures corrected for elevation at 6.5 °C/km. The Younger Dryas source already includes the exposed shelves.
+- The game blends linearly between snapshots and adds the seeded climate-noise layers on top.
+
+**Runoff and discharge** (reference implementation in `bake_climate.py`, for the game to mirror):
+
+- Potential evapotranspiration from Holdridge: 58.93 × biotemperature, with months modelled as a sinusoid of the mean and amplitude.
+- Actual evapotranspiration from the Turc–Pike / Budyko curve, AET = P / (1 + (P/PET)ⁿ)^(1/n), with **n = 3** chosen by fitting 20 major rivers.
+- Runoff = P − AET; discharge = runoff × land area, summed down `TOPO`.
+
+**Results at f = 77:**
+
+- Younger Dryas land average 3.3 °C colder than today; 8.5 °C colder in Denmark; coldest over the remaining Laurentide ice.
+- Mid Holocene wetter across the Sahel and monsoon belt (southern Sahara 155 mm vs 46 mm today).
+- Global runoff today 40,300 km³/yr (observed about 40,000).
+- **20 of 22 major rivers' present-day discharge within 2× of observed:** Amazon 0.85, Congo 1.21, Yangtze 1.02, Mackenzie 1.00, Orinoco 1.03, Danube 1.03, Ganges–Brahmaputra 0.83, Indus 0.84, Volga 1.13. Desert channels carry almost nothing.
+- All checks pass; the step runs in about 3 seconds.
+
+**Known limitations:**
+
+- **Only 5 snapshots;** finer time steps (CHELSA-TraCE21k, one per century) are possible later but much larger.
+- **The Green Sahara is weak:** the source climate model (HadCM3) underestimates the African Humid Period, a known bias. The game's noise layers, or a tuned adjustment, can strengthen it.
+- **The present-day snapshot includes modern warming;** the game ends in 1800, so late-game climate is slightly too warm (no Little Ice Age).
+- **The Nile comes out 3.5× too high,** because there are no channel evaporation losses (the real Nile loses most of its water in the Sudd and the desert). Mekong 0.47.
+- **No ice sheets or sea-level curve yet** (`ICEF`, `SLYR`/`SLVL`): the next step.

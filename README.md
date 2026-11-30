@@ -25,11 +25,14 @@ individually:
     python make_grid.py --frequency 77 --land-raster data/etopo2022_4arcmin.nc --out grid_f77.s8w --preview grid_f77.png
     python bake_elevation.py grid_f77.s8w data/etopo2022_4arcmin.nc world_f77.s8w
     python bake_rivers.py world_f77.s8w data/etopo2022_4arcmin.nc world_f77.s8w --burn data/ne_10m_rivers_lake_centerlines.geojson
+    python bake_climate.py world_f77.s8w data world_f77.s8w
     python test_grid.py world_f77.s8w
     python test_elevation.py world_f77.s8w
     python test_rivers.py world_f77.s8w
+    python test_climate.py world_f77.s8w
     python preview_world.py world_f77.s8w world_f77_elevation.png
     python preview_rivers.py world_f77.s8w world_f77_rivers.png
+    python preview_climate.py world_f77.s8w world_f77_climate.png
 
 | Script | What it does |
 |---|---|
@@ -37,8 +40,9 @@ individually:
 | `make_grid.py` | Geodesic hex grid (10f²+2 cells) with the 12 pentagons placed in deep ocean |
 | `bake_elevation.py` | Per-cell elevation quantiles, mean and ruggedness; `land_fraction()` at any sea level |
 | `bake_rivers.py` | Drainage from elevation (stream burning, depression filling, 21 inland sinks): downstream cell, catchment, stream order |
-| `test_grid.py`, `test_elevation.py`, `test_rivers.py` | Topology, geometry, elevation and river checks (rivers against 22 major basins) |
-| `preview_world.py`, `preview_rivers.py` | Elevation / glacial-coastline and river-network previews |
+| `bake_climate.py` | Five climate snapshots (Younger Dryas to present) from PaleoClim/CHELSA; runoff and discharge model |
+| `test_grid.py`, `test_elevation.py`, `test_rivers.py`, `test_climate.py` | Checks, including 22 major rivers' catchment areas and discharge |
+| `preview_world.py`, `preview_rivers.py`, `preview_climate.py` | Elevation, river and climate previews |
 | `sim8_bake.py` | One command for the whole pipeline (this is what the exe runs) |
 | `fetch_data.py` | Downloads ETOPO 2022 (4 arc-min), Natural Earth river lines and PaleoClim climate into `bake/data/` |
 
@@ -48,6 +52,8 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
 
 ![River network](docs/images/world_f77_rivers.png)
 
+![Climate](docs/images/world_f77_climate.png)
+
 ## Status
 
 - Grid at ~100 km cells: 59,292 cells, areas within ~14%, all 12 pentagons in deep ocean, fully ocean even at glacial sea level.
@@ -55,4 +61,7 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
   +21.4 M km² at the glacial low stand (−120 m).
 - Rivers: 20 of 22 major basins within 0.65–1.5× of published catchment areas (Amazon 0.98, Congo 1.02,
   Nile 1.19, Mississippi 0.91, Danube 0.98); glacial-era rivers such as the Channel River appear on their own.
-- Next: climate snapshots, then discharge.
+- Climate: 5 snapshots (Younger Dryas, Early/Mid/Late Holocene, present). Younger Dryas land 3.3 °C colder
+  than today; global runoff 40,300 km³/yr (observed ~40,000); 20 of 22 major rivers' discharge within 2× of
+  observed (Nile too high: no evaporation losses yet).
+- Next: sea-level curve and ice sheets, then soils, resources and wild species.
