@@ -100,11 +100,16 @@ def cell_elevation(cell_pos, lat, lon, z):
 
 
 def land_fraction(hyps, sea_level):
-    """Fraction of each cell's area above sea_level (m), from the HYPS quantiles."""
-    hyps = np.asarray(hyps, dtype=np.float64)
-    below = np.empty(len(hyps))
-    for i, h in enumerate(hyps):
-        below[i] = np.interp(sea_level, h, QUANTILES, left=0.0, right=1.0)
+    """Fraction of each cell's area above sea_level (m), from the HYPS quantiles (vectorised)."""
+    h = np.asarray(hyps, dtype=np.float64)
+    i = (h <= sea_level).sum(axis=1)                 # quantiles at or below sea level
+    below = np.where(i >= len(QUANTILES), 1.0, 0.0)
+    mid = (i > 0) & (i < len(QUANTILES))
+    r = np.arange(len(h))[mid]
+    j = i[mid]
+    lo, hi = h[r, j - 1], h[r, j]
+    t = (sea_level - lo) / (hi - lo)                 # hi > sea_level >= lo, so hi > lo
+    below[mid] = QUANTILES[j - 1] + t * (QUANTILES[j] - QUANTILES[j - 1])
     return 1.0 - below
 
 

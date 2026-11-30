@@ -9,10 +9,14 @@ Two stages, so the large source files never need to leave the machine that
 downloaded them:
 
 1. extract: the raw files -> one compact file (ice6g_c_derived.npz) with, per
-   age, the grounded-ice mask (bit-packed) and the global sea level. Sea level
-   is the median change of seafloor depth over deep, ice-free, far-field ocean,
-   which removes most of the local glacial rebound signal.
-2. bake: compact file -> per-cell sections.
+   age, the grounded-ice and land masks (bit-packed) and a far-field sea-level
+   estimate (median change of seafloor depth over deep, ice-free ocean).
+2. bake: compact file -> per-cell sections. The far-field estimate runs ~20%
+   shallow (the seafloor itself sinks under the added water), so the stored sea
+   level is instead calibrated on coastlines: for each age, the single sea level
+   at which this world's ice-free land area changes from today's by the same
+   amount as ICE-6G_C's ice-free land area. That keeps the game's coastlines
+   consistent with ICE-6G_C's.
 
     ICYR  i32           ice/sea-level sample years (negative = BCE), oldest first
     ICEF  u8  [KI][N]   grounded-ice fraction of each cell, 0-255
@@ -67,7 +71,7 @@ def extract(raw_dir, out_path):
     lat, lon, topo0, land0, ice0 = _read(raw_dir / ice_file(0.0))
     LAT = np.broadcast_to(lat[:, None], topo0.shape)
     far_field = (topo0 < -1000) & ~ice0 & ~land0 & (np.abs(LAT) < 50)
-    ages, levels, masks = [], [], []
+    ages, levels, masks, lands = [], [], [], []
     for age in AGES_KA:
         path = raw_dir / ice_file(age)
         if not path.exists():
@@ -80,9 +84,11 @@ def extract(raw_dir, out_path):
         ages.append(age)
         levels.append(level)
         masks.append(np.packbits(grounded.ravel()))
+        lands.append(np.packbits(land.ravel()))
         print(f"  {age:5.1f} ka: sea level {level:7.1f} m, grounded ice {grounded.mean() * 100:5.2f}% of pixels")
     np.savez_compressed(out_path, ages_ka=np.array(ages), sea_level=np.array(levels),
-                        lat=lat, lon=lon, shape=np.array(topo0.shape), ice=np.stack(masks))
+                        lat=lat, lon=lon, shape=np.array(topo0.shape), ice=np.stack(masks),
+                        land=np.stack(lands))
     return out_path
 
 
@@ -105,9 +111,12 @@ def bake(world_in, derived, world_out):
     for k in range(len(ages)):
         m = np.unpackbits(d["ice"][k], count=shape[0] * shape[1]).astype(bool)
         icef[k] = np.bincount(cell, weights=w * m, minlength=n) / np.maximum(wsum, 1e-12)
+    far_field = levels.copy()
+    if "land" in d.files:
+        levels = calibrate_sea_level(d, shape, LAT, s, icef, ages)
     years = np.array([year_of(a) for a in ages], dtype=np.int32)
     order = np.argsort(years)
-    years, levels, icef = years[order], levels[order], icef[order]
+    years, levels, icef, far_field = years[order], levels[order], icef[order], far_field[order]
     update_world(world_in, world_out, [
         Section("ICYR", years),
         Section("ICEF", np.clip(np.round(icef * 255), 0, 255).astype(np.uint8).ravel()),
@@ -120,13 +129,49 @@ def bake(world_in, derived, world_out):
             "years": years.tolist(),
             "sea_level_m": [round(float(x), 2) for x in levels],
             "ice": "grounded ice (ice mask and land mask) area fraction per cell, [KI][N]",
-            "sea_level_method": "median change of seafloor depth over deep (<-1000 m), ice-free ocean within 50 deg "
-                                "of the equator, relative to the present",
+            "sea_level_method": "calibrated so this world's ice-free land area changes from today's by the same "
+                                "amount as ICE-6G_C's ice-free land area" if "land" in d.files else
+                                "far-field seafloor estimate (no land masks in the derived file)",
+            "far_field_estimate_m": [round(float(x), 2) for x in far_field],
         }
     })
     print(f"  {len(years)} ice/sea-level samples, {years[0]} .. {years[-1]}; "
           f"sea level {levels[0]:.1f} m .. {levels[-1]:.1f} m")
     print(f"wrote {world_out} ({time.time() - t0:.1f}s)")
+
+
+def calibrate_sea_level(d, shape, LAT, s, icef, ages):
+    """For each age, the sea level at which this world's ice-free land area differs from
+    today's by as much as ICE-6G_C's does."""
+    from bake_elevation import land_fraction
+    lat = d["lat"]
+    dlat = abs(lat[1] - lat[0])
+    dlon = abs(d["lon"][1] - d["lon"][0])
+    px_area = (dlat * 111.32) * (dlon * 111.32 * np.cos(np.radians(LAT))).ravel()
+    hyps = s["HYPS"].astype(np.float64)
+    area = s["AREA"].astype(np.float64)
+    npx = shape[0] * shape[1]
+
+    def ice6g_free_land(k):
+        land = np.unpackbits(d["land"][k], count=npx).astype(bool)
+        ice = np.unpackbits(d["ice"][k], count=npx).astype(bool)
+        return px_area[land & ~ice].sum()
+
+    present = int(np.argmin(ages))
+    ref6 = ice6g_free_land(present)
+    ours0 = (area * land_fraction(hyps, 0.0) * (1 - icef[present])).sum()
+    out = np.empty(len(ages))
+    for k in range(len(ages)):
+        target = ours0 + (ice6g_free_land(k) - ref6)
+        lo, hi = -160.0, 30.0                      # land area falls as sea level rises
+        for _ in range(40):
+            mid = 0.5 * (lo + hi)
+            if (area * land_fraction(hyps, mid) * (1 - icef[k])).sum() > target:
+                lo = mid
+            else:
+                hi = mid
+        out[k] = 0.5 * (lo + hi)
+    return out
 
 
 def main():
