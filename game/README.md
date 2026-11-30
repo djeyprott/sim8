@@ -1,7 +1,7 @@
 # sim8 game (C++)
 
-Phases 0 and 3 of the build plan: the engine skeleton, the world-file loader, the
-climate with all its noise layers, forager population and migration, and the app.
+Phases 0, 3 and 4 of the build plan: the engine skeleton, the world-file loader, the
+random climate, forager population and migration, farming, herding and settlements, and the app.
 
 | Path | What it is |
 |---|---|
@@ -13,6 +13,8 @@ climate with all its noise layers, forager population and migration, and the app
 | `src/world/world.*` | Loads `.s8w`: checksums, all sections, land fraction, sea level, ice and climate interpolation |
 | `src/sim/simulation.*` | State, monthly tick, saves, and the climate system (baked snapshots + drift, weather, megadroughts, volcanic winters, linked oscillations) |
 | `src/sim/population.cpp` | Forager groups: capacity, growth, famine, drift, folk migrations, daughter cultures, the start of 10,000 BCE |
+| `src/sim/farming.*` | Species roles, crop and herd envelopes, farm and herd capacity |
+| `src/sim/climate.*` | The global climate: palette of real states, Earth's path, ice equilibrium |
 | `src/sim/events.*` | The event log with causes (the seed of the Phase 2 chronicle) |
 | `src/sim/stats.*` | Totals by continent for reports |
 | `src/app/*` | `sim8`: GLFW + OpenGL + Dear ImGui docking app with map modes, inspector, time controls, profiler |

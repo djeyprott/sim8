@@ -1277,6 +1277,15 @@ Modelled **explicitly as an institution** and described matter-of-factly:
 
 **Done when:** farming hearths emerge, farming crosses Europe in roughly the right window, and the all-knobs-at-zero check mostly reproduces the real hearths.
 
+**Status (Nov 2026): done**, with real species placement (the shuffle option comes later).
+
+- **Species:** the 45 baked wild species each get a role (staple crop, side crop, herd animal, farm animal, or no effect yet), a climate envelope and a domestication difficulty. Dogs are known from the start.
+- **Domestication:** cultures build progress on wild species around them. Progress grows with rich land that lets foragers stay put, crowding, and a warm, stable global climate, with seeded luck per culture and species. Livestock is tamed only by people who already farm or herd; the horse and reindeer are the exceptions.
+- **Knowledge travels with people:** each group carries the species it knows. Crowded farmers move into new land nearby, and groups in the same cell learn from farmers and herders (about 1% a year). Small groups absorbed into others do not pass on crops.
+- **Ways of life:** foraging, fishing, farming, herding. Specialised herding happens only where no crop grows; elsewhere herds are part of mixed farming. Farmers take the arable land (about a third of usable land, 0.7 people/km² at the best fit, plus floodplains on big rivers), herders the pasture, foragers what's left. Foragers outnumbered by farmers marry in; foragers at the farming frontier drift away or are absorbed rather than founding new peoples. Farmers grow at most 1% a year and keep about six months of stores.
+- **Settlements:** rank-size over villages of about 150 people, flattened for early societies. A settlement becomes an entity past 1,000 people and is abandoned below 400.
+- **Results:** in the batch runner (typical run) the first domestication comes around 8000 BCE, with 8–9 independent hearths. Half of Europe farms around 4000 BCE, and the world holds 30–40 million people by 1000 BCE. On the Earth-like setting the first domestications land where they really did: barley and wheat in the Fertile Crescent, squash and maize in Mexico, rice and millet in China, taro in New Guinea, sheep, goats and cattle in the Zagros, pearl millet in the Sahel, manioc in Amazonia, the Eastern Woodlands crops in North America, and potato in the Andes. Some come late: sorghum, potato and the llama.
+
 ### Phase 5 — Culture and language
 
 - Culture traits, group deviation vectors, drift, splits, assimilation, hybrid cultures.

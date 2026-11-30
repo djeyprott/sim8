@@ -105,4 +105,11 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
 
   ![A free-climate game in 4850 BCE: ice has regrown over Alaska and western Canada, sea level -75 m](docs/images/app_climate_ice_returns.png)
 
-- Next: Phase 4, farming and settlements (domestication, the spread of farming, herding).
+- Game Phase 4: farming. Cultures domesticate the wild species around them (real placement), farming
+  spreads by farmers moving and neighbours learning, herders take the dry grasslands, and villages
+  grow into settlements. In a typical run there are 8-9 independent farming hearths, farming reaches
+  half of Europe around 4000 BCE, and the world holds 30-40 million people by 1000 BCE.
+
+  ![Ways of life in 4183 BCE (Earth-like setting): farmers in yellow, herders orange, foragers brown, fishers blue; dots are settlements](docs/images/app_phase4_ways_of_life.png)
+
+- Next: Phase 5, culture, language and religion; and Phase 2, the chronicle browser.
