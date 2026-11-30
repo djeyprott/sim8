@@ -50,7 +50,7 @@ def main(path):
 
     check(f"{k} snapshots in increasing time order {list(years)}", k == 8 and np.all(np.diff(years) > 0))
     lgm, yds, mh = (int(np.where(years == y)[0][0]) for y in (-19050, -10350, -4313))
-    check("temperatures within -65..40 C", T.min() > -65 and T.max() < 40)
+    check(f"temperatures within -80..40 C ({T.min():.0f}..{T.max():.0f}; ice-age ice sheets reach -70)", T.min() > -80 and T.max() < 40)
     check("amplitudes non-negative and below 40 C", A.min() >= 0 and A.max() < 40)
     check("precipitation within 0..12,000 mm", P.min() >= 0 and P.max() < 12000)
 
