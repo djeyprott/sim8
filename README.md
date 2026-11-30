@@ -15,9 +15,9 @@ Requires Python 3.10+.
 
     cd bake
     pip install -r requirements.txt
-    python fetch_data.py
-    python make_grid.py --frequency 77 --land-raster data/earth-topography-10arcmin.nc --out grid_f77.s8w --preview grid_f77.png
-    python bake_elevation.py grid_f77.s8w data/earth-topography-10arcmin.nc world_f77.s8w
+    python fetch_data.py            # ETOPO 2022 at 4 arc-min (~58 MB); --fallback for a 2.7 MB 10 arc-min grid
+    python make_grid.py --frequency 77 --land-raster data/etopo2022_4arcmin.nc --out grid_f77.s8w --preview grid_f77.png
+    python bake_elevation.py grid_f77.s8w data/etopo2022_4arcmin.nc world_f77.s8w
     python test_grid.py world_f77.s8w
     python test_elevation.py world_f77.s8w
     python preview_world.py world_f77.s8w world_f77_elevation.png
@@ -37,6 +37,7 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
 
 ## Status
 
-- Grid at ~100 km cells: 59,292 cells, areas within ~14%, all 12 pentagons in deep ocean.
-- Elevation: land area 149.4 M km² today, +19.7 M km² at the glacial low stand (−120 m).
+- Grid at ~100 km cells: 59,292 cells, areas within ~14%, all 12 pentagons in deep ocean, fully ocean even at glacial sea level.
+- Elevation from ETOPO 2022 at 4 arc-minutes (~180 samples per cell): land area 148.4 M km² today,
+  +21.4 M km² at the glacial low stand (−120 m).
 - Next: rivers (downstream cells and catchments from elevation).

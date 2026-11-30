@@ -40,6 +40,10 @@ def load_raster(path, var=None):
     lat, lon, vals = z[lat_name].values, z[lon_name].values, z.values.astype(np.float32)
     if np.isclose(lon[-1] - lon[0], 360.0):         # drop the duplicated seam column
         lon, vals = lon[:-1], vals[:, :-1]
+    if lon.max() > 180.0:                            # 0..360 -> -180..180, kept sorted
+        lon = (lon + 180.0) % 360.0 - 180.0
+        order = np.argsort(lon)
+        lon, vals = lon[order], vals[:, order]
     desc = ds.attrs.get("title") or ds.attrs.get("description") or str(path)
     return lat, lon, vals, f"{desc} (variable '{var}', {len(lat)}x{len(lon)})"
 

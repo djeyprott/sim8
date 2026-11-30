@@ -1414,8 +1414,8 @@ The static sections load as-is into parallel arrays. Per-cell **dynamic** state 
 **Result at f = 77:**
 
 - 59,292 cells, \~99 km spacing, cell areas 7,877–8,952 km².
-- All 12 pentagons in deep ocean, at least \~130 km from the −130 m contour or any island, and fully ocean even at glacial sea level. The tightest are off north-west Australia and east of the Lesser Antilles (\~130 km), then the Sea of Japan and the Gulf of Guinea.
-- All topology checks pass (counts, Euler characteristic, symmetric neighbours, circumcentre corners, counter-clockwise rings, edge mapping, total area = Earth's surface). Generation takes about 10 seconds; f = 154 also passes.
+- All 12 pentagons in deep ocean, at least \~110 km from the −130 m contour or any island (using ETOPO 2022 at 4 arc-minutes), and fully ocean even at glacial sea level. The tightest are in the Sea of Japan, off north-west Australia and east of the Lesser Antilles (\~110 km).
+- All topology checks pass (counts, Euler characteristic, symmetric neighbours, circumcentre corners, counter-clockwise rings, edge mapping, total area = Earth's surface). Generation takes about 15 seconds; f = 154 also passes.
 
 ## Elevation baking step
 
@@ -1423,13 +1423,13 @@ The static sections load as-is into parallel arrays. Per-cell **dynamic** state 
 
 **Method:** every raster sample is assigned to its nearest cell centre (exact, since the grid is a spherical Voronoi diagram) and weighted by the area it covers (cos latitude). Each cell stores elevation at 17 area quantiles, the mean, and the standard deviation. A cell's land fraction at any sea level is read off its quantile curve, so coastal cells drown gradually as sea level rises.
 
-**Current source:** a 10 arc-minute ETOPO1 ice-surface grid (Fatiando project, GitHub), the only elevation data reachable from the workspace. It gives about 21–50 samples per cell. Coastlines and land fraction are good; **mountains are smoothed** (highest sample 6,082 m), so ruggedness is underestimated. **Swap in ETOPO 2022 (60 arc-second) later** by pointing the script at the bigger file; no code change is needed.
+**Current source:** ETOPO 2022 ice surface (NOAA NCEI), every 4th point of the 60 arc-second grid, i.e. 4 arc-minutes (\~58 MB, from NOAA's ERDDAP server). That gives about 140–180 samples per cell. Point-sampled peaks reach 7,343 m, so mountains are much sharper than with the earlier 10 arc-minute fallback grid (still supported via `fetch_data.py --fallback`). The full 60 arc-second file can be used later the same way; no code change is needed.
 
 **Results at f = 77:**
 
-- Land area 149.4 million km² at present sea level (Earth: about 149 million).
-- At −120 m (glacial low stand), +19.7 million km² of land: Doggerland, Beringia, the Sunda and Sahul shelves and the Patagonian shelf all emerge.
-- Tibetan plateau cell mean \~5,100 m; deep trenches present.
+- Land area 148.4 million km² at present sea level (Earth: about 149 million).
+- At −120 m (glacial low stand), +21.4 million km² of land: Doggerland, Beringia, the Sunda and Sahul shelves and the Patagonian shelf all emerge.
+- Tibetan plateau cell mean \~5,000 m; deepest cell floor −10,688 m.
 - All 12 checks pass, including that every pentagon stays fully ocean at −130 m.
 
 **Run order:**
