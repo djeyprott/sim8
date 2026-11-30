@@ -1,0 +1,75 @@
+// sim8_headless: run the simulation without a window.
+//
+//   sim8_headless --world world_f77.s8w [--years 100] [--threads N] [--seed S]
+//                 [--save out.sav] [--load in.sav] [--climate-strength 1.0]
+//
+// Prints timings per system and the final state hash (same seed => same hash,
+// on any thread count).
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <thread>
+
+#include "sim/simulation.h"
+
+using namespace sim8;
+
+int main(int argc, char** argv) {
+    std::string world_path, save_path, load_path;
+    int years = 100;
+    int threads = int(std::thread::hardware_concurrency());
+    uint64_t seed = 1;
+    ClimateParams climate;
+    for (int i = 1; i < argc; ++i) {
+        auto arg = [&](const char* name) { return std::strcmp(argv[i], name) == 0 && i + 1 < argc; };
+        if (arg("--world")) world_path = argv[++i];
+        else if (arg("--years")) years = std::atoi(argv[++i]);
+        else if (arg("--threads")) threads = std::atoi(argv[++i]);
+        else if (arg("--seed")) seed = std::strtoull(argv[++i], nullptr, 10);
+        else if (arg("--save")) save_path = argv[++i];
+        else if (arg("--load")) load_path = argv[++i];
+        else if (arg("--climate-strength")) climate.strength = std::atof(argv[++i]);
+        else {
+            std::fprintf(stderr, "usage: sim8_headless --world FILE [--years N] [--threads N] [--seed S] "
+                                 "[--save FILE] [--load FILE] [--climate-strength X]\n");
+            return 2;
+        }
+    }
+    if (world_path.empty()) {
+        std::fprintf(stderr, "--world is required\n");
+        return 2;
+    }
+    if (threads < 1) threads = 1;
+    try {
+        auto t0 = std::chrono::steady_clock::now();
+        World world = World::load(world_path);
+        double load_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("world: %u cells, %d regions, %zu climate snapshots (loaded in %.0f ms)\n", world.n,
+                    world.regions(), world.cyrs.size(), load_ms);
+        Simulation sim(world, seed, threads, climate);
+        if (!load_path.empty()) {
+            sim.load(load_path);
+            std::printf("loaded %s at %s\n", load_path.c_str(), format_year(sim.year()).c_str());
+        }
+        auto t1 = std::chrono::steady_clock::now();
+        sim.run_years(years);
+        double run_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
+        std::printf("ran %d years on %d threads in %.2f s (%.1f ms per year); now %s, sea level %+.1f m\n", years,
+                    threads, run_s, years ? 1000.0 * run_s / years : 0.0, format_year(sim.year()).c_str(),
+                    sim.state().sea_level);
+        for (auto& s : sim.scheduler().systems())
+            std::printf("  %-12s runs %6llu  avg %7.3f ms  total %8.1f ms\n", s.name.c_str(),
+                        (unsigned long long)s.runs, s.runs ? s.total_ms / s.runs : 0.0, s.total_ms);
+        if (!save_path.empty()) {
+            sim.save(save_path);
+            std::printf("saved %s\n", save_path.c_str());
+        }
+        std::printf("hash %016llx\n", (unsigned long long)sim.hash());
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "error: %s\n", e.what());
+        return 1;
+    }
+    return 0;
+}

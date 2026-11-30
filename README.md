@@ -7,7 +7,9 @@ resources; procedural peoples, languages, religions, states and historical figur
 - **Design:** [docs/design.md](docs/design.md): every system, decision and the build plan.
 - **Baking tools:** [bake/](bake/): Python tools that turn real-world data into the
   game's binary world file (`.s8w`).
-- **Game:** C++ with Dear ImGui (not started; Phase 0 of the build plan).
+- **Game:** [game/](game/): C++ with Dear ImGui. Phase 0 (engine skeleton, world loader, map viewer,
+  climate system) is done; Windows builds are in the
+  [`game-latest` release](https://github.com/djeyprott/sim8/releases/tag/game-latest).
 
 ## Baking a world
 
@@ -88,4 +90,6 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
   ancestors of domesticated plants and animals (wheat in the Fertile Crescent, teosinte in the Balsas valley…).
 - Edge flags (rivers, navigable rivers, passes, straits) and 836 regions in 103 macro-regions.
   **Every planned world-file section is now baked.**
-- Next: Phase 0 of the game itself (C++ engine skeleton and world-file loader).
+- Game Phase 0: deterministic engine core (same hash on 1, 3 and 8 threads), world loader, saves,
+  regional climate drift, and the windowed app. 1,000 simulated years of climate take ~1 s.
+- Next: Phase 3, foragers (population and migration).

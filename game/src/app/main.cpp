@@ -1,0 +1,381 @@
+// sim8: the observer app. Phase 0 shell: map, time controls, cell inspector, profiler.
+//
+// The simulation runs on its own thread and publishes a snapshot after every
+// simulated year; the UI only ever reads the latest snapshot, so it stays at
+// full frame rate whatever the simulation speed.
+#include <GLFW/glfw3.h>
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "app/map_view.h"
+#include "imgui.h"
+#include "imgui_impl_glfw.h"
+#include "imgui_impl_opengl3.h"
+#include "imgui_internal.h"
+#include "sim/simulation.h"
+
+#ifndef GL_CLAMP_TO_EDGE
+#define GL_CLAMP_TO_EDGE 0x812F
+#endif
+
+using namespace sim8;
+
+namespace {
+
+struct Snapshot {
+    MapData map;
+    std::vector<SystemEntry> systems;
+    double years_per_second = 0;
+    uint64_t hash = 0;
+    uint64_t version = 0;
+};
+
+// Owns the Simulation; runs it on a background thread.
+class Runner {
+public:
+    Runner(const World& world, uint64_t seed, int threads) : sim_(world, seed, threads) { publish(0); }
+    ~Runner() { stop(); }
+
+    void start() { thread_ = std::thread([this] { loop(); }); }
+    void stop() {
+        quit_ = true;
+        if (thread_.joinable()) thread_.join();
+    }
+
+    std::atomic<bool> playing{false};
+    std::atomic<float> years_per_second{20.0f};   // target speed
+    std::atomic<int> step_years{0};
+
+    void request_save(const std::string& p) { std::lock_guard<std::mutex> l(cmd_mu_); save_ = p; }
+    void request_load(const std::string& p) { std::lock_guard<std::mutex> l(cmd_mu_); load_ = p; }
+    std::string message() { std::lock_guard<std::mutex> l(cmd_mu_); return message_; }
+
+    std::shared_ptr<const Snapshot> snapshot() {
+        std::lock_guard<std::mutex> l(snap_mu_);
+        return snap_;
+    }
+
+private:
+    void loop() {
+        auto last = std::chrono::steady_clock::now();
+        double owed = 0, measured = 0;
+        while (!quit_) {
+            handle_commands();
+            auto now = std::chrono::steady_clock::now();
+            double dt = std::chrono::duration<double>(now - last).count();
+            last = now;
+            int years = 0;
+            if (playing) {
+                owed = std::min(owed + dt * years_per_second.load(), 50.0);
+                years = int(owed);
+                owed -= years;
+            } else {
+                owed = 0;
+            }
+            years += step_years.exchange(0);
+            if (years == 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                continue;
+            }
+            auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < years && !quit_; ++i) sim_.run_years(1);
+            double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            if (took > 0) measured = 0.8 * measured + 0.2 * (years / took);
+            publish(measured);
+        }
+    }
+    void handle_commands() {
+        std::string save, load;
+        {
+            std::lock_guard<std::mutex> l(cmd_mu_);
+            save.swap(save_);
+            load.swap(load_);
+        }
+        try {
+            if (!save.empty()) { sim_.save(save); set_message("Saved " + save); }
+            if (!load.empty()) { sim_.load(load); set_message("Loaded " + load); publish(0); }
+        } catch (const std::exception& e) {
+            set_message(std::string("Error: ") + e.what());
+        }
+    }
+    void set_message(const std::string& m) { std::lock_guard<std::mutex> l(cmd_mu_); message_ = m; }
+    void publish(double yps) {
+        auto s = std::make_shared<Snapshot>();
+        const SimState& st = sim_.state();
+        s->map.year = sim_.year();
+        s->map.sea_level = st.sea_level;
+        s->map.temp = st.temp;
+        s->map.precip = st.precip;
+        s->map.land = st.land;
+        s->map.ice = st.ice;
+        s->map.drift_temp = st.drift_temp;
+        s->systems = sim_.scheduler().systems();
+        s->years_per_second = yps;
+        s->hash = sim_.hash();
+        std::lock_guard<std::mutex> l(snap_mu_);
+        s->version = snap_ ? snap_->version + 1 : 1;
+        snap_ = std::move(s);
+    }
+
+    Simulation sim_;
+    std::thread thread_;
+    std::atomic<bool> quit_{false};
+    std::mutex snap_mu_, cmd_mu_;
+    std::shared_ptr<const Snapshot> snap_;
+    std::string save_, load_, message_;
+};
+
+std::string find_world(int argc, char** argv) {
+    if (argc > 1) return argv[1];
+    for (const char* p : {"world_f77.s8w", "sim8_world/world_f77.s8w", "../bake/world_f77.s8w"})
+        if (std::filesystem::exists(p)) return p;
+    return "world_f77.s8w";
+}
+
+void default_layout(ImGuiID dockspace) {
+    ImGui::DockBuilderRemoveNode(dockspace);
+    ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
+    ImGui::DockBuilderSetNodeSize(dockspace, ImGui::GetMainViewport()->Size);
+    ImGuiID main = dockspace, left, bottom;
+    left = ImGui::DockBuilderSplitNode(main, ImGuiDir_Left, 0.22f, nullptr, &main);
+    bottom = ImGui::DockBuilderSplitNode(main, ImGuiDir_Down, 0.18f, nullptr, &main);
+    ImGui::DockBuilderDockWindow("Map", main);
+    ImGui::DockBuilderDockWindow("Inspector", left);
+    ImGui::DockBuilderDockWindow("Profiler", bottom);
+    ImGui::DockBuilderDockWindow("World", bottom);
+    ImGui::DockBuilderDockWindow("Time", bottom);
+    ImGui::DockBuilderFinish(dockspace);
+    if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(bottom)) node->SelectedTabId = ImHashStr("Time");
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (!glfwInit()) return 1;
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    GLFWwindow* window = glfwCreateWindow(1600, 950, "sim8: human history simulator", nullptr, nullptr);
+    if (!window) return 1;
+    glfwMakeContextCurrent(window);
+    glfwSwapInterval(1);
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    const bool first_run = !std::filesystem::exists("imgui.ini");
+    ImGui::StyleColorsDark();
+    ImGui_ImplGlfw_InitForOpenGL(window, true);
+    ImGui_ImplOpenGL3_Init("#version 330");
+
+    std::string world_path = find_world(argc, argv);
+    std::unique_ptr<World> world;
+    std::string load_error;
+    try {
+        world = std::make_unique<World>(World::load(world_path));
+    } catch (const std::exception& e) {
+        load_error = e.what();
+    }
+
+    std::unique_ptr<Runner> runner;
+    std::unique_ptr<MapView> map;
+    GLuint tex = 0;
+    std::vector<uint8_t> rgba;
+    uint64_t drawn_version = 0;
+    MapMode mode = MapMode::Terrain, drawn_mode = MapMode::Count;
+    int threads = std::max(1, int(std::thread::hardware_concurrency()) - 1);
+    uint64_t seed = 1;
+    char save_path[256] = "sim8_save.sav";
+    bool show_rivers = true;
+    int32_t hover = -1;
+
+    auto start_world = [&] {
+        runner = std::make_unique<Runner>(*world, seed, threads);
+        runner->start();
+        map = std::make_unique<MapView>(*world, 1440, 720);
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    };
+    if (world) start_world();
+
+    while (!glfwWindowShouldClose(window)) {
+        glfwPollEvents();
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplGlfw_NewFrame();
+        ImGui::NewFrame();
+        ImGuiID dockspace = ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport());
+        static bool layout_done = false;
+        if (first_run && !layout_done) { default_layout(dockspace); }
+        layout_done = true;
+
+        if (!world) {
+            ImGui::Begin("Map");
+            ImGui::TextWrapped("Could not load the world file '%s': %s", world_path.c_str(), load_error.c_str());
+            ImGui::TextWrapped("Put world_f77.s8w (from the sim8 release, or baked with sim8-bake.exe) next to "
+                               "sim8.exe, or pass its path on the command line.");
+            ImGui::End();
+        } else {
+            auto snap = runner->snapshot();
+            if (snap->version != drawn_version || mode != drawn_mode) {
+                map->render(mode, snap->map, rgba);
+                glBindTexture(GL_TEXTURE_2D, tex);
+                glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, map->width(), map->height(), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                             rgba.data());
+                drawn_version = snap->version;
+                drawn_mode = mode;
+            }
+
+            // --- Map
+            ImGui::Begin("Map");
+            for (int m = 0; m < int(MapMode::Count); ++m) {
+                if (m) ImGui::SameLine();
+                if (ImGui::RadioButton(map_mode_name(MapMode(m)), mode == MapMode(m))) mode = MapMode(m);
+            }
+            ImGui::SameLine();
+            ImGui::Checkbox("Navigable rivers", &show_rivers);
+            ImVec2 avail = ImGui::GetContentRegionAvail();
+            float scale = std::min(avail.x / map->width(), avail.y / map->height());
+            ImVec2 size(map->width() * scale, map->height() * scale);
+            ImVec2 origin = ImGui::GetCursorScreenPos();
+            ImGui::Image((ImTextureID)(intptr_t)tex, size);
+            hover = -1;
+            if (ImGui::IsItemHovered()) {
+                ImVec2 mp = ImGui::GetMousePos();
+                hover = map->cell_at(int((mp.x - origin.x) / scale), int((mp.y - origin.y) / scale));
+            }
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            if (show_rivers) {
+                const World& w = *world;
+                for (size_t e = 0; e < w.eflg.size(); ++e) {
+                    if (!(w.eflg[e] & 2)) continue;
+                    uint32_t a = uint32_t(w.edges[2 * e]), b = uint32_t(w.edges[2 * e + 1]);
+                    if (snap->map.land[a] < 0.5f || snap->map.land[b] < 0.5f) continue;
+                    if (snap->map.ice[a] >= 0.5f || snap->map.ice[b] >= 0.5f) continue;
+                    float ax, ay, bx, by;
+                    map->map_xy(a, ax, ay);
+                    map->map_xy(b, bx, by);
+                    if (std::fabs(ax - bx) > map->width() / 2) continue;
+                    dl->AddLine(ImVec2(origin.x + ax * scale, origin.y + ay * scale),
+                                ImVec2(origin.x + bx * scale, origin.y + by * scale), IM_COL32(40, 90, 200, 230),
+                                std::max(1.0f, 1.5f * scale));
+                }
+            }
+            ImGui::End();
+
+            // --- Time
+            ImGui::Begin("Time");
+            ImGui::Text("%s", format_year(snap->map.year).c_str());
+            ImGui::SameLine(160);
+            bool playing = runner->playing;
+            if (ImGui::Button(playing ? "Pause" : "Play")) runner->playing = !playing;
+            ImGui::SameLine();
+            if (ImGui::Button("+1 year")) runner->step_years += 1;
+            ImGui::SameLine();
+            if (ImGui::Button("+100 years")) runner->step_years += 100;
+            ImGui::SameLine();
+            float yps = runner->years_per_second;
+            ImGui::SetNextItemWidth(260);
+            if (ImGui::SliderFloat("years / second", &yps, 1.0f, 2000.0f, "%.0f", ImGuiSliderFlags_Logarithmic))
+                runner->years_per_second = yps;
+            ImGui::Text("Sea level %+.1f m    simulation speed when running %.0f years/s    state hash %016llx",
+                        snap->map.sea_level,
+                        snap->years_per_second, (unsigned long long)snap->hash);
+            ImGui::SetNextItemWidth(260);
+            ImGui::InputText("##save", save_path, sizeof save_path);
+            ImGui::SameLine();
+            if (ImGui::Button("Save")) runner->request_save(save_path);
+            ImGui::SameLine();
+            if (ImGui::Button("Load")) runner->request_load(save_path);
+            ImGui::SameLine();
+            ImGui::TextUnformatted(runner->message().c_str());
+            ImGui::End();
+
+            // --- Profiler
+            ImGui::Begin("Profiler");
+            if (ImGui::BeginTable("systems", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
+                ImGui::TableSetupColumn("System");
+                ImGui::TableSetupColumn("Runs");
+                ImGui::TableSetupColumn("Avg ms");
+                ImGui::TableSetupColumn("Last ms");
+                ImGui::TableHeadersRow();
+                for (auto& s : snap->systems) {
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn(); ImGui::TextUnformatted(s.name.c_str());
+                    ImGui::TableNextColumn(); ImGui::Text("%llu", (unsigned long long)s.runs);
+                    ImGui::TableNextColumn(); ImGui::Text("%.3f", s.runs ? s.total_ms / s.runs : 0.0);
+                    ImGui::TableNextColumn(); ImGui::Text("%.3f", s.last_ms);
+                }
+                ImGui::EndTable();
+            }
+            ImGui::Text("Frame %.1f ms (%.0f fps)", 1000.0f / io.Framerate, io.Framerate);
+            ImGui::End();
+
+            // --- Inspector
+            ImGui::Begin("Inspector");
+            if (hover >= 0) {
+                const World& w = *world;
+                uint32_t c = uint32_t(hover);
+                ImGui::Text("Cell %u   %.2f, %.2f", c, w.lat[c], w.lon[c]);
+                ImGui::Separator();
+                ImGui::Text("Land fraction  %.2f", snap->map.land[c]);
+                ImGui::Text("Ice            %.2f", snap->map.ice[c]);
+                ImGui::Text("Elevation      %d m (ruggedness %u m)", w.elev[c], w.rugg[c]);
+                ImGui::Text("Temperature    %.1f C", snap->map.temp[c]);
+                ImGui::Text("Precipitation  %.0f mm", snap->map.precip[c]);
+                ImGui::Text("Soil           class %u, fertility %u", w.soil[2 * c], w.soil[2 * c + 1]);
+                ImGui::Text("Catchment      %.0f km2 (order %u)", w.upar[c], w.rord[c]);
+                ImGui::Text("Region         %d (macro %d)", w.rgid[c], w.rgid[c] >= 0 ? w.rgmr[w.rgid[c]] : -1);
+                uint32_t f = w.cflg[c];
+                ImGui::Text("Flags         %s%s%s%s%s", f & 1 ? " fault" : "", f & 2 ? " volcano" : "",
+                            f & 4 ? " river-shift" : "", f & 8 ? " inland" : "", f & 96 ? " crossing" : "");
+                int species = 0;
+                for (uint64_t m = w.spcm[c]; m; m &= m - 1) ++species;
+                ImGui::Text("Wild species   %d", species);
+            } else {
+                ImGui::TextDisabled("Hover over the map");
+            }
+            ImGui::End();
+
+            ImGui::Begin("World");
+            ImGui::Text("%s", world_path.c_str());
+            ImGui::Text("%u cells, %d regions", world->n, world->regions());
+            ImGui::Text("%zu climate snapshots, %zu ice samples", world->cyrs.size(), world->icyr.size());
+            ImGui::Text("Seed %llu, %d simulation threads", (unsigned long long)seed, threads);
+            ImGui::TextDisabled("Baked by %s", world->baker_version.c_str());
+            ImGui::End();
+        }
+
+        ImGui::Render();
+        int fw, fh;
+        glfwGetFramebufferSize(window, &fw, &fh);
+        glViewport(0, 0, fw, fh);
+        glClearColor(0.1f, 0.1f, 0.12f, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        glfwSwapBuffers(window);
+    }
+
+    runner.reset();
+    if (tex) glDeleteTextures(1, &tex);
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplGlfw_Shutdown();
+    ImGui::DestroyContext();
+    glfwDestroyWindow(window);
+    glfwTerminate();
+    return 0;
+}

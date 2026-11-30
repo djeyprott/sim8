@@ -1,0 +1,39 @@
+#pragma once
+// Flat equirectangular map of the cell grid, drawn as one texture.
+//
+// A pixel -> cell lookup is built once; each map mode is a per-cell colour,
+// spread to pixels and uploaded when the data changes (roughly once a
+// simulated year), so drawing costs nothing per frame.
+#include <cstdint>
+#include <vector>
+
+#include "world/world.h"
+
+namespace sim8 {
+
+enum class MapMode { Terrain, Temperature, Precipitation, ClimateDrift, Fertility, Regions, Count };
+const char* map_mode_name(MapMode m);
+
+struct MapData {             // the per-cell values a map mode may need (a snapshot of the simulation)
+    int64_t year = 0;
+    float sea_level = 0;
+    std::vector<float> temp, precip, land, ice, drift_temp;
+};
+
+class MapView {
+public:
+    MapView(const World& world, int width, int height);
+    int width() const { return w_; }
+    int height() const { return h_; }
+    int32_t cell_at(int px, int py) const;               // -1 outside
+    void map_xy(uint32_t cell, float& x, float& y) const; // cell centre in pixels
+    // Recolour into rgba (w*h*4).
+    void render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba) const;
+
+private:
+    const World& world_;
+    int w_, h_;
+    std::vector<int32_t> lookup_;
+};
+
+}  // namespace sim8

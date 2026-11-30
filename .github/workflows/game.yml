@@ -1,0 +1,79 @@
+name: Build sim8 game
+
+on:
+  push:
+    branches: [main]
+    paths: ["game/**", ".github/workflows/game.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the baked world from the latest bake release
+        run: curl -sSL --fail -o world_f77.s8w https://github.com/${{ github.repository }}/releases/download/latest/world_f77.s8w
+      - name: Build core, headless runner and tests
+        run: |
+          cmake -S game -B build -G "Unix Makefiles" -DSIM8_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+      - name: Tests
+        run: ./build/sim8_tests world_f77.s8w
+      - name: 1,000-year headless run
+        run: ./build/sim8_headless --world world_f77.s8w --years 1000
+
+  windows:
+    runs-on: windows-latest
+    needs: linux-tests
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the baked world from the latest bake release
+        run: curl -sSL --fail -o world_f77.s8w https://github.com/${{ github.repository }}/releases/download/latest/world_f77.s8w
+      - name: Build (MSVC, Release)
+        run: |
+          cmake -S game -B build -G "Visual Studio 17 2022" -A x64
+          cmake --build build --config Release -j
+      - name: Tests
+        run: ./build/Release/sim8_tests.exe world_f77.s8w
+      - name: 1,000-year headless run
+        run: ./build/Release/sim8_headless.exe --world world_f77.s8w --years 1000 | tee headless.txt
+      - name: Package
+        run: |
+          mkdir -p pkg/sim8
+          cp build/Release/sim8.exe build/Release/sim8_headless.exe world_f77.s8w pkg/sim8/
+          cat > pkg/sim8/README.txt <<TXT
+          sim8 (Phase 0 build from commit ${GITHUB_SHA::7})
+
+          sim8.exe           the app: map, time controls, cell inspector, profiler.
+                             Looks for world_f77.s8w next to itself, or pass a path.
+          sim8_headless.exe  runs without a window: --world FILE --years N --threads N --seed S
+                             --save FILE --load FILE; prints timings and the state hash.
+          world_f77.s8w      the world baked by sim8-bake (see the "latest" release).
+
+          Windows may warn that the program is unrecognised (it isn't code-signed):
+          choose "More info" then "Run anyway".
+          TXT
+          cd pkg && 7z a -tzip ../sim8-windows.zip sim8 > /dev/null
+      - name: Publish the "game-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Automatic Windows build of the sim8 game from commit ${GITHUB_SHA::7}."
+            echo
+            echo "Download **sim8-windows.zip**, unzip, and run sim8.exe. Phase 0: the engine skeleton with the"
+            echo "map viewer and the first runtime system (climate with seeded regional drift)."
+            echo
+            echo "Headless check on the build machine:"
+            echo '```'
+            cat headless.txt
+            echo '```'
+          } > notes.md
+          gh release delete game-latest --cleanup-tag --yes || true
+          gh release create game-latest --title "sim8 game (latest build)" --notes-file notes.md --target "$GITHUB_SHA" sim8-windows.zip

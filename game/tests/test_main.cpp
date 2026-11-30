@@ -1,0 +1,184 @@
+// sim8_tests: engine and world-loader checks.
+//   sim8_tests <world.s8w>
+// World-dependent checks are skipped (and reported) if no world file is given.
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <string>
+
+#include "core/hash.h"
+#include "core/ids.h"
+#include "core/jobs.h"
+#include "core/rng.h"
+#include "sim/simulation.h"
+
+using namespace sim8;
+
+static int failures = 0;
+#define CHECK(cond, ...)                                       \
+    do {                                                       \
+        bool ok_ = (cond);                                     \
+        std::printf("[%s] ", ok_ ? "PASS" : "FAIL");           \
+        std::printf(__VA_ARGS__);                              \
+        std::printf("\n");                                     \
+        if (!ok_) ++failures;                                  \
+    } while (0)
+
+// A test-only system: walkers wander between land cells. Moves are proposed in
+// parallel (intents) and applied serially, with a per-cell capacity, so the
+// result depends on apply order: exactly what must stay deterministic.
+struct Walkers {
+    std::vector<uint32_t> cell;
+    std::vector<uint16_t> load;
+    Intents<std::pair<uint32_t, uint32_t>> moves;
+
+    void attach(Simulation& sim, uint32_t count) {
+        const World& w = sim.world();
+        Rng rng(sim.state().seed, SYS_TEST, 0, 0);
+        load.assign(w.n, 0);
+        while (cell.size() < count) {
+            uint32_t c = rng.below(w.n);
+            if (w.land_fraction(c, 0.0f) > 0.5f) { cell.push_back(c); ++load[c]; }
+        }
+        sim.add_system("walkers", 1, 0, [this, &sim] { step(sim); });
+        sim.hash_extra = [this](Hasher& h) { h.vec(cell); h.vec(load); };
+    }
+    void step(Simulation& sim) {
+        const World& w = sim.world();
+        const size_t chunk = 256;
+        moves.reset(JobSystem::chunk_count(cell.size(), chunk));
+        sim.jobs().parallel_for(cell.size(), chunk, [&](size_t b, size_t e, size_t ci) {
+            for (size_t i = b; i < e; ++i) {
+                Rng rng(sim.state().seed, SYS_TEST, i, sim.tick());
+                uint32_t c = cell[i];
+                int32_t to = w.nbrs[6 * c + rng.below(uint32_t(w.neighbour_count(c)))];
+                if (to >= 0 && sim.state().land[to] > 0.5f) moves.chunks[ci].push_back({uint32_t(i), uint32_t(to)});
+            }
+        });
+        moves.apply([&](const std::pair<uint32_t, uint32_t>& m) {
+            if (load[m.second] >= 3) return;          // capacity: first come, first served
+            --load[cell[m.first]];
+            cell[m.first] = m.second;
+            ++load[m.second];
+        });
+    }
+};
+
+static uint64_t run(const World& w, int threads, int years, uint64_t seed, bool walkers,
+                    const std::string& save_at = "", int save_year = -1) {
+    Simulation sim(w, seed, threads);
+    Walkers wk;
+    if (walkers) wk.attach(sim, 5000);
+    for (int y = 0; y < years; ++y) {
+        sim.run_years(1);
+        if (y + 1 == save_year) sim.save(save_at);
+    }
+    return sim.hash();
+}
+
+int main(int argc, char** argv) {
+    // --- RNG
+    {
+        Rng a(42, 7, 123, 9), b(42, 7, 123, 9), c(42, 7, 124, 9);
+        uint64_t x = a.next();
+        CHECK(x == b.next() && x != c.next(), "RNG streams are reproducible and distinct per entity");
+        Rng r(1, 2, 3, 4);
+        double sum = 0, sq = 0;
+        const int n = 200000;
+        for (int i = 0; i < n; ++i) { double v = r.normal(); sum += v; sq += v * v; }
+        double mean = sum / n, sd = std::sqrt(sq / n - mean * mean);
+        CHECK(std::fabs(mean) < 0.01 && std::fabs(sd - 1) < 0.01, "normal() has mean %.4f, sd %.4f", mean, sd);
+    }
+    // --- job system: same chunk results on any thread count
+    {
+        auto sum_with = [](int threads) {
+            JobSystem js(threads);
+            std::vector<double> part(JobSystem::chunk_count(1000003, 4096));
+            js.parallel_for(1000003, 4096, [&](size_t b, size_t e, size_t ci) {
+                double s = 0;
+                for (size_t i = b; i < e; ++i) s += std::sin(double(i));
+                part[ci] = s;
+            });
+            double total = 0;
+            for (double p : part) total += p;
+            return total;
+        };
+        double one = sum_with(1), eight = sum_with(8);
+        CHECK(one == eight, "parallel_for chunk sums identical on 1 and 8 threads");
+        JobSystem js(4);
+        int count = 0;
+        for (int k = 0; k < 2000; ++k) js.parallel_for(10, 1, [&](size_t, size_t, size_t) {}), ++count;
+        CHECK(count == 2000, "2000 back-to-back parallel_for calls complete");
+    }
+    // --- ids
+    {
+        IdAllocator ids;
+        Id a = ids.alloc(), b = ids.alloc();
+        ids.release(a);
+        Id c = ids.alloc();
+        CHECK(c.index == a.index && c.gen == a.gen + 1 && !ids.alive(a) && ids.alive(c) && ids.alive(b),
+              "freed ids are reused with a new generation; stale ids are dead");
+    }
+
+    if (argc < 2) {
+        std::printf("[SKIP] world-dependent checks: no world file given\n");
+        return failures ? 1 : 0;
+    }
+    World w;
+    try {
+        w = World::load(argv[1]);
+    } catch (const std::exception& e) {
+        CHECK(false, "load world: %s", e.what());
+        return 1;
+    }
+    CHECK(w.n == 10 * w.frequency * w.frequency + 2, "world has %u cells (10f^2+2, f=%u)", w.n, w.frequency);
+    bool sym = true;
+    for (uint32_t c = 0; c < w.n && sym; ++c)
+        for (int k = 0; k < w.neighbour_count(c); ++k) {
+            int32_t u = w.nbrs[6 * c + k];
+            bool back = false;
+            for (int j = 0; j < 6; ++j) back |= w.nbrs[6 * u + j] == int32_t(c);
+            sym &= back;
+        }
+    CHECK(sym, "neighbour lists are symmetric");
+    double land = 0;
+    for (uint32_t c = 0; c < w.n; ++c) land += w.area[c] * w.land_fraction(c, 0.0f);
+    CHECK(land > 144e6 && land < 154e6, "land area at present sea level %.1f M km^2 (Python bake: ~148.4)", land / 1e6);
+    float sl = w.sea_level_at(-9999);
+    CHECK(sl < -40 && sl > -75, "sea level in 10,000 BCE %.1f m", sl);
+    CHECK(std::fabs(w.sea_level_at(1950)) < 3, "sea level today %.1f m", w.sea_level_at(1950));
+
+    // --- determinism
+    uint64_t h1 = run(w, 1, 200, 7, true), h8 = run(w, 8, 200, 7, true), h3 = run(w, 3, 200, 7, true);
+    CHECK(h1 == h8 && h1 == h3, "200 years with walkers: same hash on 1, 3 and 8 threads (%016llx)",
+          (unsigned long long)h1);
+    CHECK(run(w, 4, 50, 8, true) != run(w, 4, 50, 7, true), "different seeds give different histories");
+
+    // --- save / load round trip
+    std::string path = "sim8_test_roundtrip.sav";
+    uint64_t straight = run(w, 4, 120, 11, false, path, 60);
+    Simulation resumed(w, 11, 2);
+    resumed.load(path);
+    resumed.run_years(60);
+    CHECK(resumed.hash() == straight, "save at year 60, load, run 60 more: same hash as running 120 straight");
+    std::remove(path.c_str());
+
+    // --- climate noise stays within its limits and "Earth as it was" has none
+    {
+        Simulation sim(w, 5, 4);
+        sim.run_years(500);
+        float mx = 0;
+        for (float d : sim.state().drift_temp) mx = std::max(mx, std::fabs(d));
+        CHECK(mx <= 2.0f + 1e-6f, "regional temperature drift within +-2 C after 500 years (max %.2f)", mx);
+        ClimateParams none;
+        none.strength = 0;
+        Simulation flat(w, 5, 4, none);
+        flat.run_years(10);
+        auto cl = w.climate_at(1000, double(flat.year()));
+        CHECK(flat.state().temp[1000] == cl.temp, "with climate strength 0 the baked climate is used as is");
+    }
+
+    std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}
