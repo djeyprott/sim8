@@ -28,17 +28,20 @@ individually:
     python bake_climate.py world_f77.s8w data world_f77.s8w
     python bake_ice.py bake world_f77.s8w data/ice6g_c_derived.npz world_f77.s8w
     python bake_features.py world_f77.s8w data/PB2002_steps.json world_f77.s8w --orogens data/PB2002_orogens.json
+    python bake_regions.py world_f77.s8w world_f77.s8w
     python test_grid.py world_f77.s8w
     python test_elevation.py world_f77.s8w
     python test_rivers.py world_f77.s8w
     python test_climate.py world_f77.s8w
     python test_ice.py world_f77.s8w
     python test_features.py world_f77.s8w
+    python test_regions.py world_f77.s8w
     python preview_world.py world_f77.s8w world_f77_elevation.png
     python preview_rivers.py world_f77.s8w world_f77_rivers.png
     python preview_climate.py world_f77.s8w world_f77_climate.png
     python preview_ice.py world_f77.s8w world_f77_ice.png
     python preview_features.py world_f77.s8w world_f77_features.png
+    python preview_regions.py world_f77.s8w world_f77_regions.png
 
 | Script | What it does |
 |---|---|
@@ -49,8 +52,9 @@ individually:
 | `bake_climate.py` | Five climate snapshots (Younger Dryas to present) from PaleoClim/CHELSA; runoff and discharge model |
 | `bake_ice.py` | Ice sheets and sea level every 500 years from ICE-6G_C (sea level calibrated on coastlines) |
 | `bake_features.py`, `curated.py` | Soils (derived from climate and terrain), fault/volcano/river-shift/inland flags, 109 resource deposits, 45 wild ancestors of domesticates |
-| `test_grid.py`, `test_elevation.py`, `test_rivers.py`, `test_climate.py`, `test_ice.py`, `test_features.py` | Checks, including 22 major rivers' catchment areas and discharge |
-| `preview_world.py`, `preview_rivers.py`, `preview_climate.py`, `preview_ice.py`, `preview_features.py` | Previews |
+| `bake_regions.py` | Edge flags (rivers, navigable rivers, 17 passes, 18 straits) and 836 regions / 103 macro-regions grown along watersheds |
+| `test_*.py` (7 files) | Checks, including 22 major rivers' catchment areas and discharge |
+| `preview_*.py` (6 files) | Previews |
 | `sim8_bake.py` | One command for the whole pipeline (this is what the exe runs) |
 | `fetch_data.py` | Downloads ETOPO 2022 (4 arc-min), Natural Earth river lines, PB2002 plate boundaries, PaleoClim climate and ICE-6G_C ice sheets into `bake/data/` |
 
@@ -66,6 +70,8 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
 
 ![Soils, species, hazards and deposits](docs/images/world_f77_features.png)
 
+![Regions, navigable rivers, passes and straits](docs/images/world_f77_regions.png)
+
 ## Status
 
 - Grid at ~100 km cells: 59,292 cells, areas within ~14%, all 12 pentagons in deep ocean, fully ocean even at glacial sea level.
@@ -80,4 +86,6 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
   about 5500 BCE; the Laurentide and Scandinavian ice sheets retreat on schedule; Doggerland drowns.
 - Soils, fault zones, volcanoes, river-shift plains, inland depressions, 109 resource deposits and 45 wild
   ancestors of domesticated plants and animals (wheat in the Fertile Crescent, teosinte in the Balsas valley…).
-- Next: edge flags (passes, straits, navigable rivers) and regions, then Phase 0 of the game itself.
+- Edge flags (rivers, navigable rivers, passes, straits) and 836 regions in 103 macro-regions.
+  **Every planned world-file section is now baked.**
+- Next: Phase 0 of the game itself (C++ engine skeleton and world-file loader).

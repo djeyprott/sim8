@@ -1363,18 +1363,18 @@ N = cells, V = corners (2N − 4), E = edges (3N − 6), K = climate snapshots. 
 | `EDGC` | i32 × 2 | E | The two cells of each edge (lower id first) | Written |
 | `EDGL` | f32 | E | Centre-to-centre distance, km | Written |
 | `EDGB` | f32 | E | Shared border length, km | Written |
-| `EFLG` | u8 | E | Edge flags: river crossing, navigable river, mountain pass, strait | Planned |
+| `EFLG` | u8 | E | Edge flags: 1 river (≥ 100 m³/s), 2 navigable river, 4 mountain pass, 8 strait | Written |
 | `HYPS` | i16 × 17 | N | Elevation at 17 area quantiles (0%, 6.25% … 100%), metres | Written |
 | `ELEV` | i16 | N | Area-weighted mean elevation, m | Written |
 | `RUGG` | u16 | N | Area-weighted standard deviation of elevation, m | Written |
 | `SOIL` | u8 × 2 | N | Soil class (0–13, see META), fertility (0–255) | Written |
-| `CFLG` | u32 | N | Cell flags: 1 fault zone, 2 volcano, 4 river-shift plain, 8 inland depression, 16 ice today | Written |
+| `CFLG` | u32 | N | Cell flags: 1 fault zone, 2 volcano, 4 river-shift plain, 8 inland depression, 16 ice today, 32 strait, 64 pass (single-cell crossings) | Written |
 | `DOWN` | i32 | N | Downstream cell (−1 = reaches the sea at −130 m, or ends in an inland sink) | Written |
 | `TOPO` | i32 | N | All cells ordered so each comes before its downstream cell | Written |
 | `UPAR` | f32 | N | Catchment area, km²: land area at −130 m of the cell plus everything upstream on the `DOWN` graph | Written |
 | `RORD` | u8 | N | Strahler stream order on the cell graph (1 = headwater) | Written |
-| `RGID` | i32 | N | Region id per cell | Planned |
-| `RGMR` | i32 | regions | Macro-region per region | Planned |
+| `RGID` | i32 | N | Region of each cell; −1 for cells never land (even at −130 m) | Written |
+| `RGMR` | i32 | regions | Macro-region of each region | Written |
 | `RSRC` | u32 × 3 | deposits | Sparse (cell, resource id, abundance 1–3); resource names in META | Written |
 | `SPCM` | u64 | N | Bitmask of wild ancestors of domesticates present (bit = species index in META) | Written |
 | `CYRS` | i32 | K | Climate snapshot years (negative = BCE); currently −10350, −8063, −4313, −300, 1996 | Written |
@@ -1385,7 +1385,7 @@ N = cells, V = corners (2N − 4), E = edges (3N − 6), K = climate snapshots. 
 | `ICYR` | i32 | KI | Ice and sea-level sample years, every 500 years from −11050 to 1950 (KI = 27) | Written |
 | `ICEF` | u8 | KI·N | Grounded-ice fraction of each cell (0–255), laid out \[KI\]\[N\] | Written |
 | `SLYR` / `SLVL` | i32 / f32 | KI | Sea-level curve: year, metres relative to present | Written |
-| `META` | bytes | — | JSON: provenance and licenses, units, grid statistics, pentagon placement, elevation, rivers and inland sinks, climate and runoff model, ice and sea level, soil classes, flag names, resource and deposit list, species list | Written |
+| `META` | bytes | — | JSON: provenance and licenses, units, grid statistics, pentagon placement, elevation, rivers and inland sinks, climate and runoff model, ice and sea level, soil classes, flag names, resources and deposits, species, crossings, region statistics | Written |
 
 **Size:** at \~100 km cells (N ≈ 59k) the grid sections are about 9.5 MB. Adding 24 climate snapshots (one per 500 years) adds about 11 MB, so a full world file should be roughly 25 MB.
 
@@ -1627,3 +1627,29 @@ Result: black earths across the Ukrainian–Russian steppe, the Great Plains and
 - **Curated coordinates are approximate** (about 50 km) and the lists are not exhaustive; they are game data to tune.
 - **Lakes** whose beds sit below sea level (Baikal, parts of Lake Superior) show as water; lakes above sea level (Victoria) don't yet appear. A proper lakes layer is still to do.
 - **Edge flags** (`EFLG`: passes, straits, navigable rivers) and **regions** (`RGID`) are still to do.
+
+## Edge flags and regions baking step
+
+`bake/bake_regions.py` adds `EFLG`, `RGID` and `RGMR`, and the single-cell crossing bits in `CFLG`; `bake/test_regions.py` checks them; `bake/preview_regions.py` renders the map. **With this step every planned section of the world file is written.**
+
+### Edge flags
+
+- **River:** the edge a river of at least 100 m³/s flows along (Late Holocene climate).
+- **Navigable:** at least 1,000 m³/s and a gradient under 1 m/km. The Amazon, Yangtze, Mississippi, Rhine and Danube all qualify.
+- **Pass and strait:** 17 curated passes (Khyber, Bolan, Brenner, Great St Bernard, Mont Cenis, St Gotthard, Roncesvalles, Dariel, Cilician Gates, Zagros Gates, Irkeshtam, Khunjerab, Dzungarian Gate, Nathu La, South Pass, Cumberland Gap, Uspallata) and 18 straits (Gibraltar, Bosporus, Dardanelles, Messina, Otranto, Sicilian Channel, Dover, Øresund, Kerch, Bab-el-Mandeb, Hormuz, Palk, Malacca, Sunda, Torres, Korea, Bering, Cook). Each is a crossing from side A to side B in `curated.py`; the edges along the path are flagged. Narrow ones that fall inside a single cell (Gibraltar, Dover, Bab-el-Mandeb…) set the cell's `STRAIT` or `PASS` flag instead.
+
+### Regions
+
+- **Covers every cell that is ever land** (land at −130 m), so exposed shelves have regions too.
+- **Seeds every \~420 km,** then growth by shortest path where each step costs more with slope, ruggedness and crossing a divide between two large river basins. Borders tend to follow watersheds and mountain crests.
+- **Islands** no seed reaches become their own regions; regions under 5 cells merge into the neighbour they share most border with.
+- **Macro-regions** are grown the same way with seeds every \~1,500 km and assigned to regions by majority; islands join the nearest macro-region.
+- Deterministic (fixed seed).
+
+**Results:** 836 regions (median 27 cells, about 230,000 km²; max 92), 103 macro-regions. Every region is contiguous. All 19 checks pass (navigable rivers, passes, straits, coverage, contiguity, sizes).
+
+**Known limitations:**
+
+- **Regions are geometric,** not cultural: names and identities come at runtime from whoever lives there.
+- **No sea regions yet** for naval movement and naming; sea edges use the grid directly.
+- **Pass and strait lists are short and hand-picked;** add more in `curated.py`.

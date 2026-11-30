@@ -171,3 +171,32 @@ SPECIES = [
 ]
 
 assert len(SPECIES) <= 64
+
+# --------------------------------------------------------------------------
+# Mountain passes and straits: (name, lon_a, lat_a, lon_b, lat_b), from one side
+# to the other. The baker flags the grid edges along the crossing (or the cell,
+# if both sides fall in one cell).
+
+PASSES = [
+    ("Khyber Pass", 71.6, 34.0, 69.2, 34.5), ("Bolan Pass", 67.6, 29.5, 67.0, 30.2),
+    ("Brenner Pass", 11.4, 47.27, 11.35, 46.5), ("Great St Bernard", 7.07, 46.1, 7.32, 45.74),
+    ("Mont Cenis", 6.4, 45.25, 7.05, 45.14), ("St Gotthard", 8.6, 46.9, 8.95, 46.2),
+    ("Roncesvalles", -1.47, 43.48, -1.64, 42.82), ("Dariel Gorge", 44.68, 43.03, 44.79, 41.72),
+    ("Cilician Gates", 34.65, 37.6, 34.9, 36.92), ("Zagros Gates", 45.9, 34.5, 47.1, 34.3),
+    ("Irkeshtam / Alai", 73.9, 39.7, 75.9, 39.5), ("Khunjerab", 74.6, 36.3, 75.4, 36.95),
+    ("Dzungarian Gate", 81.6, 45.6, 82.6, 45.05), ("Nathu La", 88.6, 27.33, 89.0, 27.6),
+    ("South Pass", -110.0, 42.3, -107.0, 42.4), ("Cumberland Gap", -83.4, 36.4, -84.2, 36.9),
+    ("Uspallata", -68.8, -32.9, -70.6, -32.8),
+]
+
+STRAITS = [
+    ("Strait of Gibraltar", -5.6, 36.0, -5.6, 35.8), ("Bosporus", 29.0, 41.0, 29.1, 41.25),
+    ("Dardanelles", 26.3, 40.1, 26.5, 40.3), ("Strait of Messina", 15.6, 38.25, 15.65, 38.1),
+    ("Strait of Otranto", 18.5, 40.1, 19.4, 40.4), ("Sicilian Channel", 12.4, 37.7, 11.0, 36.85),
+    ("Strait of Dover", 1.3, 51.1, 1.85, 50.95), ("Oresund", 12.6, 56.03, 12.7, 56.05),
+    ("Kerch Strait", 36.5, 45.3, 36.6, 45.4), ("Bab-el-Mandeb", 43.4, 12.7, 43.3, 12.45),
+    ("Strait of Hormuz", 56.3, 26.9, 56.3, 26.3), ("Palk Strait", 79.4, 9.15, 79.9, 9.0),
+    ("Strait of Malacca", 101.8, 2.5, 101.0, 2.1), ("Sunda Strait", 105.9, -6.0, 105.6, -5.8),
+    ("Torres Strait", 142.5, -10.7, 142.6, -9.4), ("Korea Strait", 129.0, 35.1, 130.4, 33.6),
+    ("Bering Strait", -168.1, 65.6, -169.7, 66.08), ("Cook Strait", 174.8, -41.3, 174.3, -41.25),
+]

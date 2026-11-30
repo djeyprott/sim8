@@ -86,7 +86,7 @@ jobs:
           gh release delete latest --cleanup-tag --yes || true
           gh release create latest --title "sim8 baker (latest build)" --notes-file notes.md --target "$GITHUB_SHA" \
             dist/sim8-bake.exe \
-            work/world_f77.s8w work/world_f77_elevation.png work/world_f77_rivers.png work/world_f77_climate.png work/world_f77_features.png work/grid_f77.png \
+            work/world_f77.s8w work/world_f77_elevation.png work/world_f77_rivers.png work/world_f77_climate.png work/world_f77_features.png work/world_f77_regions.png work/grid_f77.png \
             work/bake_log.txt work/data/fetch_log.txt $(ls work/world_f77_ice.png work/data/ice6g_c_derived.npz 2>/dev/null) \
             work/data/etopo2022_4arcmin.nc work/data/ne_10m_rivers_lake_centerlines.geojson \
             work/data/YDS_v1_10m.zip work/data/EH_v1_10m.zip work/data/MH_v1_10m.zip \

@@ -210,3 +210,16 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def discharge_for(s, year, sea_level=0.0):
+    """Discharge (m^3/s) per cell for the climate snapshot nearest `year`, with land at `sea_level`."""
+    from bake_elevation import land_fraction
+    years = s["CYRS"]
+    k = int(np.argmin(np.abs(years - year)))
+    n = len(s["CPOS"])
+    t = s["TMEA"].reshape(len(years), n)[k] / 100.0
+    a = s["TAMP"].reshape(len(years), n)[k] / 100.0
+    p = s["PANN"].reshape(len(years), n)[k].astype(float)
+    land = s["AREA"].astype(float) * land_fraction(s["HYPS"], sea_level)
+    return discharge_m3s(runoff_mm(t, a, p), land, s["DOWN"], s["TOPO"])
