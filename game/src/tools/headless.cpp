@@ -65,11 +65,12 @@ int main(int argc, char** argv) {
             std::printf("%-10s glacial %.2f monsoon %+.2f sea %+6.1f m  pop %6.2f M  [", format_year(sim.year()).c_str(),
                         g.glacial, g.monsoon, g.sea_level, p.world / 1e6);
             for (int c = 0; c < CT_COUNT; ++c) std::printf(" %s %.2f", continent_name(c), p.by_continent[c] / 1e6);
-            std::printf(" ]  groups %zu  cultures %zu/%zu  famines %zu  migrations %zu  islands %zu  droughts %zu  "
-                        "eruptions %zu\n", p.groups, p.cultures_alive, p.cultures_total, p.events_by_type[EV_FAMINE],
-                        p.events_by_type[EV_MIGRATION], p.events_by_type[EV_ISLAND_SETTLED],
-                        p.events_by_type[EV_DROUGHT] + p.events_by_type[EV_WET_ERA],
-                        p.events_by_type[EV_VOLCANIC_WINTER]);
+            std::printf(" ]  Europe farming %2.0f%%", 100 * p.farmers_by_continent[CT_EUROPE] / std::max(1.0, p.by_continent[CT_EUROPE]));
+            std::printf("  farm %.2f herd %.2f fish %.2f M  domesticated %d  settlements %zu  cultures %zu  "
+                        "migrations %zu\n", p.by_livelihood[LV_FARMING] / 1e6, p.by_livelihood[LV_HERDING] / 1e6,
+                        p.by_livelihood[LV_AQUATIC] / 1e6, p.domesticated, p.settlements_alive, p.cultures_alive,
+                        p.events_by_type[EV_MIGRATION]);
+            std::fflush(stdout);
         };
         if (report > 0) {
             print_stats();
@@ -87,6 +88,11 @@ int main(int argc, char** argv) {
         for (auto& s : sim.scheduler().systems())
             std::printf("  %-12s runs %6llu  avg %7.3f ms  total %8.1f ms\n", s.name.c_str(),
                         (unsigned long long)s.runs, s.runs ? s.total_ms / s.runs : 0.0, s.total_ms);
+        if (std::getenv("SIM8_EVENTS")) {
+            int want = std::atoi(std::getenv("SIM8_EVENTS"));
+            for (const Event& e : sim.state().events)
+                if (e.type == want) std::printf("  %s  %s\n", format_year(e.year).c_str(), describe_event(e, world).c_str());
+        }
         if (!save_path.empty()) {
             sim.save(save_path);
             std::printf("saved %s\n", save_path.c_str());

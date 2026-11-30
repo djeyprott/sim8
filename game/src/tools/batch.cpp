@@ -9,6 +9,7 @@
 // Exit code 1 if any target fails.
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -82,6 +83,9 @@ int main(int argc, char** argv) {
 
     std::vector<std::vector<Row>> rows(seeds);
     std::vector<uint64_t> hashes(seeds);
+    std::vector<int> hearths(seeds, 0);
+    std::vector<int64_t> europe_half(seeds, INT64_MAX);
+    std::vector<int64_t> first_dom(seeds, INT64_MAX);
     std::vector<double> stay_empty_pop(seeds, 0.0);
     std::vector<double> ms_per_year(seeds, 0.0);
     std::atomic<int> next{0}, done{0};
@@ -96,6 +100,23 @@ int main(int argc, char** argv) {
                 rows[k].push_back({sim.year(), population_stats(sim), sim.state().global.glacial, sim.state().global.sea_level});
             }
             hashes[k] = sim.hash();
+            // Independent farming hearths: macro-regions where a staple crop was domesticated first.
+            {
+                std::vector<int32_t> seen;
+                for (const Event& e : sim.state().events) {
+                    if (e.type != EV_DOMESTICATION) continue;
+                    first_dom[k] = std::min<int64_t>(first_dom[k], e.year);
+                    if (!(e.flags & 1) || sim.species()[e.culture2].role != ROLE_STAPLE) continue;
+                    int32_t r = world.rgid[e.cell];
+                    int32_t macro = r >= 0 ? world.rgmr[r] : -1;
+                    if (std::find(seen.begin(), seen.end(), macro) == seen.end()) seen.push_back(macro);
+                }
+                hearths[k] = int(seen.size());
+            }
+            for (const Row& r : rows[k]) {
+                double share = r.stats.farmers_by_continent[CT_EUROPE] / std::max(1.0, r.stats.by_continent[CT_EUROPE]);
+                if (share >= 0.5) { europe_half[k] = r.year; break; }
+            }
             const Groups& g = sim.state().groups;
             for (size_t i = 0; i < g.slots(); ++i) {
                 if (g.pop[i] <= 0) continue;
@@ -177,8 +198,7 @@ int main(int argc, char** argv) {
     std::printf("\n");
     check(quantile(start, 0) >= 2 && quantile(start, 1) <= 8, "world population at 10,000 BCE is 2-8 million",
           quantile(start, 0.5));
-    check(quantile(minimum, 0) >= 1.5 && quantile(end, 1) <= 15,
-          "foragers alone stay between 1.5 and 15 million (farming comes in Phase 4)", quantile(end, 0.5));
+    check(quantile(minimum, 0) >= 1.5, "world population never falls below 1.5 million", quantile(minimum, 0.5));
     for (int c = 0; c < CT_COUNT; ++c) {
         double lo = 1e30;
         for (int k = 0; k < seeds; ++k) lo = std::min(lo, rows[k].back().stats.by_continent[c]);
@@ -191,6 +211,32 @@ int main(int argc, char** argv) {
     check(empty == 0, "Madagascar, New Zealand, Iceland and Hawaii stay empty without sailing", empty);
     check(quantile(migrations, 0) >= 3 && quantile(migrations, 1) <= 200, "folk migrations per century: 3-200",
           quantile(migrations, 0.5));
+    std::vector<double> fd, hh, eh;
+    for (int k = 0; k < seeds; ++k) {
+        fd.push_back(double(first_dom[k]));
+        hh.push_back(hearths[k]);
+        eh.push_back(double(europe_half[k]));
+    }
+    if (years >= 3000) {
+        check(quantile(fd, 0) >= -9700 && quantile(fd, 1) <= -6000, "first domestication between 9700 and 6000 BCE",
+              quantile(fd, 0.5));
+    }
+    if (years >= 7000) {
+        check(quantile(hh, 0) >= 3, "at least 3 independent farming hearths (real Earth: about 7-10)", quantile(hh, 0.5));
+        check(quantile(eh, 0.5) >= -7500 && quantile(eh, 0.5) <= -3500,
+              "in the typical run, half of Europe farms by 7500-3500 BCE (real: roughly 7000-4000 BCE)", quantile(eh, 0.5));
+        int late = 0;
+        for (double y : eh) late += y > -3500;
+        std::printf("       (%d of %d runs reach that later, or not within the run: the random climate and luck at work)\n",
+                    late, seeds);
+    }
+    if (years >= 9000) {
+        double lo = 1e30, hi = 0;
+        for (int k = 0; k < seeds; ++k)
+            for (const Row& r : rows[k])
+                if (r.year >= -1000) { lo = std::min(lo, r.stats.world / 1e6); hi = std::max(hi, r.stats.world / 1e6); break; }
+        check(lo >= 10 && hi <= 120, "tens of millions of people by 1000 BCE (10-120 M)", lo);
+    }
     std::vector<uint64_t> h = hashes;
     std::sort(h.begin(), h.end());
     check(std::unique(h.begin(), h.end()) == h.end(), "every seed gives a different history", double(seeds));

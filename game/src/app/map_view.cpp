@@ -12,7 +12,9 @@ const char* map_mode_name(MapMode m) {
         case MapMode::Terrain: return "Terrain";
         case MapMode::Population: return "Population";
         case MapMode::Cultures: return "Cultures";
-        case MapMode::Food: return "Food";
+        case MapMode::Livelihood: return "Ways of life";
+        case MapMode::Crops: return "Crops & herds";
+        case MapMode::Food: return "Wild food";
         case MapMode::Temperature: return "Temperature";
         case MapMode::Precipitation: return "Rainfall";
         case MapMode::TempAnomaly: return "Temp anomaly";
@@ -145,6 +147,25 @@ void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba)
                 float area = w.area[c] * std::max(d.land[c], 0.05f);
                 float dens = c < d.capacity.size() ? d.capacity[c] / area : 0.0f;
                 col[c] = dens <= 0 ? Rgb{0.30f, 0.30f, 0.30f} : ramp(fert_stops, 3, (std::log10(dens) + 3.0f) / 3.0f);
+                break;
+            }
+            case MapMode::Livelihood: {
+                static const Rgb lv_col[] = {{0.55f, 0.45f, 0.30f}, {0.30f, 0.58f, 0.66f}, {0.90f, 0.78f, 0.25f},
+                                             {0.88f, 0.45f, 0.22f}};
+                uint8_t lv = c < d.livelihood.size() ? d.livelihood[c] : 255;
+                col[c] = lv < 4 ? lv_col[lv] : Rgb{0.32f, 0.32f, 0.30f};
+                break;
+            }
+            case MapMode::Crops: {
+                int8_t st = c < d.staple.size() ? d.staple[c] : -1;
+                uint8_t lv = c < d.livelihood.size() ? d.livelihood[c] : 255;
+                if (st < 0 || (lv != 2 && lv != 3)) {
+                    col[c] = lv < 4 ? Rgb{0.42f, 0.40f, 0.36f} : Rgb{0.32f, 0.32f, 0.30f};
+                } else {
+                    uint64_t h = mix64(uint64_t(st) * 0x9E3779B97F4A7C15ull + 3u);
+                    col[c] = {0.30f + 0.65f * ((h & 255) / 255.0f), 0.30f + 0.65f * (((h >> 8) & 255) / 255.0f),
+                              0.30f + 0.65f * (((h >> 16) & 255) / 255.0f)};
+                }
                 break;
             }
             case MapMode::Cultures: {

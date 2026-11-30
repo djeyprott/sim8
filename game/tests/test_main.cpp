@@ -13,6 +13,7 @@
 #include "core/jobs.h"
 #include "core/rng.h"
 #include "sim/simulation.h"
+#include "sim/stats.h"
 
 using namespace sim8;
 
@@ -280,6 +281,44 @@ int main(int argc, char** argv) {
         }
         const float cap = float(sim.climate_params().total_precip_limit * (1 + 0.5 * (1 - sim.climate_params().earth_likeness)));
         CHECK(worst <= cap + 1e-4f, "regional noise layers together stay within +-%.2f (log) rainfall (max %.2f)", cap, worst);
+    }
+
+    // --- farming
+    {
+        SpeciesTable sp(w);
+        int staples = 0, herds = 0;
+        for (size_t b = 0; b < sp.size(); ++b) {
+            staples += sp[b].role == ROLE_STAPLE;
+            herds += sp[b].role == ROLE_HERD;
+        }
+        CHECK(sp.size() == 45 && staples >= 12 && herds >= 8, "species table matches the world's 45 species (%d staples, %d herd animals)",
+              staples, herds);
+        ClimateParams earth;
+        earth.earth_likeness = 1.0;
+        Simulation sim(w, 31, 4, earth);
+        sim.run_years(2500);   // to 7500 BCE
+        PopStats ps = population_stats(sim);
+        size_t doms = ps.events_by_type[EV_DOMESTICATION], first = ps.events_by_type[EV_FARMING_BEGINS];
+        CHECK(doms >= 2 && first >= 1, "by 7500 BCE: %zu domestications, %zu cultures have taken up farming", doms, first);
+        CHECK(ps.by_livelihood[LV_FARMING] > 1e5 && ps.by_livelihood[LV_FARMING] < 2e7,
+              "by 7500 BCE: %.2f million farmers", ps.by_livelihood[LV_FARMING] / 1e6);
+        bool staple_first = false;
+        for (const Event& e : sim.state().events)
+            if (e.type == EV_DOMESTICATION && sim.species()[e.culture2].role == ROLE_STAPLE) staple_first = true;
+        CHECK(staple_first, "a staple crop has been domesticated");
+        bool farmers_have_crops = true;
+        const Groups& g = sim.state().groups;
+        for (size_t i = 0; i < g.slots(); ++i)
+            if (g.pop[i] > 0 && g.livelihood[i] == LV_FARMING && !(g.known[i] & sp.mask(ROLE_STAPLE))) farmers_have_crops = false;
+        CHECK(farmers_have_crops, "every farming group knows a staple crop");
+        std::string path2 = "sim8_test_farming.sav";
+        sim.save(path2);
+        Simulation again(w, 31, 2, earth);
+        again.load(path2);
+        sim.run_years(50);
+        again.run_years(50);
+        CHECK(sim.hash() == again.hash(), "a save with farmers loads and continues identically");
+        std::remove(path2.c_str());
     }
 
     std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");

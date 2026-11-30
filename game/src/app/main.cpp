@@ -5,7 +5,10 @@
 // full frame rate whatever the simulation speed.
 #include <GLFW/glfw3.h>
 
+#include <algorithm>
 #include <atomic>
+#include <bit>
+#include <iterator>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -32,13 +35,14 @@ using namespace sim8;
 
 namespace {
 
-struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; };
+struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; int8_t staple; uint64_t known; };
 
 struct Snapshot {
     MapData map;
     PopStats stats;
     std::vector<GroupRow> groups;
     std::vector<Event> events;
+    std::vector<Settlement> settlements;
     size_t cultures = 0;
     GlobalClimate global;
     std::vector<float> hist_glacial, hist_monsoon, hist_sea;
@@ -53,7 +57,7 @@ struct Snapshot {
 class Runner {
 public:
     Runner(const World& world, uint64_t seed, int threads, ClimateParams climate)
-        : sim_(world, seed, threads, climate) { publish(0); }
+        : world_n_(world.n), sim_(world, seed, threads, climate) { publish(0); }
     ~Runner() { stop(); }
 
     void start() { thread_ = std::thread([this] { loop(); }); }
@@ -140,7 +144,21 @@ private:
         s->groups.reserve(s->stats.groups);
         for (size_t i = 0; i < g.slots(); ++i)
             if (g.pop[i] > 0)
-                s->groups.push_back({g.cell[i], g.culture[i], g.pop[i], g.stores[i], g.stress[i], g.livelihood[i]});
+                s->groups.push_back({g.cell[i], g.culture[i], g.pop[i], g.stores[i], g.stress[i], g.livelihood[i],
+                                     g.staple[i], g.known[i]});
+        // Way of life and main crop of the most people in each cell.
+        s->map.livelihood.assign(world_n_, 255);
+        s->map.staple.assign(world_n_, -1);
+        {
+            std::vector<float> most(world_n_, 0.0f);
+            for (const GroupRow& r : s->groups)
+                if (r.pop > most[r.cell]) {
+                    most[r.cell] = r.pop;
+                    s->map.livelihood[r.cell] = r.livelihood;
+                    s->map.staple[r.cell] = r.staple;
+                }
+        }
+        s->settlements = st.settlements;
         s->events = st.events;
         s->cultures = st.cultures.size();
         s->global = st.global;
@@ -159,6 +177,7 @@ private:
         snap_ = std::move(s);
     }
 
+    uint32_t world_n_;
     Simulation sim_;
     std::chrono::steady_clock::time_point last_publish_{};
     std::thread thread_;
@@ -237,7 +256,9 @@ int main(int argc, char** argv) {
     bool show_rivers = true;
     int32_t hover = -1;
     int32_t selected_event = -1;            // index into the event log
-    bool show_type[EV_TYPE_COUNT] = {false, true, true, true, true, true, true, true, true};
+    bool show_type[EV_TYPE_COUNT];
+    std::fill(std::begin(show_type), std::end(show_type), true);
+    bool show_settlements = true;
     float earth_likeness = 0.5f;
     bool replay = false;
     int new_seed = 1;
@@ -296,8 +317,9 @@ int main(int argc, char** argv) {
             ImGui::Begin("Map");
             {
                 const float right = ImGui::GetWindowContentRegionMax().x;
-                for (int m = 0; m <= int(MapMode::Count); ++m) {
-                    const char* label = m < int(MapMode::Count) ? map_mode_name(MapMode(m)) : "Navigable rivers";
+                for (int m = 0; m <= int(MapMode::Count) + 1; ++m) {
+                    const char* label = m < int(MapMode::Count) ? map_mode_name(MapMode(m))
+                                        : m == int(MapMode::Count) ? "Navigable rivers" : "Settlements";
                     float wdt = ImGui::CalcTextSize(label).x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().ItemSpacing.x;
                     if (m) {
                         ImGui::SameLine();
@@ -306,7 +328,7 @@ int main(int argc, char** argv) {
                     if (m < int(MapMode::Count)) {
                         if (ImGui::RadioButton(label, mode == MapMode(m))) mode = MapMode(m);
                     } else {
-                        ImGui::Checkbox(label, &show_rivers);
+                        ImGui::Checkbox(label, m == int(MapMode::Count) ? &show_rivers : &show_settlements);
                     }
                 }
             }
@@ -335,6 +357,17 @@ int main(int argc, char** argv) {
                     dl->AddLine(ImVec2(origin.x + ax * scale, origin.y + ay * scale),
                                 ImVec2(origin.x + bx * scale, origin.y + by * scale), IM_COL32(40, 90, 200, 230),
                                 std::max(1.0f, 1.5f * scale));
+                }
+            }
+            if (show_settlements) {
+                for (const Settlement& st : snap->settlements) {
+                    if (!st.alive) continue;
+                    float x, y;
+                    map->map_xy(st.cell, x, y);
+                    float r = std::max(1.5f, 1.2f * std::log10(std::max(st.pop, 10.0f)) - 1.5f) * std::max(scale, 0.6f);
+                    ImVec2 p(origin.x + x * scale, origin.y + y * scale);
+                    dl->AddCircleFilled(p, r + 1.0f, IM_COL32(0, 0, 0, 200));
+                    dl->AddCircleFilled(p, r, IM_COL32(255, 245, 220, 255));
                 }
             }
             if (selected_event >= 0 && size_t(selected_event) < snap->events.size()) {
@@ -432,9 +465,10 @@ int main(int argc, char** argv) {
                 ImGui::Separator();
                 float people = c < snap->map.pop.size() ? snap->map.pop[c] : 0.0f;
                 float food = c < snap->map.capacity.size() ? snap->map.capacity[c] : 0.0f;
-                ImGui::Text("People         %.0f (the land could feed %.0f)", people, food);
-                if (ImGui::BeginTable("groups", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
+                ImGui::Text("People         %.0f (wild food alone could feed %.0f)", people, food);
+                if (ImGui::BeginTable("groups", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
                     ImGui::TableSetupColumn("Culture");
+                    ImGui::TableSetupColumn("Way of life");
                     ImGui::TableSetupColumn("People");
                     ImGui::TableSetupColumn("Stores");
                     ImGui::TableSetupColumn("Stress");
@@ -443,13 +477,29 @@ int main(int argc, char** argv) {
                         if (gr.cell != c) continue;
                         ImGui::TableNextRow();
                         ImGui::TableNextColumn();
-                        ImGui::Text("%u%s", gr.culture, gr.livelihood == LV_AQUATIC ? " (fishers)" : "");
+                        ImGui::Text("%u", gr.culture);
+                        ImGui::TableNextColumn();
+                        if (gr.staple >= 0) ImGui::Text("%s (%s)", livelihood_name(gr.livelihood), species_name(w, uint32_t(gr.staple)));
+                        else ImGui::TextUnformatted(livelihood_name(gr.livelihood));
                         ImGui::TableNextColumn(); ImGui::Text("%.0f", gr.pop);
                         ImGui::TableNextColumn(); ImGui::Text("%.0f d", gr.pop > 0 ? 365.0f * gr.stores / gr.pop : 0.0f);
                         ImGui::TableNextColumn(); ImGui::Text("%.2f", gr.stress);
                     }
                     ImGui::EndTable();
                 }
+                uint64_t known = 0;
+                for (const GroupRow& gr : snap->groups)
+                    if (gr.cell == c) known |= gr.known;
+                std::string ks;
+                for (uint64_t m = known; m; m &= m - 1) {
+                    if (!ks.empty()) ks += ", ";
+                    ks += species_name(w, uint32_t(std::countr_zero(m)));
+                }
+                ImGui::TextWrapped("Known here: %s", ks.empty() ? "nothing domesticated" : ks.c_str());
+                for (const Settlement& st : snap->settlements)
+                    if (st.alive && st.cell == c)
+                        ImGui::Text("Settlement %d: about %.0f people (founded %s)", int(&st - snap->settlements.data()),
+                                    st.pop, format_year(st.founded).c_str());
             } else {
                 ImGui::TextDisabled("Hover over the map");
             }
@@ -466,6 +516,9 @@ int main(int argc, char** argv) {
             for (int k = 0; k < CT_COUNT; ++k)
                 ImGui::Text("  %-10s %6.2f M", continent_name(k), snap->stats.by_continent[k] / 1e6);
             ImGui::Text("Cultures %zu living (%zu ever)", snap->stats.cultures_alive, snap->cultures);
+            for (int k = 0; k < LV_COUNT; ++k)
+                ImGui::Text("  %-22s %6.2f M", livelihood_name(uint8_t(k)), snap->stats.by_livelihood[k] / 1e6);
+            ImGui::Text("Settlements %zu, species domesticated %d", snap->stats.settlements_alive, snap->stats.domesticated);
             ImGui::End();
 
             // --- New game

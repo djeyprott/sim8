@@ -2,6 +2,7 @@
 // folk migrations, and the starting population of 10,000 BCE.
 // (design doc: "Population and migration")
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 #include "core/rng.h"
@@ -96,7 +97,17 @@ void Simulation::compute_capacity() {
     });
 }
 
-uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8_t livelihood) {
+const char* livelihood_name(uint8_t lv) {
+    switch (lv) {
+        case LV_FORAGING: return "foragers";
+        case LV_AQUATIC: return "fishers and foragers";
+        case LV_FARMING: return "farmers";
+        case LV_HERDING: return "herders";
+        default: return "?";
+    }
+}
+
+uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8_t livelihood, uint64_t known) {
     Groups& g = state_.groups;
     uint32_t i;
     if (!g.free.empty()) {
@@ -110,6 +121,8 @@ uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8
         g.stores.push_back(0);
         g.stress.push_back(0);
         g.livelihood.push_back(0);
+        g.staple.push_back(-1);
+        g.known.push_back(0);
         g.last_famine.push_back(0);
     }
     g.cell[i] = cell;
@@ -118,6 +131,8 @@ uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8
     g.stores[i] = 0;
     g.stress[i] = 0;
     g.livelihood[i] = livelihood;
+    g.staple[i] = -1;
+    g.known[i] = known;
     g.last_famine[i] = 0;
     if (group_next_.size() < g.pop.size()) group_next_.resize(g.pop.size(), kNone);
     if (!cell_head_.empty()) {
@@ -242,11 +257,12 @@ void Simulation::population_init() {
         }
         float p = float(pop_.start_fill) * state_.capacity[c];
         if (p < 1.0f) continue;
-        uint32_t g = new_group(c, uint32_t(r), p, cell_aquatic_[c]);
+        uint32_t g = new_group(c, uint32_t(r), p, cell_aquatic_[c], species_.start_known());
         state_.groups.stores[g] = 0.5f * float(pop_.store_years) * p;
     }
     for (uint32_t c = 0; c < n; ++c)
         if (reached[c] && !state_.settled_landmass[c]) mark_landmass(c);
+    state_.dom_progress.assign(state_.cultures.size() * 64, 0.0f);
 }
 
 void Simulation::population_year() {
@@ -254,7 +270,8 @@ void Simulation::population_year() {
     const int64_t yr = year();
     const uint32_t n = w.n;
     Groups& G = state_.groups;
-    compute_capacity();
+    const PopulationParams& P = pop_;
+    compute_capacity();   // wild food per cell (foragers)
 
     // Index: groups in each cell (ascending slot order) and people per cell at the start of the year.
     const size_t slots = G.slots();
@@ -270,11 +287,131 @@ void Simulation::population_year() {
     for (size_t i = 0; i < slots; ++i)
         if (G.pop[i] > 0) cell_pop_[G.cell[i]] += G.pop[i];
 
-    auto pull = [&](uint32_t m) -> float {
-        float cap = state_.capacity[m];
-        if (cap <= 0) return 0.0f;
-        return std::max(0.02f, (cap - cell_pop_[m]) / cap);
+    const size_t chunks = JobSystem::chunk_count(slots, kGroupChunk);
+    farm_cap_.assign(slots, 0.0f);
+    herd_cap_.assign(slots, 0.0f);
+    share_.assign(slots, 0.0f);
+    known_next_ = G.known;
+    const float stability = std::clamp((state_.global.glacial - 0.6f) / 0.3f, 0.0f, 1.0f);
+
+    // --- Pass 1: what each group could do here, which way of life it picks, what it learns,
+    //     and how close it is to domesticating the wild species around it.
+    struct Cultivation { uint32_t culture; uint32_t bit; float condition; };
+    Intents<Cultivation> cultivation;
+    cultivation.reset(chunks);
+    jobs_.parallel_for(slots, kGroupChunk, [&](size_t b, size_t e, size_t ci) {
+        for (size_t g = b; g < e; ++g) {
+            const float p = G.pop[g];
+            if (p <= 0) continue;
+            const uint32_t c = G.cell[g];
+            const float T = state_.temp[c], R = state_.precip[c], L = state_.land[c], I = state_.ice[c];
+            int crop = -1, animal = -1;
+            const float fc = farm_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &crop);
+            const float hc = herd_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &animal);
+            const float wild = state_.capacity[c];
+            farm_cap_[g] = fc;
+            herd_cap_[g] = hc;
+            // Choose a way of life: the one this land feeds best, with some reluctance to change.
+            const uint8_t cur = G.livelihood[g];
+            const float now = cur == LV_FARMING ? fc : cur == LV_HERDING ? (fc > 0 ? 0.0f : hc) : wild;
+            uint8_t best = cell_aquatic_[c];
+            float bv = wild;
+            if (fc > bv) { best = LV_FARMING; bv = fc; }
+            // Specialised herding (pastoralism) only where no crop grows; elsewhere herds are part of mixed farming.
+            if (fc <= 0 && hc > bv) { best = LV_HERDING; bv = hc; }
+            uint8_t next = cur;
+            if (now <= 0 || (best != cur && bv > 1.25f * now)) next = best;
+            if (next == LV_FORAGING || next == LV_AQUATIC) next = cell_aquatic_[c];
+            G.livelihood[g] = next;
+            G.staple[g] = int8_t(next == LV_FARMING ? crop : next == LV_HERDING ? animal : -1);
+
+            // Learning from other groups in the same cell.
+            // Only people who farm or herd can show others how.
+            uint64_t others = 0;
+            for (uint32_t i = cell_head_[c]; i != kNone; i = group_next_[i])
+                if (i != g && G.pop[i] > 0 && (G.livelihood[i] == LV_FARMING || G.livelihood[i] == LV_HERDING))
+                    others |= G.known[i];
+            if (others & ~G.known[g]) {
+                Rng rng(state_.seed, SYS_LEARNING, g, yr);
+                if (rng.uniform() < P.learn_chance) known_next_[g] = G.known[g] | others;
+            }
+
+            // Cultivation: rich land lets foragers stay put, crowding pushes them to tend wild plants
+            // and herds, and a stable warm climate lets the effort pay off.
+            uint64_t wild_here = w.spcm[c] & ~G.known[g];
+            if (!(G.known[g] & (species_.mask(ROLE_STAPLE) | species_.mask(ROLE_HERD))))
+                wild_here &= ~species_.needs_farmers();   // livestock needs people who already farm or herd
+            if (wild_here && stability > 0) {
+                const float area = w.area[c] * std::max(L * (1 - I), 0.02f);
+                const float settled = next == LV_FARMING ? 1.0f
+                                      : std::clamp(wild / area / float(P.settled_density), 0.0f, 1.0f);
+                const float share = cell_pop_[c] > 0 ? std::max(wild * p / cell_pop_[c], 1e-3f) : 1e-3f;
+                const float pressure = next == LV_FARMING ? 1.0f : std::clamp((p / share - 0.7f) / 0.3f, 0.0f, 1.0f);
+                const float cond = std::sqrt(settled) * pressure * stability * std::min(1.0f, p / 100.0f);
+                if (cond > 0)
+                    for (uint64_t m = wild_here; m; m &= m - 1)
+                        cultivation.chunks[ci].push_back({G.culture[g], uint32_t(std::countr_zero(m)), cond});
+            }
+        }
+    });
+    G.known.swap(known_next_);
+
+    // Domestication: progress per culture and species, at the pace of its best-placed group.
+    {
+        std::vector<float> best(state_.cultures.size() * 64, 0.0f);
+        cultivation.apply([&](const Cultivation& c) {
+            float& x = best[size_t(c.culture) * 64 + c.bit];
+            x = std::max(x, c.condition);
+        });
+        domestication_year(best);
+    }
+
+    // A culture's first farmers and herders.
+    for (size_t g = 0; g < slots; ++g) {
+        if (G.pop[g] <= 0) continue;
+        const uint8_t lv = G.livelihood[g];
+        if (lv != LV_FARMING && lv != LV_HERDING) continue;
+        Culture& cu = state_.cultures[G.culture[g]];
+        const uint32_t flag = lv == LV_FARMING ? CF_FARMED : CF_HERDED;
+        if (cu.flags & flag) continue;
+        cu.flags |= flag;
+        Event e;
+        e.year = int32_t(yr);
+        e.type = lv == LV_FARMING ? EV_FARMING_BEGINS : EV_HERDING_BEGINS;
+        e.cell = G.cell[g];
+        e.culture = G.culture[g];
+        e.culture2 = uint32_t(std::max<int8_t>(G.staple[g], 0));
+        e.amount = G.pop[g];
+        log_event(e);
+    }
+
+    // Land in use per cell: farmers take the arable land, herders the pasture, foragers what's left.
+    cell_u_.assign(n, 0.0f);
+    cell_v_.assign(n, 0.0f);
+    cell_pfor_.assign(n, 0.0f);
+    cell_pfarm_.assign(n, 0.0f);
+    for (size_t g = 0; g < slots; ++g) {
+        const float p = G.pop[g];
+        if (p <= 0) continue;
+        const uint32_t c = G.cell[g];
+        if (G.livelihood[g] == LV_FARMING && farm_cap_[g] > 0) {
+            cell_u_[c] += p / farm_cap_[g];
+            cell_pfarm_[c] += p;
+        } else if (G.livelihood[g] != LV_HERDING || herd_cap_[g] <= 0) {
+            cell_pfor_[c] += p;
+        }
+    }
+    auto pasture_left = [&](uint32_t c) { return 1.0f - 0.8f * std::min(cell_u_[c], 1.0f); };
+    for (size_t g = 0; g < slots; ++g) {
+        const float p = G.pop[g];
+        if (p <= 0 || G.livelihood[g] != LV_HERDING || herd_cap_[g] <= 0) continue;
+        const uint32_t c = G.cell[g];
+        cell_v_[c] += p / std::max(herd_cap_[g] * pasture_left(c), 1e-3f);
+    }
+    auto wild_left = [&](uint32_t c) {
+        return state_.capacity[c] * (1.0f - 0.8f * std::min(cell_u_[c], 1.0f)) * (1.0f - 0.4f * std::min(cell_v_[c], 1.0f));
     };
+
     auto cost = [&](uint32_t a, uint32_t b, int k) -> float {
         float cst = 1.0f + std::fabs(float(std::max<int16_t>(w.elev[a], 0) - std::max<int16_t>(w.elev[b], 0))) / 800.0f +
                     float(w.rugg[b]) / 1500.0f;
@@ -283,16 +420,30 @@ void Simulation::population_year() {
         if ((f & 1) && !(f & 2)) cst += 0.3f;            // fording a large river
         return cst;
     };
+    // How much room a destination offers to a group with this way of life and knowledge.
+    auto pull = [&](uint32_t m, uint8_t lv, uint64_t known) -> float {
+        const float T = state_.temp[m], R = state_.precip[m], L = state_.land[m], I = state_.ice[m];
+        if (lv == LV_FARMING) {
+            const float f = farm_capacity(w, species_, farm_, m, T, R, L, I, known);
+            return f > 0 ? std::max(0.02f, 1.0f - cell_u_[m]) : 0.0f;
+        }
+        if (lv == LV_HERDING) {
+            const float h = herd_capacity(w, species_, farm_, m, T, R, L, I, known);
+            return h > 0 ? std::max(0.02f, 1.0f - cell_v_[m]) : 0.0f;
+        }
+        const float cap = wild_left(m);
+        if (cap <= 0) return 0.0f;
+        return std::max(0.02f, (cap - cell_pfor_[m]) / cap);
+    };
 
-    struct Move { uint32_t group, to; float amount; uint32_t kind; };   // kind 0 drift, 1 folk migration
+    struct Move { uint32_t group, to; float amount; uint32_t kind; };   // 0 drift, 1 folk migration, 2 absorbed (to = group)
     struct Famine { uint32_t group; float deaths, share; };
     Intents<Move> moves;
     Intents<Famine> famines;
-    const size_t chunks = JobSystem::chunk_count(slots, kGroupChunk);
     moves.reset(chunks);
     famines.reset(chunks);
-    const PopulationParams& P = pop_;
 
+    // --- Pass 2: food, growth, famine, stress, and movement.
     jobs_.parallel_for(slots, kGroupChunk, [&](size_t b, size_t e, size_t ci) {
         uint32_t tgt[48];
         float wt[48];
@@ -300,18 +451,32 @@ void Simulation::population_year() {
             float p = G.pop[g];
             if (p <= 0) continue;
             const uint32_t c = G.cell[g];
-            const float share = cell_pop_[c] > 0 ? state_.capacity[c] * p / cell_pop_[c] : 0.0f;
-            G.livelihood[g] = cell_aquatic_[c];
-            // This year's luck: game, fish and plant harvests swing locally from year to year.
+            const uint8_t lv = G.livelihood[g];
+            const uint64_t known = G.known[g];
+            float share;
+            if (lv == LV_FARMING && farm_cap_[g] > 0) share = std::min(farm_cap_[g], p / std::max(cell_u_[c], 1e-6f));
+            else if (lv == LV_HERDING && herd_cap_[g] > 0)
+                share = std::min(herd_cap_[g] * pasture_left(c), p / std::max(cell_v_[c], 1e-6f));
+            else share = cell_pfor_[c] > 0 ? wild_left(c) * p / cell_pfor_[c] : 0.0f;
+            share_[g] = share;
+            const float growth_max = float(lv == LV_FARMING ? P.farm_max_growth : lv == LV_HERDING ? P.herd_max_growth
+                                                                                                    : P.max_growth);
+            const float store_years = float(lv == LV_FARMING ? P.farm_store_years : lv == LV_HERDING ? P.herd_store_years
+                                                                                                     : P.store_years);
+            const float mobility = float(P.mobility) * (lv == LV_FARMING ? float(P.farm_mobility)
+                                                        : lv == LV_HERDING ? float(P.herd_mobility)
+                                                        : lv == LV_AQUATIC ? 0.5f : 1.0f);
+
+            // This year's luck: harvests, game and fish swing from year to year.
             Rng luck(state_.seed, SYS_POPULATION, g, yr);
             const float harvest = share * std::exp(float(P.harvest_sigma * luck.normal()));
 
             // Food: growth when there is enough, stores in good years, famine when stores run out.
             float growth = 0, famine = 0, residual = 0;
             if (harvest >= p) {
-                G.stores[g] = std::min(G.stores[g] + 0.5f * (harvest - p), float(P.store_years) * p);
+                G.stores[g] = std::min(G.stores[g] + 0.5f * (harvest - p), store_years * p);
                 // near-full growth until food gets tight: populations press on what the land can feed
-                growth = float(P.max_growth) * p * std::clamp(4.0f * (share / p - 1.0f), 0.0f, 1.0f);
+                growth = growth_max * p * std::clamp(4.0f * (share / p - 1.0f), 0.0f, 1.0f);
             } else {
                 float deficit = p - harvest, take = std::min(G.stores[g], deficit);
                 G.stores[g] -= take;
@@ -325,6 +490,18 @@ void Simulation::population_year() {
             p = std::max(0.0f, p + growth - famine);
             const float stress = G.stress[g];
 
+            // Foragers outnumbered by farmers in their own cell marry into them, a little each year.
+            if ((lv == LV_FORAGING || lv == LV_AQUATIC) && cell_pfarm_[c] > 2.0f * cell_pfor_[c] && p > 0) {
+                uint32_t host = kNone;
+                for (uint32_t i = cell_head_[c]; i != kNone; i = group_next_[i])
+                    if (G.pop[i] > 0 && G.livelihood[i] == LV_FARMING && (host == kNone || G.pop[i] > G.pop[host])) host = i;
+                if (host != kNone) {
+                    const float a = p * float(P.absorb_rate);
+                    moves.chunks[ci].push_back({uint32_t(g), host, a, 2});
+                    p -= a;
+                }
+            }
+
             // Slow drift into neighbouring cells, weighted by room to spare and the cost of the way.
             int nt = 0;
             float W = 0;
@@ -332,12 +509,12 @@ void Simulation::population_year() {
             for (int i = 0; i < k; ++i) {
                 int32_t m = w.nbrs[6 * c + i];
                 if (m < 0) continue;
-                float pl = pull(uint32_t(m));
+                float pl = pull(uint32_t(m), lv, known);
                 if (pl > 0) {
                     tgt[nt] = uint32_t(m);
                     wt[nt] = pl / cost(c, uint32_t(m), i);
                     W += wt[nt++];
-                } else if (G.livelihood[g] == LV_AQUATIC && state_.land[m] < 0.5f && state_.ice[m] < 0.5f) {
+                } else if (lv == LV_AQUATIC && state_.land[m] < 0.5f && state_.ice[m] < 0.5f) {
                     // coastal foragers can cross one cell of sea
                     for (int j = 0; j < w.neighbour_count(uint32_t(m)) && nt < 48; ++j) {
                         int32_t t = w.nbrs[6 * m + j];
@@ -345,7 +522,7 @@ void Simulation::population_year() {
                         bool dup = false;
                         for (int q = 0; q < nt; ++q) dup = dup || tgt[q] == uint32_t(t);
                         for (int q = 0; q < k && !dup; ++q) dup = w.nbrs[6 * c + q] == t;
-                        float pt = dup ? 0.0f : pull(uint32_t(t)) * std::min(1.0f, state_.capacity[t] / 300.0f);
+                        float pt = dup ? 0.0f : pull(uint32_t(t), lv, known) * std::min(1.0f, state_.capacity[t] / 300.0f);
                         if (pt <= 0) continue;
                         tgt[nt] = uint32_t(t);
                         wt[nt] = pt / float(P.sea_hop_cost);
@@ -354,8 +531,10 @@ void Simulation::population_year() {
                 }
             }
             if (W > 0 && p > 0) {
-                float drive = float(P.mobility) * (G.livelihood[g] == LV_AQUATIC ? 0.5f : 1.0f) *
-                              (0.15f + 1.5f * stress + 0.5f * std::max(0.0f, p / std::max(share, 1e-3f) - 0.7f));
+                const float crowding = std::max(0.0f, p / std::max(share, 1e-3f) - 0.7f);
+                // Farmers seldom wander, but a crowded village sends its young to clear new fields nearby.
+                float drive = lv == LV_FARMING ? float(P.mobility) * (0.05f + 1.5f * stress + 3.0f * crowding)
+                                               : mobility * (0.15f + 1.5f * stress + 0.5f * crowding);
                 float m = p * std::min(drive, 0.3f) * W / (W + 0.5f);
                 if (m >= 0.5f) {
                     float sent = 0;
@@ -370,28 +549,38 @@ void Simulation::population_year() {
             }
 
             // Folk migration: under long stress, part of the group leaves for good, several cells away.
-            if (stress > P.migration_stress && p > 60.0f) {
+            // (foragers whose land farmers are taking drift away or marry in rather than set off as a new people)
+            bool squeezed = false;
+            if (lv == LV_FORAGING || lv == LV_AQUATIC) {
+                squeezed = cell_pfarm_[c] > 0;
+                for (int i = 0; i < k && !squeezed; ++i) {
+                    int32_t m = w.nbrs[6 * c + i];
+                    squeezed = m >= 0 && cell_pfarm_[m] > 0;
+                }
+            }
+            if (!squeezed && stress > P.migration_stress && p > 100.0f) {
                 Rng rng(state_.seed, SYS_MIGRATION, g, yr);
-                if (rng.uniform() < P.migration_chance * (stress - P.migration_stress) / (1.0 - P.migration_stress)) {
+                const double lv_factor = lv == LV_FARMING ? P.farm_mobility : lv == LV_HERDING ? 1.0 : 1.0;
+                if (rng.uniform() < P.migration_chance * lv_factor * (stress - P.migration_stress) / (1.0 - P.migration_stress)) {
                     float frac = float(0.25 + 0.25 * rng.uniform());
                     int steps = 2 + int(rng.below(5));
                     uint32_t cur = c, visited[8] = {c};
                     int nv = 1;
                     for (int s = 0; s < steps; ++s) {
-                        uint32_t best = kNone;
+                        uint32_t bestc = kNone;
                         float bw = 0;
                         for (int i = 0; i < w.neighbour_count(cur); ++i) {
                             int32_t m = w.nbrs[6 * cur + i];
                             if (m < 0) continue;
                             bool seen = false;
                             for (int q = 0; q < nv; ++q) seen = seen || visited[q] == uint32_t(m);
-                            float pl = seen ? 0.0f : pull(uint32_t(m));
+                            float pl = seen ? 0.0f : pull(uint32_t(m), lv, known);
                             if (pl <= 0) continue;
                             float x = pl / cost(cur, uint32_t(m), i) * float(0.5 + rng.uniform());
-                            if (x > bw) { bw = x; best = uint32_t(m); }
+                            if (x > bw) { bw = x; bestc = uint32_t(m); }
                         }
-                        if (best == kNone) break;
-                        cur = best;
+                        if (bestc == kNone) break;
+                        cur = bestc;
                         if (nv < 8) visited[nv++] = cur;
                     }
                     if (cur != c) {
@@ -419,20 +608,34 @@ void Simulation::population_year() {
     });
     moves.apply([&](const Move& mv) {
         const uint32_t culture = G.culture[mv.group];
+        const uint64_t known = G.known[mv.group];
+        const uint8_t lv = G.livelihood[mv.group];
+        if (mv.kind == 2) {          // absorbed into the farmers of the same cell
+            G.pop[mv.to] += mv.amount;
+            G.known[mv.to] |= known;
+            return;
+        }
         if (mv.kind == 0) {
             uint32_t largest = kNone;
             for (uint32_t i = cell_head_[mv.to]; i != kNone; i = group_next_[i]) {
                 if (G.pop[i] <= 0) continue;
-                if (G.culture[i] == culture) { G.pop[i] += mv.amount; return; }
+                if (G.culture[i] == culture && G.livelihood[i] == lv) {
+                    G.pop[i] += mv.amount;
+                    if (lv == LV_FARMING || lv == LV_HERDING) G.known[i] |= known;   // farmers bring their crops
+                    return;
+                }
                 if (largest == kNone || G.pop[i] > G.pop[largest]) largest = i;
             }
-            if (largest != kNone && mv.amount < 5.0f) { G.pop[largest] += mv.amount; return; }   // absorbed
+            if (largest != kNone && mv.amount < 5.0f) {   // absorbed: a handful of newcomers don't change how a group lives
+                G.pop[largest] += mv.amount;
+                return;
+            }
             if (largest == kNone && mv.amount < 2.0f) { G.pop[mv.group] += mv.amount; return; }  // too few to settle
-            uint32_t g = new_group(mv.to, culture, mv.amount, cell_aquatic_[mv.to]);
+            uint32_t g = new_group(mv.to, culture, mv.amount, lv, known);
             arrive(g, mv.to, 0);
             return;
         }
-        // A folk migration founds a daughter culture.
+        // A folk migration founds a daughter culture, which keeps what its parent knew.
         uint32_t lf = G.last_famine[mv.group];
         uint32_t cause = lf && state_.events[lf - 1].year >= yr - 10 ? lf : state_.climate_cause[G.cell[mv.group]];
         Event e;
@@ -444,22 +647,147 @@ void Simulation::population_year() {
         e.culture2 = uint32_t(state_.cultures.size());
         e.amount = mv.amount;
         e.cause = cause;
+        e.flags = lv;
         uint32_t ev = log_event(e);
         Culture cu;
         cu.parent = culture + 1;
         cu.origin_cell = mv.to;
         cu.founded = int32_t(yr);
         cu.cause = ev;
+        cu.flags = state_.cultures[culture].flags;
         state_.cultures.push_back(cu);
-        uint32_t g = new_group(mv.to, e.culture2, mv.amount, cell_aquatic_[mv.to]);
+        state_.dom_progress.resize(state_.cultures.size() * 64, 0.0f);
+        std::copy_n(state_.dom_progress.begin() + ptrdiff_t(culture) * 64, 64,
+                    state_.dom_progress.begin() + ptrdiff_t(e.culture2) * 64);
+        uint32_t g = new_group(mv.to, e.culture2, mv.amount, lv, known);
         arrive(g, mv.to, ev);
     });
+
+    // Groups of one culture with the same way of life in the same cell become one group.
+    for (uint32_t c = 0; c < n; ++c) {
+        for (uint32_t a = cell_head_[c]; a != kNone; a = group_next_[a]) {
+            if (G.pop[a] <= 0) continue;
+            for (uint32_t b = group_next_[a]; b != kNone; b = group_next_[b]) {
+                if (G.pop[b] <= 0 || G.culture[b] != G.culture[a] || G.livelihood[b] != G.livelihood[a]) continue;
+                const uint32_t keep = std::min(a, b), drop = std::max(a, b);
+                G.stores[keep] += G.stores[drop];
+                G.stress[keep] = (G.stress[keep] * G.pop[keep] + G.stress[drop] * G.pop[drop]) / (G.pop[keep] + G.pop[drop]);
+                G.pop[keep] += G.pop[drop];
+                G.known[keep] |= G.known[drop];
+                G.pop[drop] = 0;   // freed below
+            }
+        }
+    }
 
     // Groups that dwindle away free their slot.
     for (size_t i = 0; i < G.slots(); ++i) {
         if (G.pop[i] >= 0 && G.pop[i] < 1.0f) {
             G.pop[i] = -1.0f;   // marks a free slot
             G.free.push_back(uint32_t(i));
+        }
+    }
+
+    // Settlements: settled people per cell (farmers, and half of the fishing villages).
+    std::vector<float> settled(n, 0.0f), top_pop(n, 0.0f);
+    std::vector<uint32_t> top(n, kNone);
+    for (size_t i = 0; i < G.slots(); ++i) {
+        const float p = G.pop[i];
+        if (p <= 0) continue;
+        const uint32_t c = G.cell[i];
+        const float s = G.livelihood[i] == LV_FARMING ? p : G.livelihood[i] == LV_AQUATIC ? 0.5f * p : 0.0f;
+        settled[c] += s;
+        if (s > top_pop[c]) { top_pop[c] = s; top[c] = G.culture[i]; }
+    }
+    settlements_year(settled, top);
+}
+
+void Simulation::domestication_year(const std::vector<float>& best) {
+    const Groups& G = state_.groups;
+    const int64_t yr = year();
+    std::vector<std::pair<uint32_t, uint32_t>> done;   // (culture, bit)
+    for (size_t k = 0; k < best.size(); ++k) {
+        if (best[k] <= 0) continue;
+        const uint32_t culture = uint32_t(k / 64), bit = uint32_t(k % 64);
+        if (bit >= species_.size()) continue;
+        const float diff = species_[bit].difficulty;
+        if (diff <= 0) continue;
+        // Each culture has its own luck with each species (seeded): some take far longer.
+        Rng rng(state_.seed, SYS_DOMESTICATION, k, 0);
+        const float luck = float(std::exp(0.5 * rng.normal()));
+        float& prog = state_.dom_progress[k];
+        prog += best[k] / diff * luck * float(pop_.domestication_pace);
+        if (prog >= 1.0f) done.push_back({culture, bit});
+    }
+    for (auto [culture, bit] : done) {
+        state_.dom_progress[size_t(culture) * 64 + bit] = 0.0f;
+        // Every group of the culture living among the wild species now knows the domestic one.
+        uint32_t where = kNone;
+        float most = 0;
+        for (size_t g = 0; g < G.slots(); ++g) {
+            if (G.pop[g] <= 0 || G.culture[g] != culture || !(world_.spcm[G.cell[g]] >> bit & 1)) continue;
+            state_.groups.known[g] |= 1ull << bit;
+            if (G.pop[g] > most) { most = G.pop[g]; where = G.cell[g]; }
+        }
+        if (where == kNone) continue;
+        Event e;
+        e.year = int32_t(yr);
+        e.type = EV_DOMESTICATION;
+        e.cell = where;
+        e.culture = culture;
+        e.culture2 = bit;
+        e.flags = (state_.world_domesticated >> bit & 1) ? 0 : 1;
+        state_.world_domesticated |= 1ull << bit;
+        log_event(e);
+    }
+}
+
+void Simulation::settlements_year(const std::vector<float>& settled, const std::vector<uint32_t>& top) {
+    const uint32_t n = world_.n;
+    const int64_t yr = year();
+    std::vector<int32_t> at(n, -1);
+    for (size_t i = 0; i < state_.settlements.size(); ++i)
+        if (state_.settlements[i].alive) at[state_.settlements[i].cell] = int32_t(i);
+    for (uint32_t c = 0; c < n; ++c) {
+        const float s = settled[c];
+        // Rank-size among villages of ~150 people, flattened for early farming societies (few places
+        // stand out until later technology and states concentrate people).
+        float largest = 0;
+        if (s >= 300.0f) {
+            const float villages = s / 150.0f;
+            largest = s / (std::log(villages) + 0.5772f) * float(pop_.settlement_primacy);
+        } else {
+            largest = 0.5f * s;
+        }
+        if (at[c] >= 0) {
+            Settlement& st = state_.settlements[size_t(at[c])];
+            st.pop = largest;
+            st.peak = std::max(st.peak, largest);
+            if (largest < pop_.settlement_lost) {
+                st.alive = 0;
+                Event e;
+                e.year = int32_t(yr);
+                e.type = EV_SETTLEMENT_ABANDONED;
+                e.cell = c;
+                e.culture = st.culture;
+                e.culture2 = uint32_t(at[c]);
+                e.amount = st.peak;
+                log_event(e);
+            }
+        } else if (largest >= pop_.settlement_size && top[c] != kNone) {
+            Settlement st;
+            st.cell = c;
+            st.culture = top[c];
+            st.founded = int32_t(yr);
+            st.pop = st.peak = largest;
+            state_.settlements.push_back(st);
+            Event e;
+            e.year = int32_t(yr);
+            e.type = EV_SETTLEMENT_FOUNDED;
+            e.cell = c;
+            e.culture = top[c];
+            e.culture2 = uint32_t(state_.settlements.size() - 1);
+            e.amount = largest;
+            log_event(e);
         }
     }
 }

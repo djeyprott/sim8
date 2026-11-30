@@ -145,6 +145,27 @@ World World::load(const std::string& path) {
         w.lon[c] = float(std::atan2(p[1], p[0]) * 57.29577951308232);
         w.lat[c] = float(std::asin(std::clamp(p[2], -1.0f, 1.0f)) * 57.29577951308232);
     }
+    // Species names from META: {"bit": N, "key": "...", "wild": "...", "becomes": "...", ...} in bit order.
+    {
+        const std::string& m = w.meta_json;
+        size_t at = m.find("\"species\": [");
+        size_t end = at == std::string::npos ? at : m.find("\n ]", at);
+        auto field = [&](const char* name, size_t from, size_t to) -> std::string {
+            std::string tag = std::string("\"") + name + "\": \"";
+            size_t k = m.find(tag, from);
+            if (k == std::string::npos || k > to) return {};
+            k += tag.size();
+            return m.substr(k, m.find('"', k) - k);
+        };
+        while (at != std::string::npos && at < end) {
+            size_t open = m.find('{', at);
+            if (open == std::string::npos || open > end) break;
+            size_t close = m.find('}', open);
+            w.species_keys.push_back(field("key", open, close));
+            w.species_names.push_back(field("becomes", open, close));
+            at = close;
+        }
+    }
     // Ice frames ordered by sea level, so ice can be looked up by "how much ice" as well as by year.
     w.ice_by_level.resize(w.slvl.size());
     for (size_t k = 0; k < w.ice_by_level.size(); ++k) w.ice_by_level[k] = uint32_t(k);

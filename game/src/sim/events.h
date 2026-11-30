@@ -20,7 +20,12 @@ enum EventType : uint16_t {
     EV_ISLAND_SETTLED = 6, // first people on a landmass that started empty: cell, culture, amount = people
     EV_CLIMATE_SHIFT = 7,  // abrupt global shift: amount = change of the glacial dial (- = colder), culture = years
     EV_SEA_LEVEL = 8,      // sea level passes a 10 m step: amount = new level, amount2 = +1 rising / -1 falling
-    EV_TYPE_COUNT = 9,
+    EV_DOMESTICATION = 9,  // cell, culture, culture2 = species bit, flags 1 = the first anywhere
+    EV_FARMING_BEGINS = 10,// a culture's first farmers: cell, culture, culture2 = crop bit
+    EV_HERDING_BEGINS = 11,// a culture's first herders: cell, culture, culture2 = animal bit
+    EV_SETTLEMENT_FOUNDED = 12,   // cell, culture, culture2 = settlement id, amount = people
+    EV_SETTLEMENT_ABANDONED = 13, // cell, culture, culture2 = settlement id, amount = peak people
+    EV_TYPE_COUNT = 14,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).
@@ -39,5 +44,7 @@ static_assert(sizeof(Event) == 40, "Event must stay 40 bytes with no padding");
 const char* event_type_name(uint16_t type);
 // One line of plain description (no names yet: cultures are numbers until Phase 5).
 std::string describe_event(const Event& e, const World& world);
+// Name of a domesticated species (what it becomes), from the world's species list.
+const char* species_name(const World& world, uint32_t bit);
 
 }  // namespace sim8

@@ -14,6 +14,8 @@ struct World {
     std::string baker_version;
     uint64_t file_hash = 0;         // FNV-1a of the file; saves record it
     std::string meta_json;
+    std::vector<std::string> species_keys;    // SPCM bit -> key ("wheat", "aurochs"), from META
+    std::vector<std::string> species_names;   // what each becomes ("wheat", "taurine cattle")
 
     // grid
     std::vector<float> pos;          // 3 per cell, unit vectors

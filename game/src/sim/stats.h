@@ -19,6 +19,10 @@ struct PopStats {
     size_t cultures_alive = 0;
     size_t cultures_total = 0;
     size_t events_by_type[16] = {};
+    double by_livelihood[4] = {};
+    double farmers_by_continent[CT_COUNT] = {};
+    size_t settlements_alive = 0;
+    int domesticated = 0;
 };
 PopStats population_stats(const Simulation& sim);
 

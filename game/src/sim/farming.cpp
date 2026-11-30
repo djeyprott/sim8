@@ -1,0 +1,180 @@
+#include "sim/farming.h"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+
+namespace sim8 {
+
+namespace {
+// Difficulty is years of ideal conditions (rich, settled, crowded land in a stable warm climate).
+// Real conditions are rarely ideal, so real-world timings are roughly twice these.
+struct Row {
+    const char* key;
+    SpeciesRole role;
+    float tmin, tmax, pmin, pmax, elev_min, yield, difficulty;
+    bool irrigable, start_known;
+};
+constexpr float kAny = 1e9f, kNo = -1e9f;
+const Row kRows[] = {
+    // plants: staples
+    {"wheat", ROLE_STAPLE, 0, 24, 250, 1100, kNo, 1.00f, 700, false, false},
+    {"barley", ROLE_STAPLE, -2, 24, 200, 1100, kNo, 0.90f, 600, false, false},
+    {"rice", ROLE_STAPLE, 12, 30, 1000, 4000, kNo, 1.30f, 1500, true, false},
+    {"millet", ROLE_STAPLE, 0, 20, 300, 1100, kNo, 0.80f, 1200, false, false},
+    {"maize", ROLE_STAPLE, 12, 30, 500, 2000, kNo, 1.00f, 1600, false, false},
+    {"potato", ROLE_STAPLE, 2, 16, 400, 1600, 1500, 0.90f, 2000, false, false},
+    {"manioc", ROLE_STAPLE, 20, 30, 1000, 3500, kNo, 0.90f, 2000, false, false},
+    {"sorghum", ROLE_STAPLE, 18, 32, 250, 1200, kNo, 0.85f, 3500, false, false},
+    {"pearl millet", ROLE_STAPLE, 20, 32, 150, 900, kNo, 0.70f, 3700, false, false},
+    {"african rice", ROLE_STAPLE, 22, 32, 800, 2500, kNo, 0.90f, 4200, true, false},
+    {"yams", ROLE_STAPLE, 21, 30, 1000, 3500, kNo, 0.80f, 1500, false, false},
+    {"taro & banana", ROLE_STAPLE, 20, 30, 1200, 5000, kNo, 0.80f, 1500, false, false},
+    {"sunflower", ROLE_STAPLE, 6, 20, 600, 1500, kNo, 0.50f, 3500, false, false},
+    // plants: side crops
+    {"legumes", ROLE_SIDE, 2, 24, 250, 1100, kNo, 0, 800, false, false},
+    {"soybean", ROLE_SIDE, 4, 22, 500, 1800, kNo, 0, 2500, false, false},
+    {"squash", ROLE_SIDE, 8, 30, 400, 2500, kNo, 0, 1000, false, false},
+    {"beans", ROLE_SIDE, 10, 28, 500, 2000, kNo, 0, 2500, false, false},
+    {"quinoa", ROLE_SIDE, 0, 16, 200, 1200, 1500, 0, 3500, false, false},
+    // plants: no effect yet
+    {"flax", ROLE_OTHER, 0, 24, 250, 1200, kNo, 0, 1500, false, false},
+    {"sugarcane", ROLE_OTHER, 20, 30, 1200, 4000, kNo, 0, 3000, false, false},
+    {"cotton", ROLE_OTHER, 18, 32, 400, 2000, kNo, 0, 3000, false, false},
+    {"grape", ROLE_OTHER, 8, 20, 300, 1200, kNo, 0, 3000, false, false},
+    {"olive", ROLE_OTHER, 12, 21, 300, 900, kNo, 0, 3000, false, false},
+    {"date palm", ROLE_OTHER, 18, 32, 0, 500, kNo, 0, 3000, false, false},
+    // animals: herds
+    {"aurochs", ROLE_HERD, -5, 28, 250, 3000, kNo, 0, 1000, false, false},
+    {"zebu", ROLE_HERD, 16, 32, 200, 4000, kNo, 0, 1750, false, false},
+    {"goat", ROLE_HERD, -5, 30, 100, 2000, kNo, 0, 700, false, false},
+    {"sheep", ROLE_HERD, -8, 26, 100, 1500, kNo, 0, 700, false, false},
+    {"horse", ROLE_HERD, -10, 18, 150, 800, kNo, 0, 3200, false, false},
+    {"bactrian camel", ROLE_HERD, -5, 18, 0, 500, kNo, 0, 3700, false, false},
+    {"dromedary", ROLE_HERD, 15, 35, 0, 500, kNo, 0, 3700, false, false},
+    {"llama & alpaca", ROLE_HERD, -5, 15, 100, 1500, 2000, 0, 3000, false, false},
+    {"yak", ROLE_HERD, -10, 8, 100, 1500, 3000, 0, 3700, false, false},
+    {"reindeer", ROLE_HERD, -20, 2, 100, 1500, kNo, 0, 5500, false, false},
+    // animals: kept by farmers
+    {"pig", ROLE_FARM_ANIMAL, -8, 30, 300, 4000, kNo, 0, 1000, false, false},
+    {"donkey", ROLE_FARM_ANIMAL, 10, 32, 50, 900, kNo, 0, 3000, false, false},
+    {"water buffalo", ROLE_FARM_ANIMAL, 15, 32, 800, 4000, kNo, 0, 3500, false, false},
+    {"chicken", ROLE_FARM_ANIMAL, 14, 32, 300, 4000, kNo, 0, 2000, false, false},
+    {"turkey", ROLE_FARM_ANIMAL, 4, 26, 300, 2000, kNo, 0, 4500, false, false},
+    {"guinea pig", ROLE_FARM_ANIMAL, 0, 20, 200, 2000, 1500, 0, 2500, false, false},
+    {"banteng & gaur", ROLE_FARM_ANIMAL, 18, 32, 1000, 4000, kNo, 0, 3500, false, false},
+    {"muscovy duck", ROLE_FARM_ANIMAL, 18, 30, 500, 3000, kNo, 0, 3000, false, false},
+    // animals: no effect yet, or already domesticated
+    {"dog", ROLE_OTHER, -50, 50, 0, kAny, kNo, 0, 0, false, true},
+    {"silkworm", ROLE_OTHER, 8, 22, 600, 2000, kNo, 0, 3500, false, false},
+    {"honeybee", ROLE_OTHER, -5, 30, 200, 3000, kNo, 0, 4000, false, false},
+};
+
+float soft(float x, float lo, float hi, float edge) {
+    if (x < lo) return std::max(0.0f, 1.0f - (lo - x) / edge);
+    if (x > hi) return std::max(0.0f, 1.0f - (x - hi) / edge);
+    return 1.0f;
+}
+}  // namespace
+
+SpeciesTable::SpeciesTable(const World& world) {
+    info_.resize(world.species_keys.size());
+    names_ = world.species_names;
+    names_.resize(info_.size());
+    for (size_t b = 0; b < info_.size() && b < 64; ++b) {
+        info_[b].key = world.species_keys[b];
+        for (const Row& r : kRows) {
+            if (world.species_keys[b] != r.key) continue;
+            SpeciesInfo& s = info_[b];
+            s.role = r.role;
+            s.tmin = r.tmin;
+            s.tmax = r.tmax;
+            s.pmin = r.pmin;
+            s.pmax = r.pmax;
+            s.elev_min = r.elev_min;
+            s.yield = r.yield;
+            s.difficulty = r.difficulty;
+            s.irrigable = r.irrigable;
+            s.start_known = r.start_known;
+            // Livestock was tamed by people who already farmed; horse and reindeer are the exceptions.
+            s.needs_farmers = (r.role == ROLE_HERD || r.role == ROLE_FARM_ANIMAL) &&
+                              std::string(r.key) != "horse" && std::string(r.key) != "reindeer";
+        }
+        masks_[info_[b].role] |= 1ull << b;
+        if (info_[b].start_known) start_known_ |= 1ull << b;
+        if (info_[b].needs_farmers) needs_farmers_ |= 1ull << b;
+        if (names_[b].empty()) names_[b] = info_[b].key;
+    }
+}
+
+const char* SpeciesTable::name(size_t bit) const { return bit < names_.size() ? names_[bit].c_str() : "?"; }
+
+float SpeciesTable::fit(size_t b, float temp, float precip, float elev) const {
+    const SpeciesInfo& s = info_[b];
+    float f = soft(temp, s.tmin, s.tmax, 3.0f);
+    if (s.pmax < 1e8f) f *= soft(precip, s.pmin, s.pmax, 0.25f * std::max(200.0f, s.pmin));
+    else f *= soft(precip, s.pmin, 1e9f, 0.25f * std::max(200.0f, s.pmin));
+    if (s.elev_min > -1e8f) f *= soft(elev, s.elev_min, 1e9f, 800.0f);
+    return f;
+}
+
+float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
+                    float precip, float land, float ice, uint64_t known, int* best_staple) {
+    if (best_staple) *best_staple = -1;
+    const uint64_t staples = known & sp.mask(ROLE_STAPLE);
+    if (!staples) return 0.0f;
+    const float usable = land * (1.0f - ice);
+    if (usable < 0.02f || ice > 0.5f) return 0.0f;
+    const float elev = float(w.elev[c]);
+    const bool big_river = w.upar[c] >= fp.flood_catchment;
+    float best = 0, flood = 0;
+    for (uint64_t m = staples; m; m &= m - 1) {
+        const int b = std::countr_zero(m);
+        const float f = sp.fit(size_t(b), temp, precip, elev) * sp[size_t(b)].yield;
+        if (f > best) { best = f; if (best_staple) *best_staple = b; }
+        if (big_river) {   // floodplains are farmed whatever the rain, if it is warm enough
+            const SpeciesInfo& s = sp[size_t(b)];
+            float fl = soft(temp, s.tmin, s.tmax, 3.0f) * s.yield * (s.irrigable ? 1.3f : 1.0f);
+            if (fl > flood) { flood = fl; if (best_staple && best <= 0) *best_staple = b; }
+        }
+    }
+    if (best <= 0 && flood <= 0) return 0.0f;
+    float bonus = 1.0f;
+    for (uint64_t m = known & sp.mask(ROLE_SIDE); m; m &= m - 1)
+        if (sp.fit(size_t(std::countr_zero(m)), temp, precip, elev) > 0.5f) bonus += float(fp.side_bonus);
+    bonus = std::min(bonus, 1.0f + 3 * float(fp.side_bonus));
+    for (uint64_t m = known & (sp.mask(ROLE_FARM_ANIMAL) | sp.mask(ROLE_HERD)); m; m &= m - 1)
+        if (sp.fit(size_t(std::countr_zero(m)), temp, precip, elev) > 0.5f) { bonus += float(fp.animal_bonus); break; }
+    const float arable = std::clamp(1.0f - float(w.rugg[c]) / 600.0f, 0.05f, 1.0f) * usable * float(fp.arable_share);
+    const float soil = std::clamp(float(w.soil[2 * c + 1]) / 150.0f, 0.4f, 1.4f);
+    float cap = w.area[c] * arable * float(fp.farm_density) * best * bonus * soil;
+    if (flood > 0) {
+        const float plain = std::min(float(fp.flood_share), usable) *
+                            std::clamp(std::log10(w.upar[c] / float(fp.flood_catchment)) + 0.5f, 0.5f, 1.5f);
+        cap += w.area[c] * plain * float(fp.flood_density) * flood * bonus;
+    }
+    return cap;
+}
+
+float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
+                    float precip, float land, float ice, uint64_t known, int* best_animal) {
+    if (best_animal) *best_animal = -1;
+    const uint64_t herds = known & sp.mask(ROLE_HERD);
+    if (!herds) return 0.0f;
+    const float usable = land * (1.0f - ice);
+    if (usable < 0.02f || ice > 0.5f) return 0.0f;
+    const float elev = float(w.elev[c]);
+    float best = 0;
+    for (uint64_t m = herds; m; m &= m - 1) {
+        const int b = std::countr_zero(m);
+        const float f = sp.fit(size_t(b), temp, precip, elev);
+        if (f > best) { best = f; if (best_animal) *best_animal = b; }
+    }
+    if (best <= 0) return 0.0f;
+    // Grass: dense forest and true desert make poor pasture.
+    const float forest = std::clamp((precip - 900.0f) / 900.0f, 0.0f, 0.8f);
+    const float grass = std::clamp(precip / 350.0f, 0.15f, 1.0f);
+    return w.area[c] * usable * (1.0f - forest) * grass * float(fp.herd_density) * best;
+}
+
+}  // namespace sim8

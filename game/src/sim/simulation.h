@@ -17,12 +17,13 @@
 #include "core/scheduler.h"
 #include "sim/climate.h"
 #include "sim/events.h"
+#include "sim/farming.h"
 #include "world/world.h"
 
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 3;
+constexpr uint32_t kSaveVersion = 4;
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -72,8 +73,22 @@ struct PopulationParams {
     double mobility = 0.04;              // share of a group that can drift per year
     double sea_hop_cost = 30.0;           // crossing one sea cell (coastal foragers only)
     double migration_stress = 0.35;       // stress above which folk migrations can happen
-    double migration_chance = 0.12;      // per year at maximum stress
+    double migration_chance = 0.06;      // per year at maximum stress
     double start_fill = 0.6;             // share of capacity filled at 10,000 BCE
+    // Farming and herding (design doc: "Livelihoods", "Domestication and the spread of farming")
+    double farm_max_growth = 0.010;      // settled farmers have children closer together, but disease holds them back
+    double herd_max_growth = 0.008;
+    double farm_store_years = 0.5;       // granaries
+    double herd_store_years = 0.25;      // herds are food on the hoof
+    double farm_mobility = 0.15;         // relative to foragers
+    double herd_mobility = 1.5;
+    double learn_chance = 0.01;          // per year, picking up a crop or animal from a group in the same cell
+    double absorb_rate = 0.05;           // per year, foragers marrying into the farmers who outnumber them
+    double domestication_pace = 0.4;     // multiplies every species' progress (calibration)
+    double settled_density = 0.10;       // wild food per km^2 at which foragers can stay put (for domestication)
+    double settlement_size = 1000;       // a village this big becomes a named settlement
+    double settlement_primacy = 0.5;     // how much the largest village stands out (raised by later phases)
+    double settlement_lost = 400;        // and is abandoned below this
 };
 
 struct Drought {            // a megadrought or wet era in progress
@@ -99,15 +114,27 @@ struct Culture {            // a stub until Phase 5: who descends from whom
     uint32_t origin_cell = 0;
     int32_t founded = 0;    // year
     uint32_t cause = 0;     // event index + 1
+    uint32_t flags = 0;     // CF_* below
+};
+enum CultureFlags : uint32_t { CF_FARMED = 1, CF_HERDED = 2 };
+
+struct Settlement {         // a village or town past ~1,000 people (24 bytes, no padding)
+    uint32_t cell = 0, culture = 0;
+    int32_t founded = 0;
+    float pop = 0, peak = 0;
+    uint32_t alive = 1;
 };
 
-enum Livelihood : uint8_t { LV_FORAGING = 0, LV_AQUATIC = 1 };
+enum Livelihood : uint8_t { LV_FORAGING = 0, LV_AQUATIC = 1, LV_FARMING = 2, LV_HERDING = 3, LV_COUNT = 4 };
+const char* livelihood_name(uint8_t lv);
 
 // Population groups, in parallel arrays. A free slot has pop < 0.
 struct Groups {
     std::vector<uint32_t> cell, culture;
     std::vector<float> pop, stores, stress;
     std::vector<uint8_t> livelihood;
+    std::vector<int8_t> staple;          // best crop (farmers) or animal (herders) this year, -1 none
+    std::vector<uint64_t> known;         // domesticated species this group knows (SPCM bits)
     std::vector<uint32_t> last_famine;   // event index + 1
     std::vector<uint32_t> free;          // free slots, used last-in first-out
     size_t slots() const { return pop.size(); }
@@ -134,6 +161,9 @@ struct SimState {
     std::vector<Culture> cultures;
     std::vector<float> capacity;                      // per cell, people, this year
     std::vector<uint8_t> settled_landmass;            // per cell: 1 once people have lived on its landmass
+    std::vector<float> dom_progress;                  // per culture x 64 species: progress toward domestication
+    uint64_t world_domesticated = 0;                  // species domesticated anywhere so far
+    std::vector<Settlement> settlements;
 
     std::vector<Event> events;
 };
@@ -164,6 +194,8 @@ public:
     World::Climate baseline_climate(uint32_t cell) const;
     const ClimateParams& climate_params() const { return climate_; }
     const ClimatePalette& palette() const { return palette_; }
+    const SpeciesTable& species() const { return species_; }
+    const FarmParams& farm_params() const { return farm_; }
     size_t live_groups() const;
 
     // Per-cell totals (for maps and statistics).
@@ -184,7 +216,9 @@ private:
     void compute_capacity();
     float cell_capacity(uint32_t c, bool* aquatic) const;
     uint32_t log_event(const Event& e);       // returns index + 1
-    uint32_t new_group(uint32_t cell, uint32_t culture, float pop, uint8_t livelihood);
+    uint32_t new_group(uint32_t cell, uint32_t culture, float pop, uint8_t livelihood, uint64_t known);
+    void domestication_year(const std::vector<float>& best);
+    void settlements_year(const std::vector<float>& settled, const std::vector<uint32_t>& top_culture);
     void arrive(uint32_t group, uint32_t cell, uint32_t event);   // landmass bookkeeping for a new group
     void mark_landmass(uint32_t cell);
 
@@ -194,6 +228,8 @@ private:
     ClimateParams climate_;
     ClimatePalette palette_;
     PopulationParams pop_;
+    SpeciesTable species_;
+    FarmParams farm_;
     SimState state_;
 
     // derived once from the world (not saved)
@@ -203,6 +239,9 @@ private:
     std::vector<uint32_t> cell_head_, group_next_;   // per-year cell -> groups index
     std::vector<float> cell_pop_;                    // per-year people per cell (start of year)
     std::vector<uint8_t> cell_aquatic_;              // per-year: coasts and rivers feed more than land
+    std::vector<float> farm_cap_, herd_cap_, share_;  // per group, this year
+    std::vector<uint64_t> known_next_;                // per group, this year's learning
+    std::vector<float> cell_u_, cell_v_, cell_pfor_, cell_pfarm_;   // per cell: farmland and pasture in use, people
 };
 
 }  // namespace sim8
