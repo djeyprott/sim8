@@ -274,6 +274,7 @@ int main(int argc, char** argv) {
         CHECK(now > start && now < 15e6, "population after 400 years: %.2f million", now / 1e6);
         float worst = 0;
         for (size_t c = 0; c < w.n; ++c) {
+            if (w.rgid[c] < 0) continue;   // never land: the simulation does not track its climate
             float base = sim.baseline_climate(uint32_t(c)).precip;
             if (base > 1) worst = std::max(worst, std::fabs(std::log(sim.state().precip[c] / base)));
         }
