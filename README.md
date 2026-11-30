@@ -26,13 +26,16 @@ individually:
     python bake_elevation.py grid_f77.s8w data/etopo2022_4arcmin.nc world_f77.s8w
     python bake_rivers.py world_f77.s8w data/etopo2022_4arcmin.nc world_f77.s8w --burn data/ne_10m_rivers_lake_centerlines.geojson
     python bake_climate.py world_f77.s8w data world_f77.s8w
+    python bake_ice.py bake world_f77.s8w data/ice6g_c_derived.npz world_f77.s8w
     python test_grid.py world_f77.s8w
     python test_elevation.py world_f77.s8w
     python test_rivers.py world_f77.s8w
     python test_climate.py world_f77.s8w
+    python test_ice.py world_f77.s8w
     python preview_world.py world_f77.s8w world_f77_elevation.png
     python preview_rivers.py world_f77.s8w world_f77_rivers.png
     python preview_climate.py world_f77.s8w world_f77_climate.png
+    python preview_ice.py world_f77.s8w world_f77_ice.png
 
 | Script | What it does |
 |---|---|
@@ -41,10 +44,11 @@ individually:
 | `bake_elevation.py` | Per-cell elevation quantiles, mean and ruggedness; `land_fraction()` at any sea level |
 | `bake_rivers.py` | Drainage from elevation (stream burning, depression filling, 21 inland sinks): downstream cell, catchment, stream order |
 | `bake_climate.py` | Five climate snapshots (Younger Dryas to present) from PaleoClim/CHELSA; runoff and discharge model |
-| `test_grid.py`, `test_elevation.py`, `test_rivers.py`, `test_climate.py` | Checks, including 22 major rivers' catchment areas and discharge |
-| `preview_world.py`, `preview_rivers.py`, `preview_climate.py` | Elevation, river and climate previews |
+| `bake_ice.py` | Ice sheets and sea level every 500 years from ICE-6G_C (sea level calibrated on coastlines) |
+| `test_grid.py`, `test_elevation.py`, `test_rivers.py`, `test_climate.py`, `test_ice.py` | Checks, including 22 major rivers' catchment areas and discharge |
+| `preview_world.py`, `preview_rivers.py`, `preview_climate.py`, `preview_ice.py` | Elevation, river, climate and ice previews |
 | `sim8_bake.py` | One command for the whole pipeline (this is what the exe runs) |
-| `fetch_data.py` | Downloads ETOPO 2022 (4 arc-min), Natural Earth river lines and PaleoClim climate into `bake/data/` |
+| `fetch_data.py` | Downloads ETOPO 2022 (4 arc-min), Natural Earth river lines, PaleoClim climate and ICE-6G_C ice sheets into `bake/data/` |
 
 Output is deterministic for a given frequency, seed, rotation count and raster.
 
@@ -53,6 +57,8 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
 ![River network](docs/images/world_f77_rivers.png)
 
 ![Climate](docs/images/world_f77_climate.png)
+
+![Ice sheets and sea level](docs/images/world_f77_ice.png)
 
 ## Status
 
@@ -64,4 +70,6 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
 - Climate: 5 snapshots (Younger Dryas, Early/Mid/Late Holocene, present). Younger Dryas land 3.3 °C colder
   than today; global runoff 40,300 km³/yr (observed ~40,000); 20 of 22 major rivers' discharge within 2× of
   observed (Nile too high: no evaporation losses yet).
-- Next: sea-level curve and ice sheets, then soils, resources and wild species.
+- Ice and sea level every 500 years from ICE-6G_C: sea level −55 m at the game's start, today's level by
+  about 5500 BCE; the Laurentide and Scandinavian ice sheets retreat on schedule; Doggerland drowns.
+- Next: soils, resources and wild species.

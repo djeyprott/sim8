@@ -1377,14 +1377,15 @@ N = cells, V = corners (2N − 4), E = edges (3N − 6), K = climate snapshots. 
 | `RGMR` | i32 | regions | Macro-region per region | Planned |
 | `RSRC` | u32 × 3 | deposits | Sparse (cell, resource id, abundance) | Planned |
 | `SPCM` | u64 | N | Wild species bitmask (up to 64 species) | Planned |
-| `CYRS` | i32 | K | Snapshot years (negative = BCE); currently −10350, −8063, −4313, −300, 1996 | Written |
+| `CYRS` | i32 | K | Climate snapshot years (negative = BCE); currently −10350, −8063, −4313, −300, 1996 | Written |
 | `TMEA` | i16 | K·N | Mean annual temperature, 0.01 °C, laid out \[K\]\[N\] | Written |
 | `TAMP` | i16 | K·N | Seasonal temperature amplitude (half the warmest-minus-coldest-quarter range), 0.01 °C | Written |
 | `PANN` | u16 | K·N | Annual precipitation, mm | Written |
 | `PSEA` | u8 | K·N | Precipitation seasonality: coefficient of variation in %, capped at 255 | Written |
-| `ICEF` | u8 | K·N | Ice-sheet fraction (0–255) | Planned |
-| `SLYR` / `SLVL` | i32 / f32 | samples | Sea-level curve: year, metres relative to present | Planned |
-| `META` | bytes | — | JSON: provenance and licenses, units, grid statistics, pentagon placement, elevation source, land areas, river method and inland sinks, climate snapshots and runoff model | Written |
+| `ICYR` | i32 | KI | Ice and sea-level sample years, every 500 years from −11050 to 1950 (KI = 27) | Written |
+| `ICEF` | u8 | KI·N | Grounded-ice fraction of each cell (0–255), laid out \[KI\]\[N\] | Written |
+| `SLYR` / `SLVL` | i32 / f32 | KI | Sea-level curve: year, metres relative to present | Written |
+| `META` | bytes | — | JSON: provenance and licenses, units, grid statistics, pentagon placement, elevation source, land areas, river method and inland sinks, climate snapshots and runoff model, ice and sea-level method | Written |
 
 **Size:** at \~100 km cells (N ≈ 59k) the grid sections are about 9.5 MB. Adding 24 climate snapshots (one per 500 years) adds about 11 MB, so a full world file should be roughly 25 MB.
 
@@ -1544,3 +1545,34 @@ It runs in about 12 seconds (numba for the pixel loops).
 - **The present-day snapshot includes modern warming;** the game ends in 1800, so late-game climate is slightly too warm (no Little Ice Age).
 - **The Nile comes out 3.5× too high,** because there are no channel evaporation losses (the real Nile loses most of its water in the Sudd and the desert). Mekong 0.47.
 - **No ice sheets or sea-level curve yet** (`ICEF`, `SLYR`/`SLVL`): the next step.
+
+## Ice sheets and sea level baking step
+
+`bake/bake_ice.py` adds `ICYR`, `ICEF`, `SLYR` and `SLVL`; `bake/test_ice.py` checks them; `bake/preview_ice.py` renders ice retreat and the sea-level curve.
+
+**Source:** ICE-6G\_C (VM5a), the PMIP4 10 arc-minute version, one file per 500 years (Peltier, Argus & Drummond 2015; Argus et al. 2014). The GitHub build downloads the 27 files from 13,000 years ago to today (\~1 GB) and reduces them to a 0.1 MB compact file attached to the release.
+
+**Method:**
+
+- **Ice:** per cell, the area fraction of grounded ice (ice mask and land mask) at each of the 27 ages. The game interpolates between them.
+- **Sea level:** one global number per age, used with each cell's elevation profile (`HYPS`) to get land fraction. It is **calibrated on coastlines**: for each age, the sea level at which this world's ice-free land area changes from today's by the same amount as ICE-6G\_C's. A simpler far-field seafloor estimate runs about 20% shallow, because the seafloor itself sinks under the added water; it is kept in `META` for reference.
+
+**Results:**
+
+| Year | Sea level | Grounded ice |
+| --- | --- | --- |
+| 11050 BCE | −63 m | 28.2 M km² |
+| 10050 BCE | −55 m | 25.9 M km² |
+| 8050 BCE | −27 m | 21.9 M km² |
+| 6050 BCE | −4 m | 16.1 M km² |
+| 4050 BCE | +4 m | 14.2 M km² |
+| 1950 CE | 0 m | 14.0 M km² |
+
+- At the game's start, the Laurentide ice still covers Hudson Bay and Scandinavia is under ice; both are gone by about 4500 BCE.
+- Doggerland is mostly land around 10,000 BCE and its centre is half drowned by about 9000 BCE.
+- All checks pass.
+
+**Known limitations:**
+
+- **A small mid-Holocene highstand (+2 to +4 m, about 5500–1000 BCE)** comes from compressing regional effects into one global number: coasts near the old ice sheets (Hudson Bay, the Baltic) were still rising out of the sea, and many tropical coasts had a real highstand. As a single number it floods low coasts everywhere by a few metres. Per-region sea level would fix it if it matters for play.
+- **Glacial rebound itself isn't modelled:** land that was pressed down by ice (Hudson Bay, the Baltic) uses today's elevations.
