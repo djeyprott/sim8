@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import heapq
+import sys
 import time
 
 import numpy as np
@@ -38,6 +39,9 @@ from scipy.spatial import cKDTree
 from bake_elevation import load_raster
 from make_grid import lonlat_to_xyz
 from worldfile import Section, read_world, update_world
+
+# numba's on-disk cache needs a writable source tree; skip it inside a frozen exe
+_CACHE = not getattr(sys, "frozen", False)
 
 SEA_LEVEL = -130.0          # lowest sea level the game uses
 EPSILON = 1e-4              # m; gradient imposed across filled depressions
@@ -114,7 +118,7 @@ def burn_mask(geojson_path, lat, lon, max_rank=BURN_MAX_SCALERANK):
 OFFSETS = np.array([(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)], dtype=np.int64)
 
 
-@njit(cache=True)
+@njit(cache=_CACHE)
 def _priority_flood(z, outlet, nlat, nlon, eps):
     """Fill depressions so every non-outlet pixel has a strictly lower neighbour."""
     zf = z.copy()
@@ -156,7 +160,7 @@ def _priority_flood(z, outlet, nlat, nlon, eps):
     return zf
 
 
-@njit(cache=True)
+@njit(cache=_CACHE)
 def _d8(zf, outlet, nlat, nlon, dy, dx_row):
     """Steepest-descent receiver for every pixel (-1 for outlets)."""
     n = nlat * nlon
@@ -182,7 +186,7 @@ def _d8(zf, outlet, nlat, nlon, dy, dx_row):
     return rec
 
 
-@njit(cache=True)
+@njit(cache=_CACHE)
 def _accumulate(order, rec, area):
     acc = area.copy()
     for i in order:
@@ -192,7 +196,7 @@ def _accumulate(order, rec, area):
     return acc
 
 
-@njit(cache=True)
+@njit(cache=_CACHE)
 def _follow(outlet_px, rec, pix_cell, ncell, sea):
     """Downstream cell for each cell: follow its outlet pixel's path until the cell changes.
     Reaching a sea pixel ends the river (-1); an inland sink in another cell is a valid target."""

@@ -11,7 +11,13 @@ resources; procedural peoples, languages, religions, states and historical figur
 
 ## Baking a world
 
-Requires Python 3.10+.
+**Easiest (Windows):** download `sim8-bake.exe` from the
+[latest release](https://github.com/djeyprott/sim8/releases/tag/latest) and run it. It downloads the
+source data, bakes `sim8_world/world_f77.s8w`, runs all checks and writes previews. The release also has
+a ready-baked world and the source data. It is rebuilt automatically on every change to `bake/`.
+
+**From source:** Python 3.10+. `python bake/sim8_bake.py` does everything in one go; the steps
+individually:
 
     cd bake
     pip install -r requirements.txt
@@ -33,7 +39,8 @@ Requires Python 3.10+.
 | `bake_rivers.py` | Drainage from elevation (stream burning, depression filling, 21 inland sinks): downstream cell, catchment, stream order |
 | `test_grid.py`, `test_elevation.py`, `test_rivers.py` | Topology, geometry, elevation and river checks (rivers against 22 major basins) |
 | `preview_world.py`, `preview_rivers.py` | Elevation / glacial-coastline and river-network previews |
-| `fetch_data.py` | Downloads ETOPO 2022 (4 arc-min) and Natural Earth river lines into `bake/data/` |
+| `sim8_bake.py` | One command for the whole pipeline (this is what the exe runs) |
+| `fetch_data.py` | Downloads ETOPO 2022 (4 arc-min), Natural Earth river lines and PaleoClim climate into `bake/data/` |
 
 Output is deterministic for a given frequency, seed, rotation count and raster.
 

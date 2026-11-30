@@ -1,0 +1,73 @@
+name: Build sim8-bake.exe
+
+on:
+  push:
+    branches: [main]
+    paths: ["bake/**", ".github/workflows/bake-exe.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r bake/requirements.txt pyinstaller
+
+      - name: Bake a world with Python (downloads all source data)
+        run: python bake/sim8_bake.py --out work
+
+      - name: Build the exe
+        run: |
+          pyinstaller --onefile --name sim8-bake --paths bake \
+            --collect-all global_land_mask --collect-all netCDF4 --collect-all cftime \
+            --collect-submodules numba --collect-all llvmlite \
+            --hidden-import matplotlib.backends.backend_agg \
+            bake/sim8_bake.py
+
+      - name: Check the exe bakes the same world
+        run: |
+          mkdir -p work_exe/data
+          cp work/data/* work_exe/data/
+          ./dist/sim8-bake.exe --out work_exe --skip-download
+          python -c "import sys; sys.path.insert(0, 'bake'); from worldfile import read_world; import numpy as np; a=read_world('work/world_f77.s8w')[1]; b=read_world('work_exe/world_f77.s8w')[1]; same=all(np.array_equal(a[k], b[k]) for k in a if k != 'META'); print('identical to the Python bake:', same); sys.exit(0 if same else 1)"
+
+      - name: Publish the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<NOTES
+          Automatic build of the sim8 world baker from commit ${GITHUB_SHA::7}.
+
+          **sim8-bake.exe** (Windows): run it from a folder you own; it downloads the source data
+          into \`sim8_world/data\` and writes \`sim8_world/world_f77.s8w\` plus previews and checks.
+          Run \`sim8-bake.exe --help\` for options.
+
+          Also attached: the world baked by this build, its previews, and the source data used.
+
+          Data credits:
+          - ETOPO 2022 (NOAA NCEI, DOI 10.25921/fd45-gt74), thinned to 4 arc-minutes.
+          - Natural Earth 1:10m rivers and lake centre-lines (public domain).
+          - PaleoClim (Brown et al. 2018, Scientific Data, CC BY 4.0) and CHELSA (Karger et al. 2017).
+          NOTES
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest --title "sim8 baker (latest build)" --notes-file notes.md --target "$GITHUB_SHA" \
+            dist/sim8-bake.exe \
+            work/world_f77.s8w work/world_f77_elevation.png work/world_f77_rivers.png work/grid_f77.png \
+            work/data/etopo2022_4arcmin.nc work/data/ne_10m_rivers_lake_centerlines.geojson \
+            work/data/YDS_v1_10m.zip work/data/EH_v1_10m.zip work/data/MH_v1_10m.zip \
+            work/data/LH_v1_10m.zip work/data/CHELSA_cur_V1_2B_r10m.zip

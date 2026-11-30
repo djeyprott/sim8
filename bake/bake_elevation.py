@@ -29,22 +29,29 @@ QUANTILES = np.linspace(0.0, 1.0, 17)
 
 
 def load_raster(path, var=None):
-    """Regular lat/lon elevation grid -> (lat 1-D, lon 1-D, z 2-D, source description)."""
-    import xarray as xr
-    ds = xr.open_dataset(path)
-    var = var or next(v for v in ds.data_vars if ds[v].ndim == 2)
-    z = ds[var]
-    lat_name = next(d for d in z.dims if d.lower().startswith("lat") or d == "y")
-    lon_name = next(d for d in z.dims if d.lower().startswith("lon") or d == "x")
-    z = z.transpose(lat_name, lon_name)
-    lat, lon, vals = z[lat_name].values, z[lon_name].values, z.values.astype(np.float32)
+    """Regular lat/lon elevation grid (netCDF) -> (lat 1-D, lon 1-D, z 2-D, source description)."""
+    from netCDF4 import Dataset
+    with Dataset(path) as ds:
+        if var is None:
+            var = next(v for v, x in ds.variables.items() if x.ndim == 2)
+        z = ds.variables[var]
+        dims = [d.lower() for d in z.dimensions]
+        lat_i = next(i for i, d in enumerate(dims) if d.startswith("lat") or d == "y")
+        lon_i = next(i for i, d in enumerate(dims) if d.startswith("lon") or d == "x")
+        lat = np.asarray(ds.variables[z.dimensions[lat_i]][:], dtype=np.float64)
+        lon = np.asarray(ds.variables[z.dimensions[lon_i]][:], dtype=np.float64)
+        vals = np.ma.filled(z[:].astype(np.float32), np.nan)
+        if lat_i > lon_i:
+            vals = vals.T
+        desc = getattr(ds, "title", None) or getattr(ds, "description", None) or str(path)
+    if lat[0] > lat[-1]:                             # make latitude ascending
+        lat, vals = lat[::-1], vals[::-1]
     if np.isclose(lon[-1] - lon[0], 360.0):         # drop the duplicated seam column
         lon, vals = lon[:-1], vals[:, :-1]
     if lon.max() > 180.0:                            # 0..360 -> -180..180, kept sorted
         lon = (lon + 180.0) % 360.0 - 180.0
         order = np.argsort(lon)
         lon, vals = lon[order], vals[:, order]
-    desc = ds.attrs.get("title") or ds.attrs.get("description") or str(path)
     return lat, lon, vals, f"{desc} (variable '{var}', {len(lat)}x{len(lon)})"
 
 
