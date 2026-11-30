@@ -1222,6 +1222,8 @@ Modelled **explicitly as an institution** and described matter-of-factly:
 
 **Done when:** an empty simulation ticks deterministically, giving the same state hash on 1 thread and on 8.
 
+**Status (Nov 2026): done.** Code in `game/`, built on Windows by GitHub Actions into the `game-latest` release (`sim8-windows.zip`). The same seed gives the same state hash on 1, 3 and 8 threads; save at year 60 and load gives the same hash as running straight through. A 20,000-job stress test guards the job system (it caught a race where a late worker could run a chunk of the next job twice). The first real system is climate: the baked snapshots blended by year plus a seeded per-region drift (AR(1), 150-year memory, capped at ±2 °C and ±20% rainfall), so every game has its own climate history. About 1.2 ms per simulated year.
+
 ### Phase 1 — World baking and map viewer
 
 - Python baking tool: geodesic grid at f ≈ 77 with pentagons rotated into the ocean, hypsometry, high-resolution hydrology, climate snapshots, sea-level curve, ice extent, soils, curated tables (resources, wild species, faults, volcanoes, passes), binary world file.
@@ -1229,6 +1231,8 @@ Modelled **explicitly as an institution** and described matter-of-factly:
 - Map modes: elevation, biome, rainfall, land fraction, rivers. A slider over the climate snapshots.
 
 **Done when:** you can watch the ice retreat and Doggerland drown from 10,000 BCE onwards, and the rivers look right.
+
+**Status (Nov 2026): done.** Baking is the `bake/` Python pipeline (also shipped as `sim8-bake.exe`), producing the 59,292-cell `world_f77.s8w`. The app shows terrain, temperature, rainfall, climate drift, fertility and region map modes, navigable rivers, sea level and ice by year, with a hover inspector.
 
 ### Phase 2 — Chronicle core
 
