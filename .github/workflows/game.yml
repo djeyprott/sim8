@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# One build at a time, so two pushes never replace the release at once.
+concurrency:
+  group: game-release
+  cancel-in-progress: false
+
 jobs:
   linux-tests:
     runs-on: ubuntu-latest
@@ -80,10 +85,10 @@ jobs:
           {
             echo "Automatic Windows build of the sim8 game from commit ${GITHUB_SHA::7}."
             echo
-            echo "Download **sim8-windows.zip**, unzip, and run sim8.exe. Phase 3: forager peoples spread over"
-            echo "the changing map, with famines, folk migrations, daughter cultures and climate shocks"
-            echo "(megadroughts, volcanic winters, linked oscillations) recorded as events with their causes."
-            echo "The global climate is random: ice ages can return. Set how Earth-like it is under New game."
+            echo "Download **sim8-windows.zip**, unzip, and run sim8.exe. Phase 4: peoples spread over a"
+            echo "changing map; wild species are domesticated where they grow, farming and herding spread,"
+            echo "and villages grow into settlements. The global climate is random (ice ages can return):"
+            echo "set how Earth-like it is under New game."
             echo
             echo "Headless check on the build machine:"
             echo '```'
