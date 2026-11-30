@@ -1367,16 +1367,16 @@ N = cells, V = corners (2N − 4), E = edges (3N − 6), K = climate snapshots. 
 | `HYPS` | i16 × 17 | N | Elevation at 17 area quantiles (0%, 6.25% … 100%), metres | Written |
 | `ELEV` | i16 | N | Area-weighted mean elevation, m | Written |
 | `RUGG` | u16 | N | Area-weighted standard deviation of elevation, m | Written |
-| `SOIL` | u8 × 2 | N | Soil type, fertility (0–255) | Planned |
-| `CFLG` | u32 | N | Cell flags: fault zone, volcano, river-shift prone, inland depression | Planned |
+| `SOIL` | u8 × 2 | N | Soil class (0–13, see META), fertility (0–255) | Written |
+| `CFLG` | u32 | N | Cell flags: 1 fault zone, 2 volcano, 4 river-shift plain, 8 inland depression, 16 ice today | Written |
 | `DOWN` | i32 | N | Downstream cell (−1 = reaches the sea at −130 m, or ends in an inland sink) | Written |
 | `TOPO` | i32 | N | All cells ordered so each comes before its downstream cell | Written |
 | `UPAR` | f32 | N | Catchment area, km²: land area at −130 m of the cell plus everything upstream on the `DOWN` graph | Written |
 | `RORD` | u8 | N | Strahler stream order on the cell graph (1 = headwater) | Written |
 | `RGID` | i32 | N | Region id per cell | Planned |
 | `RGMR` | i32 | regions | Macro-region per region | Planned |
-| `RSRC` | u32 × 3 | deposits | Sparse (cell, resource id, abundance) | Planned |
-| `SPCM` | u64 | N | Wild species bitmask (up to 64 species) | Planned |
+| `RSRC` | u32 × 3 | deposits | Sparse (cell, resource id, abundance 1–3); resource names in META | Written |
+| `SPCM` | u64 | N | Bitmask of wild ancestors of domesticates present (bit = species index in META) | Written |
 | `CYRS` | i32 | K | Climate snapshot years (negative = BCE); currently −10350, −8063, −4313, −300, 1996 | Written |
 | `TMEA` | i16 | K·N | Mean annual temperature, 0.01 °C, laid out \[K\]\[N\] | Written |
 | `TAMP` | i16 | K·N | Seasonal temperature amplitude (half the warmest-minus-coldest-quarter range), 0.01 °C | Written |
@@ -1385,7 +1385,7 @@ N = cells, V = corners (2N − 4), E = edges (3N − 6), K = climate snapshots. 
 | `ICYR` | i32 | KI | Ice and sea-level sample years, every 500 years from −11050 to 1950 (KI = 27) | Written |
 | `ICEF` | u8 | KI·N | Grounded-ice fraction of each cell (0–255), laid out \[KI\]\[N\] | Written |
 | `SLYR` / `SLVL` | i32 / f32 | KI | Sea-level curve: year, metres relative to present | Written |
-| `META` | bytes | — | JSON: provenance and licenses, units, grid statistics, pentagon placement, elevation source, land areas, river method and inland sinks, climate snapshots and runoff model, ice and sea-level method | Written |
+| `META` | bytes | — | JSON: provenance and licenses, units, grid statistics, pentagon placement, elevation, rivers and inland sinks, climate and runoff model, ice and sea level, soil classes, flag names, resource and deposit list, species list | Written |
 
 **Size:** at \~100 km cells (N ≈ 59k) the grid sections are about 9.5 MB. Adding 24 climate snapshots (one per 500 years) adds about 11 MB, so a full world file should be roughly 25 MB.
 
@@ -1576,3 +1576,54 @@ It runs in about 12 seconds (numba for the pixel loops).
 
 - **A small mid-Holocene highstand (+2 to +4 m, about 5500–1000 BCE)** comes from compressing regional effects into one global number: coasts near the old ice sheets (Hudson Bay, the Baltic) were still rising out of the sea, and many tropical coasts had a real highstand. As a single number it floods low coasts everywhere by a few metres. Per-region sea level would fix it if it matters for play.
 - **Glacial rebound itself isn't modelled:** land that was pressed down by ice (Hudson Bay, the Baltic) uses today's elevations.
+
+## Soils, flags, deposits and wild species baking step
+
+`bake/bake_features.py` adds `SOIL`, `CFLG`, `RSRC` and `SPCM`; `bake/curated.py` holds the hand-curated tables; `bake/test_features.py` checks them; `bake/preview_features.py` renders maps.
+
+### Soils (derived, not from a soil map)
+
+Soils come from the world's own climate (Late Holocene), terrain, rivers and volcanoes, so the same rules work for generated worlds. In order of precedence:
+
+| Class | Rule | Fertility |
+| --- | --- | --- |
+| Ice cap | Ice today | 0 |
+| Mountain (leptosol) | Very rugged or above 3,500 m | 40 |
+| Alluvial (fluvisol) | River-shift plains, or very flat lowland on rivers carrying ≥ 3,000 m³/s | 230 |
+| Volcanic (andosol) | Within 120 km of a volcano, not too dry or cold | 210 |
+| Tundra (cryosol) | Below −6 °C | 20 |
+| Desert (aridisol) | Rainfall under 20% of potential evaporation | 25 |
+| Semi-arid (calcisol) | 20–50% | 90 |
+| Boreal (podzol) | Humid, below 3 °C | 70 |
+| Black earth (chernozem) | Dry sub-humid temperate, incl. continental forest-steppe | 220 |
+| Tropical leached (ferralsol) | Above 20 °C and 1,500 mm | 60 |
+| Tropical savanna | Above 18 °C, up to 1,500 mm | 120 |
+| Subtropical humid (acrisol) | 14 °C+, over 1,000 mm | 110 |
+| Temperate forest (luvisol) | Everything else | 160 |
+
+Result: black earths across the Ukrainian–Russian steppe, the Great Plains and the Pampas; alluvium along the Nile, Mesopotamia, the Indus, the Yellow River and the big lowland rivers; volcanic soils on Java and around Vesuvius; leached soils across the Congo and Amazon.
+
+### Cell flags
+
+- **Fault zone:** within 150 km of a PB2002 plate boundary (Bird 2003) or inside one of its deforming zones (Iran, the Alps, the Himalaya–Tibet region and others).
+- **Volcano:** within 60 km of one of 61 curated Holocene volcanoes (Vesuvius, Thera, Hekla, Tambora, Popocatépetl…).
+- **River-shift plain:** flat lowland on a river carrying ≥ 500 m³/s in dry lands (plus its flat neighbours) or ≥ 2,000 m³/s anywhere. This is where contingency events can move a river. These cells also get alluvial soil.
+- **Inland depression:** mostly below sea level but not connected to the ocean (the Caspian, Baikal, Lake Eyre). The global sea level never floods these. The world ocean is the largest connected deep-water group; partly-land cells let water through, so the Bosporus keeps the Black Sea open.
+- **Ice today:** permanent ice caps.
+
+### Resource deposits
+
+109 curated sites across 11 resources (copper, tin, iron, gold, silver, salt, obsidian, lapis lazuli, jade, amber, turquoise), each with abundance 1–3, snapped to the nearest land cell. Tin is deliberately rare (14 sites against 21 for copper), so Bronze Age trade routes have something to chase.
+
+### Wild species
+
+45 wild ancestors of domesticated plants and animals (24 plants, 21 animals), placed inside rough native-range boxes wherever the Early Holocene climate and terrain fit: wild wheat and barley in the Fertile Crescent, teosinte in the Balsas valley, wild rice on the Yangtze and Ganges, millets on the Yellow River, potato and quinoa around Titicaca, aurochs across Eurasia but not the Americas, horses on the steppe, red junglefowl in Southeast Asia. The shuffle option re-rolls these at game start; the baked file holds the real placement.
+
+**Results:** all 35 checks pass (soil classes, flags and species at known places; every species placed; tin rarer than copper).
+
+**Known limitations:**
+
+- **Soils are rule-based,** so they are right in broad pattern but not cell by cell. A real soil map (HWSD) could replace them later for Earth.
+- **Curated coordinates are approximate** (about 50 km) and the lists are not exhaustive; they are game data to tune.
+- **Lakes** whose beds sit below sea level (Baikal, parts of Lake Superior) show as water; lakes above sea level (Victoria) don't yet appear. A proper lakes layer is still to do.
+- **Edge flags** (`EFLG`: passes, straits, navigable rivers) and **regions** (`RGID`) are still to do.

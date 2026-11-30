@@ -8,6 +8,9 @@ Cite: NOAA National Centers for Environmental Information. 2022: ETOPO 2022
 River lines: Natural Earth 1:10m rivers and lake centre-lines (public domain,
 naturalearthdata.com), used to burn mapped rivers into the flow-routing surface.
 
+Plate boundaries: PB2002 (Bird 2003, G-Cubed 4:1027) as GeoJSON from
+github.com/fraxen/tectonicplates (ODC-By 1.0), for fault zones.
+
 Climate: PaleoClim (Brown et al. 2018, Scientific Data 5:180254, CC BY 4.0;
 paleoclim.org) at 10 arc-minutes: Younger Dryas, Early, Mid and Late Holocene,
 plus present day from CHELSA (Karger et al. 2017).
@@ -42,7 +45,10 @@ NE_RIVERS = ("https://raw.githubusercontent.com/nvkelso/natural-earth-vector/mas
 PALEOCLIM = "http://sdmtoolbox.org/paleoclim.org/data/"
 
 ELEVATION = {"etopo2022_4arcmin.nc": ETOPO2022_4MIN}
-RIVERS = {"ne_10m_rivers_lake_centerlines.geojson": NE_RIVERS}
+PB2002 = "https://raw.githubusercontent.com/fraxen/tectonicplates/master/GeoJSON/"
+RIVERS = {"ne_10m_rivers_lake_centerlines.geojson": NE_RIVERS,
+          "PB2002_steps.json": PB2002 + "PB2002_steps.json",
+          "PB2002_orogens.json": PB2002 + "PB2002_orogens.json"}
 CLIMATE = {
     "YDS_v1_10m.zip": PALEOCLIM + "YDS/YDS_v1_10m.zip",
     "EH_v1_10m.zip": PALEOCLIM + "EH/EH_v1_10m.zip",

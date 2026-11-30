@@ -80,12 +80,13 @@ jobs:
           - ETOPO 2022 (NOAA NCEI, DOI 10.25921/fd45-gt74), thinned to 4 arc-minutes.
           - Natural Earth 1:10m rivers and lake centre-lines (public domain).
           - PaleoClim (Brown et al. 2018, Scientific Data, CC BY 4.0) and CHELSA (Karger et al. 2017).
+          - PB2002 plate boundaries (Bird 2003), via github.com/fraxen/tectonicplates (ODC-By 1.0).
           - ICE-6G_C (VM5a): Peltier, Argus & Drummond 2015; Argus et al. 2014 (PMIP4 10 arc-minute version).
           NOTES
           gh release delete latest --cleanup-tag --yes || true
           gh release create latest --title "sim8 baker (latest build)" --notes-file notes.md --target "$GITHUB_SHA" \
             dist/sim8-bake.exe \
-            work/world_f77.s8w work/world_f77_elevation.png work/world_f77_rivers.png work/world_f77_climate.png work/grid_f77.png \
+            work/world_f77.s8w work/world_f77_elevation.png work/world_f77_rivers.png work/world_f77_climate.png work/world_f77_features.png work/grid_f77.png \
             work/bake_log.txt work/data/fetch_log.txt $(ls work/world_f77_ice.png work/data/ice6g_c_derived.npz 2>/dev/null) \
             work/data/etopo2022_4arcmin.nc work/data/ne_10m_rivers_lake_centerlines.geojson \
             work/data/YDS_v1_10m.zip work/data/EH_v1_10m.zip work/data/MH_v1_10m.zip \
