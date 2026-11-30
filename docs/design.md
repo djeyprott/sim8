@@ -1,0 +1,1468 @@
+# Human History Simulator: Hybrid World Design
+
+Nov 29, 2026 · @David
+
+The hybrid model: **Earth is the board and humanity is the dice.** Geography, climate and wild resources are real. Peoples, languages, religions, states and the people who emerge are all procedural.
+
+## What stays real
+
+- **Terrain and coastlines at 10,000 BCE sea levels.** Doggerland, Beringia and Sundaland are dry land and drown as the ice melts. That's free drama: migrations forced by flooding.
+- **Paleoclimate over time.** The Green Sahara drying out around 4000–3000 BCE, monsoon shifts, the 4.2-kiloyear drought event. These are the slow pressures that topple states without any scripting.
+- **Rivers, soil quality and biomes.**
+- **Wild species that could be domesticated:** wheat, barley, rice, maize, horses, cattle, llamas and so on, placed by biome. This is the biggest lever in the whole game (see the variance knobs below).
+- **Metals and resources:** tin, copper and iron deposits, salt, obsidian. Tin's scarcity alone creates long-distance trade networks.
+
+## What's procedural
+
+- **Founding peoples:** the starting population follows rough real density estimates, but every group gets generated cultural traits.
+- **Languages:** each culture gets a sound inventory, and sound changes run over time. Place names and personal names drift as cultures split, so two daughter languages a thousand years apart have related but distinct names. This sells the history more than almost anything else.
+- **Religions, customs, polities, figures:** all fully emergent.
+
+## The core tension: geographic determinism
+
+With real geography, the Fertile Crescent, the Yellow River and Mesoamerica will tend to "win" every run, which kills replayability. Three variance knobs fix that, and each can be a world-gen setting:
+
+1. **Domesticate shuffle:** wild crops and animals are re-rolled within biome-plausible ranges. Maybe the horse is native to the Pampas this time.
+2. **Climate noise:** real trends plus seeded droughts, cold snaps and volcanic winters.
+3. **Contingency events:** plagues, earthquakes, a charismatic prophet appearing. These are rare, high-impact and seeded.
+
+With every knob at zero you get "Earth as it was," which is a nice test mode: if the sim roughly reproduces real hotspots on its own, that's strong evidence the systems work.
+
+## Data pipeline
+
+Build an offline tool that bakes real-world data into the game's grid format: elevation, rivers, climate time-slices and biomes go in, and a compact binary world file comes out. Elevation, river and paleoclimate datasets are all freely available, but check each one's license before shipping it in a commercial game. A separate tool also keeps the C++ runtime free of GIS dependencies.
+
+## Decisions
+
+- **Domesticate placement:** a standard game uses real-world species placement. The domesticate shuffle is an opt-in world-gen option. The default experience is "alternate Earth history."
+- **Implication:** the default game leans on climate noise and contingency events for variety. Those two knobs need to be strong enough on their own that the Fertile Crescent, the Yellow River and Mesoamerica don't produce the same winners every run.
+- **Map view:** a flat map only. A rotating globe is a possible later addition, not part of the plan.
+- **Population detail:** headcount only, with no age bands. A single "dependents share" float per group can be added later if the batch runner shows populations growing unrealistically fast after farming arrives.
+- **Figure detail in the chronicle:** only figures' actions are recorded, in the style of Dwarf Fortress legends mode. Relationships, opinions and feelings are simulated as state but not logged as events.
+- **Factions:** every faction, in every polity, is a real organization with member figures. No abstract faction numbers.
+- **Live relationships in the UI:** the player can inspect living figures' current relationships and opinions (a court's web of rivalries) while they exist, even though they aren't recorded in history.
+- **Language vs culture:** language is its own entity, linked to culture. Languages split along with cultures by default, and a culture can switch languages through a separate, slower process.
+- **Anonymous prehistory:** before a culture has writing, inventions are credited to groups, not named figures. Named inventors appear only once writing exists.
+- **Battles:** no watchable tactical battles. Battles resolve abstractly and produce detailed battle reports.
+- **Standalone codebase:** nothing is shared with or reused from Stellar Annals. This game builds its own engine.
+- **Interventions in the chronicle:** every god-power use is recorded as a marked "intervention" event, so the "Why?" tree stays honest. It's left out of narrative text by default, with a toggle to show it.
+- **No content filtering:** no word filters on generated names, no content settings, no hiding of events or violence anywhere.
+- **Slavery:** modelled explicitly as an institution and described matter-of-factly.
+- **Generated worlds:** planned as a future mode alongside the Earth hybrid. The game reads only the world file, so a world generator just writes the same sections. Three rules keep this cheap (see "Future mode: generated worlds").
+
+## Variance design: climate noise and contingency
+
+The guiding idea: **shocks shouldn't decide who wins. They should test who's resilient at that moment.**
+
+### Climate noise
+
+Real climate is the baseline: the baked snapshots, blended between. Seeded noise goes on top in four layers.
+
+| Layer | Timescale | Scope | Example |
+| --- | --- | --- | --- |
+| Slow drift | Centuries | Regional, spatially smooth | A wetter Indus for 300 years, a drier Levant |
+| Megadroughts and wet eras | Decades to a century | A region-sized patch | A 4.2-kiloyear-style event, but the seed picks where and when |
+| Volcanic winters | 1–3 years | Hemisphere or global | Harvests fail everywhere at once |
+| Linked oscillations | Years to decades | Pairs of regions | Drought here means floods there, so crises happen at the same time in different places |
+
+Rules:
+
+- **The big real trends happen, but the timing shifts.** The Sahara still dries, but a few centuries earlier or later, and harder or softer. The ice still melts, but the pace of sea-level rise varies.
+- **Limit how far the noise can go** (roughly ±20% rainfall, ±1–2 °C on top of the trend), so the world stays recognizably Earth.
+- **Size follows a power law:** lots of small wobbles, rare catastrophes.
+- **Climate never kills a state directly.** It reduces how much land can support, which cuts food surplus, which creates stress. What happens next depends on the society: grain storage, trade access, irrigation and how capable its administration is. The same drought shatters one empire and barely dents its neighbour.
+
+### Contingency events
+
+The key principle: **conditions set the odds, the seed makes the roll.** These are probability-driven, not flat random events.
+
+- **Epidemics** emerge from disease pools. Risk rises with population density, livestock contact and the reach of trade networks. Contact between previously separated populations becomes devastating, and nobody has to script it.
+- **Geological events:** earthquakes on real fault zones, eruptions at real volcanoes, and rivers changing course (Yellow River style), which can strand a capital.
+- **Exceptional figures:** talent among figures has a long tail. The odds of a prophet rise with social stress, and of a conqueror with military culture and fragmentation. Most are minor. A rare few reshape everything.
+- **Succession accidents:** the ruler dies young, there's no heir, or the heir can't rule. Cheap to simulate, and it drives a huge share of real history.
+
+### The real anti-determinism engine: systemic decay
+
+The knobs add variance, but on their own they may not stop the same three regions winning. The stronger fix is forces that **wear down established centres over time**, so leadership rotates even with identical starts:
+
+- **Environmental damage:** irrigation salts the soil (as in real Mesopotamia), forests get cut down, soil gets exhausted.
+- **Too many elites:** long prosperity creates more elites than positions, then infighting, then fragmentation. This is the secular-cycle idea.
+- **Frontier advantage:** peripheral peoples adopt the core's technology without inheriting its rigid institutions. Then they conquer it, the way steppe peoples and frontier "marcher" states did.
+- **Overstretch:** administration costs grow faster than territory does.
+
+These make "who's on top" a moving target rather than geography's verdict.
+
+### Measuring it
+
+Build a **headless batch runner** early: 100+ seeds, each run for a few millennia, logging which region hosts the first city, the first writing, and the largest state in each era. Then check two things:
+
+- **Variety:** the Fertile Crescent should lead in something like 30–50% of runs, not 95%.
+- **Plausibility:** with every knob at zero, real hotspots should still come up most often.
+
+That gives a number to tune against instead of eyeballing individual runs.
+
+## Map design
+
+### Grid geometry
+
+A **geodesic hex grid** (a Goldberg polyhedron): subdivide an icosahedron, then take the dual.
+
+- **There are always exactly 12 pentagons.** Rotate the icosahedron so all 12 sit in open ocean.
+- **Cell count is 10f² + 2**, where f is the subdivision frequency:
+  - f ≈ 77: about 59k cells total, about 17k land, \~100 km spacing.
+  - f ≈ 154: about 236k total, about 68k land, \~50 km spacing.
+- **Custom grid rather than H3.** H3's resolution steps jump awkwardly (res 3 is about 12,400 km² per cell, res 4 about 1,770 km²) and its levels don't nest cleanly. A custom grid allows an exact frequency, and the code is small.
+- **Start at \~100 km (f ≈ 77):** fast, and good enough for polities. Go to \~50 km later if river valleys need to show, or add finer detail inside a cell if cities need it.
+
+**Storage:** cells are integers 0…N, data lives in parallel arrays (one array per field), and a precomputed neighbour table holds 6 entries per cell (5 for pentagons). The grid never changes during a game.
+
+### Static cell data (baked once)
+
+| Field | Purpose |
+| --- | --- |
+| Lat/lon of centre, area | Climate lookup, distances |
+| **Hypsometry** (elevation distribution within the cell, \~8–16 bins) | Land fraction at any sea level, ruggedness, mountain vs valley |
+| Mean elevation, ruggedness | Movement cost, defensibility, farmable share |
+| Soil fertility and type | Carrying capacity |
+| Fault zone, volcano | Contingency events |
+| Mineral deposits (tin, copper, iron, salt, obsidian, gold…) | Trade, tech preconditions |
+| Wild species bitmask | Domestication (real placement by default, shuffled as an option) |
+
+Hypsometry is the key field. Instead of "land or sea," each cell stores how much of it sits at each elevation, and the current sea level gives a **continuous land fraction**. Coastal cells drown gradually.
+
+### Time-varying data
+
+- **Climate snapshots** every 500–1000 years: mean temperature, seasonality, rainfall, growing-season length. Blended at runtime, with the seeded noise layers on top.
+- **Global sea-level curve:** one number per era, applied to every cell's hypsometry. Present-day bathymetry plus the curve is good enough. It ignores land rebounding after the ice melts (Hudson Bay, the Baltic), which barely matters for gameplay.
+- **Ice-sheet extent** per snapshot. Glaciated cells are uninhabitable.
+- **Biome** is derived at runtime from current temperature and rainfall (Köppen- or Holdridge-style), not stored, so climate noise shifts biomes automatically.
+
+### Rivers
+
+- **Hydrology runs at high resolution during baking, not on the hex grid.** Flow accumulation comes from the fine elevation data, and each cell then gets a **downstream neighbour** and a **discharge**.
+- Per cell: discharge (scaled by current rainfall), navigability, floodplain fertility bonus.
+- **River course changes:** cells on big alluvial plains (Yellow River, Indus, Mesopotamia) are flagged as prone to shifting. A contingency event can redirect a cell's downstream pointer.
+
+### Connectivity (edge costs)
+
+Migration, trade and war all run on edge costs between neighbouring cells:
+
+- **Land:** slope, ruggedness, vegetation density, river crossings (cheap where the river is navigable, a barrier where it isn't).
+- **Mountain passes:** baked as cheap edges through otherwise expensive terrain, so real chokepoints emerge.
+- **Sea:** coastal edges available early, open-ocean edges unlocked by sailing tech. Monsoon wind seasonality can come later as a modifier.
+- **Land bridges and straits** come straight out of sea level (Beringia is walkable until it isn't).
+
+### Hierarchy and naming
+
+- **Cells → regions → macro-regions.** Regions are clusters of about 10–30 cells along watersheds and terrain breaks, used for simplified simulation of quiet areas and for UI labels.
+- **Names belong to cultures, not places.** Each region stores a name for each culture that knows it, drifting with language change. The map shows the controlling culture's name, or any culture's in a toggle mode.
+- **Settlements are entities inside cells,** with a sub-cell position, so one cell can hold many villages and a city.
+
+### Rendering (flat map)
+
+- **Flat map only:** an equal-area or Robinson-style projection, with the 180° meridian wrap handled.
+- **Don't draw the hexes through ImDrawList every frame.** Build the cell mesh once in a GPU buffer, upload one colour per cell when the map mode changes, render to a texture, and show it with `ImGui::Image`. ImDrawList is for overlays: borders, labels, selection.
+- **Picking:** invert the projection, then find the nearest cell centre with a precomputed spatial lookup.
+- **Map modes** are functions from cell to colour: elevation, biome, rainfall anomaly, population, polity, culture, religion, language family, trade flow.
+
+### Baking pipeline
+
+A separate tool (Python is fine: GIS libraries are available, and it keeps the C++ clean):
+
+1. Generate the grid at frequency f and rotate it so the pentagons land in the ocean.
+2. Resample elevation into each cell: hypsometry bins, mean, ruggedness.
+3. Run hydrology at full resolution, then aggregate to downstream pointers and discharge.
+4. Sample climate snapshots, ice extent and the sea-level curve for each era.
+5. Add soils, then the hand-curated tables: resources, wild species ranges, faults, volcanoes, passes.
+6. Write a versioned binary world file.
+
+Candidate datasets: ETOPO (elevation), HydroSHEDS (rivers), CHELSA-TraCE21k (paleoclimate), ICE-6G (ice sheets). Check each license before shipping.
+
+## Population and migration
+
+### The unit: population groups
+
+The basic record is a **group**: one block of people in a cell who share a culture and a way of making a living (in the spirit of Victoria's "pops").
+
+| Field | Notes |
+| --- | --- |
+| Cell, culture, livelihood | Together these identify the group |
+| Headcount | A float, so small groups don't jump between whole numbers. No age bands (see Decisions) |
+| Food stores | The buffer against bad years: **this is where resilience lives** |
+| Stress | Rolling hardship (hunger, crowding, conflict); drives migration and splits |
+| Settled vs. mobile | Mobility affects migration, disease and settlement formation |
+
+At 100 km cells, expect roughly 20–60k groups worldwide. Updating them once a year over 12,000 years is a few hundred million updates, trivial in C++. **Population runs at full detail everywhere**, with no need for a cheaper version in quiet regions.
+
+**Without age bands:** a fast-growing population is slightly too productive (babies don't eat for 15 years before working), and famines hit all ages equally. Individual figures still have real ages through the figure system, and life expectancy can be estimated from death rates for the ledgers.
+
+### Livelihoods
+
+| Livelihood | Density (rough) | Mobility | Notes |
+| --- | --- | --- | --- |
+| Inland foraging | Very low (\~0.01–0.1/km²) | High | The default in 10,000 BCE |
+| Coastal and river foraging | Up to \~1/km² | Medium; can settle | Rich fishing grounds support villages before farming exists |
+| Herding | Low–medium | Very high | Arises where farming is marginal but animals are available (steppe, savanna) |
+| Rain-fed farming | \~1–10/km² | Low | Settled; invested in the land |
+| Irrigated or flood farming | Up to 50–100+/km² | Very low | River valleys; vulnerable to river shifts and salt buildup |
+
+The densities are ballpark starting values for calibration, not truth.
+
+### Carrying capacity
+
+How many people a livelihood can support in a cell is recomputed from current conditions:
+
+> **capacity** = cell area × land fraction × productivity(biome, rainfall, temperature, growing season, soil, river bonus) × livelihood multiplier × technology multiplier
+
+Climate noise flows straight into it. When several livelihoods share a cell, land is divided by suitability: herders take marginal land, farmers take the arable land, foragers keep whatever is left.
+
+### Growth and decline
+
+Driven by **food per person**, not a fixed growth rate:
+
+- **Births** rise with food security and with settled life. Settled farmers have children closer together, which produces the population boom after farming begins.
+- **Deaths** come from famine (food short and stores empty), disease (rises with density, livestock contact and trade connectivity, feeding epidemic events), and later violence from the conflict system.
+- **Food stores** fill in good years and drain in bad ones. Farmers store a lot, foragers store little but can move: two survival strategies from the same rules.
+
+### Migration
+
+Two mechanisms, because real migration has two speeds.
+
+**Slow drift (every tick):** a small share of each group moves into neighbouring cells, weighted by push (crowding, stress, famine), pull (spare capacity, same-culture neighbours, familiarity) and the map's edge costs.
+
+**Migration events (occasional):** when stress spikes, a group **splits off and moves several cells at once**. These folk migrations become chronicle events with a cause attached.
+
+Mobility scales with livelihood: herders roam, farmers mostly stay put unless expanding into unfarmed land, city dwellers hardly move.
+
+**Splitting:** a group that outgrows its cell, or stays under stress for a long time, divides in two. The daughter group starts to drift culturally and linguistically, which is the hook for the culture system.
+
+### Domestication and the spread of farming
+
+**Domestication accumulates slowly.** Each group carries a cultivation-progress value for each wild species it lives alongside. Progress rises with settled life, moderate population pressure and **a stable climate** (the volatile pre-Holocene climate slows it). Cross a threshold and the species is domesticated. Under default placement, hearths tend to emerge where they did historically, but timing and order vary.
+
+**Farming spreads two ways:**
+
+- **Farmers move:** a wave of advance into unfarmed land (roughly a kilometre a year in real Europe).
+- **Neighbours copy:** foragers adopt crops, more likely when their foraging is poor and contact is high.
+
+**Crops have climate envelopes,** which reproduces Diamond's "axis" effect for free: easy east–west spread across Eurasia, slow north–south spread in the Americas and Africa.
+
+**Displacement versus absorption:** outcomes range from replacement to intermarriage to foragers taking up farming, depending on the density difference and contact.
+
+### Settlements
+
+- Settled population is spread across settlements in a cell by a rank-size rule.
+- **A settlement becomes a real entity past \~1,000 people**, creating a "founded" chronicle event. Smaller villages stay statistical.
+- Cities come later, from surplus plus polities.
+
+### Starting conditions (10,000 BCE)
+
+- Humans on every continent except Antarctica, with the Americas recently settled.
+- **Remote islands empty** (Remote Oceania, Madagascar, New Zealand, Iceland), so their settlement emerges from sailing tech and sea edges.
+- Starting densities from foraging estimates by biome; a world total of a few million.
+
+### What population writes to the chronicle
+
+Famines, migrations, group splits, first farming in a region, domestication, settlements founded, displacements, epidemics. **Each records its causes** (famine ← drought event, migration ← famine), which is why the chronicle data model comes next.
+
+### Calibration targets (batch runner)
+
+- World population: a few million at 10,000 BCE, tens of millions in the 1000s BCE, a few hundred million by 1 CE (rough estimates, wide uncertainty).
+- Farming reaches across Europe roughly 7000–4000 BCE.
+- Several independent farming hearths; with every knob at zero they should mostly match the real ones.
+
+## Chronicle data model
+
+The chronicle is the spine of an observer game: every system writes to it, and every "why did this happen?" question reads from it.
+
+### Entities and events
+
+**Entities** are anything that can be named and referenced: groups, cultures, languages, religions, polities, settlements, figures, organizations, regions.
+
+| Field | Notes |
+| --- | --- |
+| Stable ID | Never reused |
+| Type |  |
+| Born / ended dates |  |
+| Lineage | Split from, merged into, succeeded by: cultures, polities and groups form family trees |
+| Name history | Names change over time and differ by language; resolved at display time |
+
+**Events** are things that happened:
+
+| Field | Notes |
+| --- | --- |
+| ID, type | The type is an enum: famine, migration, founding, conquest… |
+| Date | Year, plus an optional month |
+| Location | Cell and/or region |
+| Participants | A list of (entity, role) pairs: *attacker*, *victim*, *founder*, *migrant group*… |
+| Magnitude | Deaths, people moved, territory changed: used for importance scoring |
+| Payload | A small struct with type-specific details |
+| **Causes** | A list of (event ID, weight) |
+
+The reverse direction, "what did this lead to?", is an index built from the cause lists, not stored twice.
+
+### Rule: conditions become events
+
+Any condition that can trigger something gets an **onset event** when it starts: "drought began," "overcrowding crisis began," "the king fell ill." The causal graph is then purely event → event.
+
+### Cause attribution: attributed accumulators
+
+**Every accumulating variable that can trigger an event carries a small top-k list of (event ID, contribution).** A drought adds 0.4 stress (recorded as "drought #8812: 0.4"), a raid adds 0.2, and contributions decay with the variable. When stress crosses a threshold, the resulting event's causes are the current top contributors. k = 3–4 is enough, and causality comes out automatically instead of being hand-written per rule.
+
+### Volume: tiers and garbage collection by reachability
+
+| Tier | What | Retention |
+| --- | --- | --- |
+| **Statistics** | Not events: time-series stats per region and entity | Sampled more coarsely with age: yearly for recent centuries, every decade or century for older ones |
+| **Minor events** | Small migrations, local famines, minor raids | Kept for a window, then **compacted** into summaries ("47 small migrations from the Upper Valley, 3200–3100 BCE") |
+| **Notable events** | Foundings, conquests, figures' deeds, big disasters | Kept forever |
+
+**A minor event survives compaction if any notable event lists it as a cause, directly or through a chain**, like a garbage collector keeping what's reachable. Importance = magnitude × importance of the participants, with a tunable threshold. Budget target: **about 1–2 million retained events** at the end of a full game, measured in the batch runner.
+
+### Figures: actions only
+
+Following Dwarf Fortress legends mode, the chronicle records **what figures do**, not what they feel:
+
+- **Logged:** born, died (and how), married, had children, succeeded or seized a throne, founded a settlement or order, led a migration, waged war, won or lost a battle, killed someone, betrayed someone, converted, preached, invented, built, wrote, was exiled or imprisoned.
+- **Not logged:** friendships, rivalries, opinions, moods, grudges. These live in the figure system as state and drive decisions. When one produces an action (a grudge leads to a betrayal), the betrayal is logged and the grudge's onset can be its cause.
+
+When a figure acts, the event's causes come from the figure's motivations via the same attributed-accumulator pattern, so "Why?" still explains the betrayal.
+
+### Storage layout
+
+- **An append-only log** in memory, laid out by column. Participant and cause lists go in flat shared arrays, with each event storing an offset and count (CSR layout).
+- **Indices:** entity → events, region → events, time buckets.
+- **Archive old eras** to disk in chunks, loaded on demand by the legends browser.
+- **Save file** = world state + chronicle.
+
+### Narrative is generated, not stored
+
+- Text comes from per-type templates at display time.
+- Names are resolved **as of the event's date, in a chosen culture's language**.
+- **Perspective comes for free:** the same event reads as "the conquest of X" or "the fall of X" depending on the point-of-view culture.
+- Templates can change without invalidating saves.
+
+### What the UI gets
+
+- **Entity pages:** a timeline of events plus a lineage tree. A figure's page reads like a Dwarf Fortress legends biography.
+- **Event pages:** causes above, consequences below.
+- **A "Why?" button:** walk the cause graph back N steps, pruning weak links, shown as a tree.
+- **Region histories, filters, search,** and statistic charts.
+
+### Engineering wins
+
+- **Determinism check:** same seed, same log hash; the chronicle doubles as a regression test.
+- **Generic by design:** the store, accumulators, compaction and "Why?" walker are generic over event types, so every system plugs into the same machinery.
+
+### Build order
+
+1. Entity and event store, with causes and the entity index.
+2. Attributed accumulators on group stress.
+3. Population events: famine, migration, split, settlement founded, first farming.
+4. A bare-bones legends browser: event list, entity page, "Why?" tree.
+5. Compaction last, once the volume problem shows up in real numbers.
+
+## Polities
+
+### One entity type, complexity as a spectrum
+
+No hard-coded chiefdom/state/empire types. Every polity has **continuous attributes**, and the label is derived for display:
+
+| Attribute | Range |
+| --- | --- |
+| Levels of hierarchy | 1 (village head) → 2 (chief over villages) → 3+ (bureaucratic state) |
+| Administrative capacity | Officials, record-keeping (writing), roads, couriers |
+| Ways of extracting surplus | Gift exchange → tribute → regular taxation |
+| Armed force | Warrior band → retainers → standing army |
+| Legitimacy sources | Kinship, religion, performance, tradition, law |
+
+Polities can move up *or down* the spectrum. Bands and egalitarian tribes are **not polities**, just population groups. A polity entity appears only when a lasting hierarchy forms.
+
+### What a polity holds
+
+- **Territory:** a set of cells, each with a **control strength**
+- **Capital:** a settlement
+- **Ruler:** a figure, plus a **succession law**
+- **Subject groups:** population groups in its cells
+- **Factions:** organizations (see Internal politics)
+- **Treasury and stores:** surplus collected, grain reserves
+- **Army**
+- **Legitimacy:** an attributed accumulator
+- **Relationships:** vassals, tributaries, overlords, rivals, allies
+
+### Control: the core mechanic
+
+**Control in each cell = f(travel time from the capital along edge costs, administrative capacity, local garrisons and settlements, cultural similarity, years held).** Control weakens with distance (the "loss-of-strength gradient"), so geography and technology set a natural size limit. Roads, writing, horses and ships extend reach; mountains and deserts cut it short.
+
+| Control | Rule | Risk |
+| --- | --- | --- |
+| High | **Core:** direct rule, full taxes | Low |
+| Medium | **Province:** run by a governor (a figure), partial taxes | **The governor can rebel** |
+| Low | **Tributary:** a separate polity that pays tribute | Stops paying when the overlord looks weak |
+| Below threshold | Lost |  |
+
+Governors are the main way empires break apart.
+
+### How polities form
+
+**Preconditions:** settled people, surplus food, high density.
+
+**Circumscription is the key rule** (Carneiro). Measure how hemmed-in each cluster of farmed cells is from edge costs to the surroundings. In open land, losers of a power struggle leave and hierarchy rarely sticks. In hemmed-in places (river valleys in desert, mountain basins, islands), losers are subordinated and hierarchy sticks. Early states emerge in Nile- and Mesopotamia-like places without scripting.
+
+**Ways a polity forms** (each an event with causes):
+
+- **An ambitious figure** gathers followers by redistributing surplus and becomes a chief.
+- **Conquest:** a strong group subjugates its neighbours.
+- **Defence:** raider pressure pushes villages to unite under a war leader.
+- **A sacred centre:** a temple controls stored surplus and becomes a polity's core.
+
+### The state's economy
+
+Each year a polity:
+
+1. **Takes surplus** from subject groups, limited by control strength and administrative capacity. Taking too much raises group stress (revolts, flight).
+2. **Spends it** on elites (loyalty), army, administration (reach), monuments and temples (legitimacy), and grain stores (famine relief, which builds performance legitimacy).
+3. **Balances the books:** sustained deficits mean an unpaid army and desertion. **Fiscal collapse** is a major way polities fall.
+
+Spending choices come from the ruler's personality and the polity's institutions.
+
+### Legitimacy
+
+Sources, weighted by culture and institutions: **kinship/dynastic**, **religious**, **performance** (prosperity, victories, relief), **traditional** (grows with time held), **legal** (later). Legitimacy is an attributed accumulator, so a usurpation's causes are traceable. Low legitimacy brings revolts, usurpation attempts, breakaways and unpaid tribute.
+
+### Internal politics: factions are organizations
+
+**Every faction is an organization with member figures and a leader**: royal kin, noble houses, priesthoods, warrior bands and military orders, later merchant guilds, bureaucratic cliques and provincial governors' households.
+
+- **Each organization has** power, loyalty to the ruler, wealth, an agenda (shaped by its leader and its culture) and members drawn from the figure system.
+- **Small polities have few organizations:** a chiefdom might have only the chief's kin group and a warrior band. Larger polities accumulate more. That keeps the total count manageable without a cheaper fallback.
+- **Organizations outlive polities.** A priesthood can survive the dynasty, serve the conqueror, or span several polities. A noble house can take the throne and become the new dynasty.
+- **Organizations act through their leaders.** Their deeds (backing a claimant, funding a temple, launching a coup) are logged as the leader's or the organization's actions, per the chronicle's actions-only rule.
+
+**Too many elites (Turchin's secular cycles):** elite membership grows with prosperity but offices and estates don't. Disaffected members pile up, splinter organizations and rival claimants appear, then civil war. This is where that decay force lives.
+
+### Succession
+
+Succession laws come from culture, and each fails differently:
+
+| Law | Failure mode |
+| --- | --- |
+| Eldest son inherits | Child kings, regencies, no heir at all |
+| Brothers before sons | Uncle-versus-nephew wars |
+| Elected by nobles | Weak rulers, bribery, foreign meddling |
+| Strongest kinsman (tanistry) | Violent succession contests |
+| Appointed by the ruler | Favourites, court intrigue |
+
+A **succession crisis** is an event whose odds rise with the law's failure mode, the heir's age and competence, organization disloyalty and low legitimacy.
+
+### Fragmentation and collapse
+
+- **Breakaway:** a governor or tributary declares independence.
+- **Civil war:** rival claimants, backed by organizations, split the territory.
+- **Revolt:** stressed subject groups rise up.
+- **Conquest** by an outside power.
+- **Fiscal collapse:** the army deserts.
+- **Gradual decline** back to chiefdom level.
+
+**Collapse isn't erasure.** Successors inherit territory, part of the institutions, claims and surviving organizations, recorded as lineage. If administrative know-how such as writing is lost, a **dark age** follows.
+
+### Relations between polities (light)
+
+- Tribute, vassalage, alliances, marriage ties, rivalries.
+- **Steppe and farmland:** herder polities raid and extort farming polities, rising and falling with their target's wealth (Barfield's "shadow empire").
+- Warfare itself belongs in the conflict system.
+
+### Identity and naming
+
+- The ruling culture spreads slowly through assimilation; resentment among subject cultures is a revolt risk.
+- Names come from the ruling culture's language (capital, people or dynasty) and change on conquest or dynasty change.
+
+### Performance
+
+Polities, rulers and organizations update yearly. Hundreds to a few thousand polities and their organizations are cheap at that rate.
+
+### Chronicle events
+
+Founded, rose or declined in complexity, ruler succeeded, usurpation, succession crisis, revolt, breakaway, civil war, conquest, became tributary, stopped paying tribute, capital moved, institution adopted, organization founded or dissolved, organization seized power, collapse, successor founded. All with causes.
+
+### Calibration targets
+
+- First states around 3500–3000 BCE.
+- Largest empires reach a few million km² by 1 CE.
+- Empire lifespans typically a couple of centuries, with a long tail.
+- Share of land under states grows slowly, then speeds up, with dips during collapse eras.
+
+## Figures
+
+### Who becomes a figure
+
+Most people stay statistical headcount. A person becomes a **figure** only when the simulation needs a named actor:
+
+- **Rulers, heirs and close kin** (succession, marriage)
+- **Organization leaders and officers:** a leader plus about 5–20 officers as figures; the rest of the membership is a number
+- **Governors, generals, envoys:** anyone holding a post
+- **Claimants**
+- **Founders and leaders** of settlements, organizations and migrations
+- **Exceptional figures:** prophets, inventors, conquerors, builders
+
+**Figures are created when needed**, as in Dwarf Fortress: when an event needs an actor, one is generated on the spot. Parents and ancestors are **filled in later when asked for**, deterministically from the seed, so family trees stay consistent without simulating every ancestor up front.
+
+### Budget and cleanup
+
+- **Living figures:** roughly 10–50k at a time. Measure it, and cap it by limiting how many officers organizations keep.
+- **Dead figures** remain entities with their deeds, under the same **reachability rule** as events: kept if any retained event references them, otherwise compacted away.
+
+### What a figure holds
+
+| Field | Notes |
+| --- | --- |
+| Name | From their culture's language and naming customs |
+| Sex, birth, death |  |
+| Culture, religion, location |  |
+| Health | Abstract; mortality depends on age, era, war and plague |
+| **Personality** | About 8 fixed traits: ambition, piety, boldness, greed, honour/loyalty, compassion, cunning, diligence |
+| **Talents** | Administration, war, charisma/diplomacy, learning, craft. **Long-tailed**: most ordinary, a rare few exceptional |
+| Status | Offices, organization memberships, wealth, titles, **claims** |
+| Family | Parents, spouses, children, stored as links |
+| **Relationships** | A small list (capped at about 16–32) of (figure, opinion, top causes) |
+| **Motivations** | Ambition frustration, grudges, fear, loyalty: attributed accumulators |
+
+Relationships and opinions are **state, not history**: they drive decisions and are **viewable live in the UI**, but only the resulting actions are logged.
+
+### Two kinds of figures
+
+| Kind | Who | What they do |
+| --- | --- | --- |
+| **Active agents** | Rulers, organization leaders, governors, generals, claimants, ambitious founders | Make decisions every year |
+| **Passive figures** | Kin, minor officers, retired figures | Life events only (marry, have children, age, die). They become active if circumstances change |
+
+That keeps per-tick decision-making to a few thousand figures.
+
+### Decision-making: utility AI
+
+Each year, each active agent scores the actions available to their role and picks one:
+
+> **score** = fit with personality × expected payoff in the situation × talent + seeded noise
+
+- **Ruler:** declare war, reform administration, build a monument, arrange a marriage, appoint or dismiss, raise taxes, give famine relief
+- **Organization leader:** back a claimant, seek royal patronage, expand membership, plot a coup, split off
+- **Governor:** stay loyal, skim taxes, build a local power base, rebel
+- **Ambitious founder:** found a settlement, lead a migration, start an organization
+- **Prophet:** preach, found a movement, challenge the priesthood
+
+**Motivations steer the choice and supply the causes:** "rebelled ← passed over for promotion + the ruler executed his brother."
+
+### Life events
+
+- **Ageing and death:** mortality rises with age, war, plague and famine. Battle deaths, assassinations and executions come from actions.
+- **Marriage:** arranged by family heads or rulers for alliances, and for love among passive figures. Marriages create **claims** across polities, so foreign succession wars emerge naturally.
+- **Children:** generated for kin of important figures, with fertility and child mortality, which supplies heirs or their absence.
+
+### Exceptional figures
+
+Conditions set the odds:
+
+- **Prophets:** high piety and charisma in a stressed region; can found a religious movement.
+- **Conquerors:** high boldness and war talent in a fragmented, militarized setting.
+- **Inventors:** high learning in a connected, prosperous centre; speed up local technology.
+- **Builders and reformers:** high administration and diligence in a ruling position.
+
+**What makes a figure exceptional is talent and opportunity together.**
+
+### Names and epithets
+
+- **Naming customs vary by culture:** patronymics, clan or dynasty names, regnal numbers, place names.
+- **Epithets are earned from logged deeds:** "the Conqueror," "the Builder," "the Cruel," "the Unready."
+
+### Chronicle
+
+Actions only. A figure's entity page is their **biography**: deeds, epithet, family tree and organizations.
+
+### Performance
+
+A few thousand active agents deciding yearly is cheap; relationship lists are capped; ancestors are filled in only when asked for.
+
+### Sanity checks (batch runner)
+
+- Ruler reign lengths and the share of rulers who die violently, against historical datasets.
+- Succession-crisis frequency under each succession law.
+- How rare exceptional figures are per century.
+
+## Organizations
+
+### Definition
+
+An **organization** is a persistent group of people with a shared identity and purpose, a leadership, and resources, that **acts collectively and can outlive any of its members**.
+
+How it differs from the other entities:
+
+| Entity | Has agency? | Holds sovereign territory? | Example |
+| --- | --- | --- | --- |
+| Population group | No | No | 40,000 rice farmers in a delta cell |
+| **Organization** | **Yes, through its leader** | **No** | A temple priesthood, a noble house, a merchant guild |
+| Polity | Yes, through its ruler | Yes | A kingdom |
+
+An organization can own land and buildings and have influence in a polity, but it doesn't rule territory. If it seizes or founds sovereignty, a polity is created (and the organization may become its dynasty or ruling body).
+
+### Kinds
+
+Kinds are unlocked by social complexity and era:
+
+| Family | Kinds |
+| --- | --- |
+| **Kin-based** | Royal house, noble house, clan |
+| **Religious** | Priesthood or temple, monastic order, sect or movement, established church |
+| **Military** | Warrior band, military order, mercenary company |
+| **Economic** | Merchant guild, craft guild, trading house |
+| **Administrative** | Scribal class, bureaucratic clique, a governor's household |
+| **Intellectual** | School, academy |
+| **Underground** | Bandit gang, secret society, rebel movement |
+
+### What an organization holds
+
+| Field | Notes |
+| --- | --- |
+| ID, kind, name | Name from its culture's language |
+| Founded / dissolved, founder | The founder is a figure |
+| Culture, religion |  |
+| Headquarters | A settlement; plus branches (see below) |
+| **Leader** | A figure |
+| **Officers** | About 5–20 figures, each with a rank |
+| **Member count** | Statistical; drawn from a recruitment pool (which groups it recruits from) |
+| **Wealth and income** | Land, tithes, trade, plunder, patronage, fees |
+| **Assets** | Estates, temples, fortresses, workshops: things that can be seized or destroyed |
+| **Agenda** | A small goals vector (wealth, influence, piety, independence, a specific claimant), shaped by its leader and culture |
+| **Standing per polity** | For each polity it operates in: **power**, **loyalty to the ruler** (an attributed accumulator) and **legal status** (sanctioned, tolerated, banned) |
+| **Internal rules** | How leaders are chosen (elected by officers, hereditary, appointed by a patron) and how members join (birth, oath, ordination, purchase) |
+| **Cohesion** | Internal unity; low cohesion leads to schism |
+| Relationships | Rivals, allies, patrons, parent and splinter organizations |
+
+**Power in a polity** = f(members, wealth, assets, officers holding offices in that polity, the organization's own legitimacy).
+
+### Branches
+
+Large organizations have **branches**: child organizations with their own leader and officers, linked to a parent (a church's dioceses, a trading house's foreign offices, a noble house's cadet line). Branches can drift, rebel against the parent, or split off entirely. That is how a single priesthood becomes several rival churches.
+
+### Lifecycle
+
+- **Founding:** by a figure's action (a prophet founds a sect, a chief's kin becomes a royal house) or by need (a state forms and noble houses crystallize from its elite; trade volume grows and merchants organize).
+- **Growth:** recruitment, wealth, new branches, spreading into other polities.
+- **Schism:** low cohesion, a doctrinal dispute or a leadership dispute splits it. The splinter is recorded as lineage.
+- **Merger and absorption:** organizations can merge or swallow each other.
+- **Suppression:** a polity bans or persecutes it; it can go underground (becoming an underground kind) or flee to another polity.
+- **Transformation:** organizations can change kind. A warrior band becomes a noble house, a sect becomes an established church, a rebel movement founds a polity.
+- **Dissolution:** no leader, no members or no wealth left.
+
+### Actions
+
+Organizations act through their leader's yearly utility decision, using an organization action menu:
+
+- **Politics:** petition or lobby the ruler, back a claimant, bribe officials, plot a coup, revolt
+- **Growth:** recruit, found a branch, expand into another polity, missionary work
+- **Economy:** trade ventures, acquire land, build assets
+- **Conflict:** persecute a rival, fight as mercenaries or a military order, raid
+
+The organization's agenda weights the choices alongside the leader's personality, so a pious leader of a greedy guild is torn, which is good for drama.
+
+### Figures and organizations
+
+- A figure can hold memberships in several organizations at once (a priest from a noble house); divided loyalties are a source of intrigue.
+- Officers have ranks; promotion and being passed over feed figures' motivations.
+
+### Chronicle events
+
+Founded, leader succeeded, schism, splinter founded, merged, absorbed, banned, went underground, transformed, seized power, founded a polity, branch founded, branch broke away, dissolved. Organization actions are logged per the actions-only rule.
+
+## Culture, language and religion
+
+Three linked systems that decide who people think they are.
+
+### Culture
+
+**Trait axes** (about 10–12 continuous values):
+
+| Axis | From ↔ to |
+| --- | --- |
+| Kinship | Nuclear family ↔ clan/lineage |
+| Descent | Patrilineal ↔ matrilineal |
+| Hierarchy | Egalitarian ↔ hierarchical |
+| Martial | Peaceful ↔ warlike |
+| Mobility | Rooted to land ↔ mobile |
+| Openness | Wary of outsiders ↔ welcoming |
+| Religiosity | Worldly ↔ devout |
+| Gender roles | Flexible ↔ strict division |
+| Social order | Honour and shame ↔ law and contract |
+| Trade | Self-sufficient ↔ commercial |
+| Innovation | Traditional ↔ innovative |
+
+**Customs** (discrete): mechanical ones (succession law, inheritance split or kept whole, marriage pattern, naming customs, writing system) and flavour ones (burial, food taboos, architecture style, calendar).
+
+**Traits act on:** figures' personality tendencies, polities' legitimacy weights, succession laws, migration propensity, and resistance to assimilation.
+
+**Cultures live in population groups.** Each group has a culture plus a **deviation vector** (about 12 floats) recording how far it has drifted from its culture's average.
+
+**Drift** each tick comes from four forces: a slow random walk; environment (herders drift martial and mobile, coastal traders commercial and open); neighbours in contact pulling together, weighted by edge costs and trade; and rulers, as groups under a polity drift towards the ruling culture (faster with high prestige and openness, slower when religions differ).
+
+**Splits:** every 25–50 years, check each culture for clusters separated by drift and contact. Divergent clusters with little contact **split** into a daughter culture, recorded as lineage, so cultures form a family tree.
+
+**Assimilation and blending:**
+
+- **Assimilation:** a group whose traits sit closer to another culture's average switches culture; switches are rolled up into chronicle events.
+- **Blending:** two cultures sharing a region long enough can form a **new hybrid culture** (ethnogenesis).
+- **Prestige:** cultures of powerful, wealthy polities spread faster.
+
+### Language
+
+**Language is its own entity, linked to culture.**
+
+- Each culture has a **primary language**; by default, when a culture splits, its language splits with it.
+- **Language switching** is a separate, slower process: a culture (or some of its groups) adopts another language while keeping its customs, as conquered peoples often adopted the conquerors' tongue. Drivers: the prestige of the other language, rule by its speakers, trade contact, and whether it's written. Groups can be **bilingual** during the transition, which is also when borrowed words and names flow most.
+- Switching is recorded as a chronicle event, and the abandoned language can die out if no group speaks it.
+
+**What a language is:**
+
+- **Sounds:** consonant and vowel inventory, plus syllable-building rules.
+- **Core vocabulary:** generated roots for about 200–500 concepts (water, river, king, god, mountain, red, ford…).
+- **Light grammar:** affixes for place names, patronymics, plurals.
+- **Names are built from meaningful parts,** and the UI shows the meaning, Dwarf Fortress style: *Akhtuvan, "red ford."*
+
+**Sound change:** when a language splits, the daughter applies a few **regular sound-change rules** from a catalogue of plausible ones (p→f, k→ch before i, final consonants dropped, vowel shifts, clusters simplified). New rules accumulate roughly every 200–500 years. Because the rules apply to every word, sister languages are systematically related (*Akhtuvan* and *Ahtfan*).
+
+**Names over time:** a place name is coined in its namers' language, then changes with the language of whoever lives there; the chronicle keeps every version. Newcomers often keep old names, reshaped to fit their own sounds.
+
+**Writing:** a custom unlocked by technology; its type (word-signs, syllables, alphabet) is mostly flavour, though alphabets could spread literacy faster. Scripts spread by contact and get adapted.
+
+**Language families** form a family tree through lineage, giving a language-family map mode. Large families should expand along with farming (as with Indo-European, Bantu, Austronesian) without scripting.
+
+### Religion
+
+**Separate from culture:**
+
+- **Folk religion:** every culture starts with a default folk religion (animist, ancestral) that drifts and splits with it.
+- **Organized religions** appear with social complexity and through prophets, and can spread across cultures.
+- **Beliefs vs institutions:** a religion is the beliefs; priesthoods, orders and churches are **organizations** attached to it. One religion can have several rival organizations.
+
+**Doctrine axes:**
+
+| Axis | From ↔ to |
+| --- | --- |
+| Gods | Spirits ↔ many gods ↔ one supreme god ↔ only one god |
+| Afterlife | Unimportant ↔ central |
+| Reach | Ethnic (for one people) ↔ universal (seeks converts) |
+| Clergy | None ↔ strict hierarchy |
+| Emphasis | Ritual ↔ ethics |
+| Asceticism | Low ↔ high |
+| Militancy | Peaceful ↔ holy war |
+| Tolerance | Exclusive ↔ tolerant |
+| Ruler relation | Divine king ↔ king anointed by priests ↔ church and state separate |
+
+**Tenets:** food rules, holy days, burial customs, pilgrimage.
+
+**Gods:** a generated pantheon shaped by environment (sky god for steppe peoples, river god for river cultures, sea god on the coast), named in the culture's language. Gods can **merge** when cultures meet.
+
+**Sacred sites:** real cells take on holy status, attracting pilgrimage and wars.
+
+**How it works:** each population group has a religion and a **fervour** level.
+
+- **Legitimacy:** the ruler-relation axis sets how much legitimacy religion grants.
+- **Spread:** missionaries (organization action), trade contact, **a ruler's conversion** (top-down), prestige. Only universal religions spread easily across cultures.
+- **Conversion rate** = f(pressure, **stress**, fervour, current faith's tolerance). Crises open groups to new faiths, so plagues and collapses become conversion waves.
+- **Heresy and schism:** doctrine drifts among distant believers (same cluster-check as culture); divergence produces heresies, then schisms with organization splits.
+- **Syncretism:** sustained contact blends doctrines and pantheons.
+- **Tolerance and persecution:** each polity's policy towards minority faiths sets their organizations' legal status.
+
+**Prophets:** an exceptional figure in a stressed region can found a religion whose doctrine mutates their own faith in reaction to the crisis (catastrophe favours end-of-the-world teachings, oppression favours salvation). Universal ethical religions are more likely in urban, connected, literate settings: roughly the Axial Age pattern, emerging from conditions.
+
+### Performance
+
+- Group deviation vectors: around 50k groups × 12 floats, negligible.
+- Cluster checks every 25–50 years.
+- Vocabularies: a few hundred languages × about 500 words; sound changes only at events.
+
+### Chronicle events
+
+- **Culture:** split, hybrid culture formed, assimilation.
+- **Language:** split, sound change, language switch, language died out, writing adopted or invented.
+- **Religion:** founded, schism, heresy, ruler converted, mass conversion, syncretism, persecution, sacred site established, holy war.
+
+### Calibration
+
+- A handful of language families spread widely along with farming.
+- Universal religions are rare and appear in connected urban centres.
+- Without political unity, cultures fragment into many local ones over a few thousand years.
+
+## Technology
+
+### Structure: a web, not a tree
+
+- **About 150–300 discrete technologies** from 10,000 BCE to about 1800 CE, defined in data files for easy tuning.
+- **Prerequisites use AND/OR logic,** so there are several routes to the same technology (writing from accounting tokens, or from seeing someone else's script).
+- **No global eras.** "Bronze Age" is a regional label the UI derives when bronze is widely practised.
+
+| Category | Examples |
+| --- | --- |
+| Food | Plough, irrigation, terracing, crop rotation, granaries (domestication stays in the population system) |
+| Materials and crafts | Pottery, weaving, copper, bronze, iron, steel, glass, paper, printing |
+| Transport | Boats, sail, wheel, horse riding, chariot, stirrup, roads, compass, ocean-going ships |
+| Military | Bow, composite bow, fortifications, organized infantry, siege engines, gunpowder |
+| Knowledge and administration | Counting tokens, writing, calendars, mathematics, astronomy, coinage, law codes, civil-service exams |
+| Construction | Mudbrick, stone masonry, the arch, concrete |
+| Medicine | Herbalism, surgery, public sanitation |
+
+### Where knowledge lives
+
+Two kinds of carrier, which produces **dark ages without scripting**:
+
+- **Population groups** hold **common knowledge** (farming, pottery, boats, basic metalworking): hard to lose.
+- **Organizations** hold **specialist knowledge** (writing in a scribal class, astronomy in a priesthood, advanced metallurgy in a guild, bureaucracy in an administrative organization).
+
+When a polity collapses and its scribes, temples and guilds dissolve, the specialist knowledge goes with them while farmers keep farming (the Bronze Age Collapse pattern: Greece lost writing for centuries but kept agriculture).
+
+### Proficiency, practice and loss
+
+Each carrier holds **a proficiency (0–1) per technology it knows**, stored sparsely.
+
+- Proficiency **grows with practice** and **decays without it**; below a threshold the technology is **lost**.
+- **Effective population** = the carrier's own size plus contact-weighted neighbours. Below a technology's minimum, the odds of losing it rise (the "Tasmania effect"), so isolated islands shed technologies on their own.
+
+### Invention
+
+Each tick, for every technology whose prerequisites a carrier meets (its **frontier**):
+
+> **chance** = base rate × **need** × effective population × culture's innovation trait × inventor bonus
+
+- **Need** comes from a per-technology demand function reading the game state: irrigation during drought near rivers, fortifications under raiding, writing with large surpluses and heavy administrative load.
+- **Independent invention** happens naturally, with several hearths per technology.
+- **Stimulus:** knowing that something exists elsewhere, without knowing how, boosts the odds of inventing your own version (as with Sequoyah's Cherokee syllabary), so distinct scripts appear.
+
+### Diffusion
+
+Technology spreads along **contact**: neighbouring groups (weighted by edge costs), trade routes, migration, conquest, organization branches, missionaries.
+
+- **Rate** = contact × compatibility (receiver's openness, prerequisites, environmental suitability).
+- **Spread arrives at low proficiency** and rises with practice, so new technology takes generations to mature locally.
+- **Trade secrets:** some technologies are held tightly by an organization (silk, Greek fire, a guild's alloy) and spread only through organization actions: defection, theft, a branch opening abroad.
+
+### Resource and environment requirements
+
+- **Bronze** needs copper *and* tin, in territory or through trade.
+- **Iron** needs iron ore and charcoal (forests).
+- **Irrigation** needs water; **sail** needs a coast.
+
+Resource-gated technologies drive trade and war: tin routes and fights over ore deposits emerge.
+
+### Effects: modifiers on other systems
+
+| Affects | Examples |
+| --- | --- |
+| Carrying capacity | Plough, irrigation, crop rotation |
+| Edge costs | Wheel, horse riding, roads, sail |
+| Administrative reach | Writing, roads, couriers, coinage |
+| Military strength | Bronze and iron weapons, composite bow, stirrup, gunpowder |
+| Disease and death | Sanitation, medicine |
+| Food stores | Pottery, granaries |
+| **Unlocks** | Organization kinds (guilds need crafts, scribal classes need writing), customs, institutions |
+
+### Credit for inventions: anonymous prehistory
+
+- **Before a culture has writing,** inventions are credited to the group: "the people of the Upper Valley began working bronze."
+- **Once it has writing,** notable inventions create an inventor figure: "Asharu of Kemmet built the first water clock."
+
+The chronicle itself shifts from anonymous prehistory to named history. Chiefs and other leaders are still figures before writing; only inventions go uncredited.
+
+### Performance
+
+- Sparse knowledge per carrier (tens of technologies, not hundreds).
+- **Frontier sets:** only technologies with prerequisites met get invention checks.
+- Technology updates **every 5–10 years**, invisible to the player and about ten times cheaper.
+
+### Chronicle events
+
+Invented (credited as above), first adopted in a region, spread milestones, **lost**, rediscovered, stimulus invention, trade secret leaked. All with causes: "lost writing ← the scribal college dissolved ← the capital was sacked."
+
+### Calibration targets
+
+With every knob at zero, roughly: copper working around 5000 BCE, bronze around 3300 BCE, writing around 3200 BCE, iron around 1200 BCE; writing invented independently in about 3–4 places; isolated island populations showing technology loss. These are approximate tuning anchors, not exact dates.
+
+## Conflict
+
+### Scales of violence
+
+| Scale | Who fights | Needs a polity? | How it's resolved |
+| --- | --- | --- | --- |
+| **Feuds and raids** | Groups, clans, bands | No | Statistically, in the background |
+| **Wars** | Polities | Yes | Armies, campaigns, battles, sieges |
+| **Civil wars and revolts** | Claimants, organizations, rebel groups | Inside a polity | The same war machinery, with internal sides |
+| **Steppe raiding** | Herder polities against farming polities | Yes | Raids plus extortion |
+
+#### Feuds and raids (no states needed)
+
+**Who fights:** population groups, and later their kin-based organizations (clans, warrior bands). No armies: a share of adults fights, set by the culture's martial trait.
+
+**Raid chance** for every pair of neighbouring groups each tick:
+
+- **Raised by:** scarcity (a stressed group next to full stores or big herds), **grudges** (an accumulator between the two groups), martial culture (raiding brings young men prestige), livelihood frontiers (herders next to farmers).
+- **Lowered by:** shared culture, marriage ties, distance, the target's defences (numbers, terrain, palisades).
+
+**Kinds:** stealing food or livestock, revenge raids, ambushes, and rarely a **massacre of a whole settlement**.
+
+**Resolution:** statistical. Attacker strength (warrior share × martial trait) against defender strength (warrior share × terrain × fortification). Usually few deaths, but stores and livestock taken, captives, and **grudges raised on both sides**.
+
+**Feud cycles:** raid → grudge → retaliation → bigger grudge. They end through peacemaking (marriage alliance or compensation; law-and-contract cultures make peace more easily than honour cultures), flight (a migration event), or **a third power stopping it**: inside a polity, raid chances are reduced by control strength, as states claim a monopoly on violence.
+
+**Long-term effects:** slower growth, people gathering into **larger defended villages**, the rise of **war leaders** (a route to polity formation), and **empty buffer zones** between hostile groups.
+
+**Chronicle:** mostly summaries ("generations of feuding between the Hill and River peoples"); only notable raids and massacres become individual events.
+
+#### Wars (polity against polity)
+
+**Why rulers declare war** (the ruler's yearly decision): claims (marriages, ancestral lands, old treaties), opportunity (a neighbour in succession crisis, plague or revolt), resources (tin, fertile land, trade routes), religion (holy war, sacred sites), grudges between rulers or dynasties, obligation to a vassal or ally, legitimacy (a shaky ruler needs a victory), and restless elites (sending surplus nobles to conquer is cheaper than civil war).
+
+**War aims set the peace terms:** conquest, tribute, vassalage, plunder, installing a claimant, converting a ruler.
+
+| Polity complexity | What war looks like |
+| --- | --- |
+| Chiefdom | A short campaign by warrior bands; one or two clashes |
+| State | Seasonal campaigns, levies, sieges of walled towns |
+| Empire | Several fronts, standing armies, long sieges, fleets |
+
+#### Civil wars and revolts (inside a polity)
+
+| Type | Who rises | What drives it | Typical outcome |
+| --- | --- | --- | --- |
+| **Subject revolt** | Stressed population groups; a leader figure is created on the spot | Over-taxation, famine, religious persecution, foreign rule | Usually crushed; succeeds if the army is weak or an organization joins |
+| **Coup** | One or more organizations | Low loyalty, an ambitious leader, a weak ruler | Quick, at court: assassination, palace seizure, few battles |
+| **Succession war** | Rival claimants backed by organizations | Succession crisis | Full war machinery inside the polity |
+| **Breakaway** | A governor or tributary | Low control, low legitimacy, an ambitious governor | Independence, or a war of independence |
+
+**Sides form** from each organization's and governor's loyalty, grudges and agenda. **Cells follow their governor and garrisons**, so civil wars split the map along real lines of loyalty. Outcomes: one side takes the polity, it splits into successor states (lineage), or a settlement (autonomy, power-sharing).
+
+#### Steppe raiding and frontier extortion
+
+**Herders' options:** raid for goods; **extort** tribute or trade rights in exchange for peace; **conquer** a badly weakened farming polity.
+
+**Farming polities' options:** pay (cheap, costs legitimacy); **fortify the frontier** (border walls are fortification investment along frontier cells); campaign into the steppe (expensive, since foraging supports few soldiers there); divide and rule (fund a rival herder chief); hire herders as mercenaries.
+
+**The "shadow empire" effect** (Thomas Barfield): a herder confederation's size scales with the wealth it extracts. When the farming state collapses, the confederation often collapses with it. When the farming state is weak but intact, herders may conquer it and become a **conquest dynasty**, starting assimilation in both directions.
+
+**The same pattern at sea:** mobile sea raiders against rich coasts (Viking-style) use the same mechanics on sea edges.
+
+#### How the scales lead into each other
+
+- **Upwards, between peoples:** raids → feuds → a war leader → a polity forms → border skirmishes → war.
+- **Downwards, inside polities:** discontent → revolt → civil war → breakaway → the new polity fights its old overlord.
+- **Over history:** early millennia are dominated by raids and feuds with high violent death rates. States then **pacify their interiors** but wage **larger, rarer wars**, emerging from control strength suppressing raids rather than a scripted era change.
+
+### Armies
+
+| Field | Notes |
+| --- | --- |
+| Owner | Polity, organization (mercenaries, military orders) or rebels |
+| Commander | A figure: talent, boldness and cunning matter |
+| Size |  |
+| Composition | Unit types from technology and culture: levy infantry, professional infantry, archers, cavalry, chariots, siege engineers, ships |
+| Quality | Training, equipment technology, morale |
+| Supply | Food carried, plus foraging |
+| Location and route | Cell and planned path |
+
+**Costs:** levies come out of population groups (fewer workers, less food), with the levy share set by culture and institutions; standing armies are paid from the treasury (tying into fiscal collapse); mercenaries are organizations that can switch sides or turn on their employer.
+
+### Movement and supply
+
+- Armies move along the map's edge costs.
+- **Foraging:** each cell feeds a limited number of soldiers based on its food surplus, so **large armies starve in barren land**; deserts, steppe and mountains become strategic barriers without special rules.
+- **Campaign seasons:** winter in cold climates and the monsoon in tropical ones slow operations.
+
+### Time step
+
+**Polities at war run monthly sub-steps** while the war lasts. A few dozen active wars at once is cheap.
+
+### Strategy
+
+The ruler sets **war aims**; the commander runs the campaign: picking objectives (capital, rich cells, fortified points, claimed territory), planning routes with supply in mind, besieging or bypassing fortified settlements, and seeking or avoiding battle based on estimated strength plus personality (bold commanders attack at worse odds).
+
+### Battles
+
+Resolved abstractly:
+
+> **strength** = size × quality × composition matchups × terrain × commander talent × morale × seeded randomness
+
+- **Matchups:** cavalry beats infantry on open ground, chariots need flat terrain, archers favour defenders, pikes counter cavalry.
+- **Terrain:** defenders gain from rough ground, fortifications and **river crossings**, so passes and rivers become famous battle sites.
+- **Outcomes:** winner, casualties (much heavier for the loser in a rout), commanders killed or captured, morale shifts; decisive or inconclusive.
+- **Named events:** "the Battle of Red Ford," named in the local language.
+
+**No watchable tactical battles.** Each battle instead gets a **detailed battle report** generated from its phases (skirmish, main clash, flank attack, rout, pursuit), with a small deployment diagram. Battles across 12,000 years number in the tens of thousands, so all resolve instantly.
+
+### Sieges
+
+- Every settlement has a **fortification level** from technology plus investment.
+- **Duration** = defenders' food stores against attackers' siege technology and supply.
+- **Storm or starve:** the commander chooses by personality and urgency.
+- **Sacks:** the fate of a taken city (plunder, massacre, enslavement, mercy) is a **commander decision driven by personality**, and it's logged.
+
+### War outcomes and peace
+
+- **War score** from battles won, cells occupied, sieges taken.
+- **War exhaustion** on both sides from casualties, treasury drain and unrest.
+- **Peace** when aims are met or exhaustion is too high. Terms: giving up cells, tribute, vassalage, hostages or a marriage, **regime change** (a claimant installed).
+- **Treaties** are recorded, truces follow, and breaking a treaty costs legitimacy and creates grudges.
+
+### Consequences in other systems
+
+| System | Effect |
+| --- | --- |
+| Population | Deaths, **refugees** (migration events), burned fields reduce carrying capacity for years |
+| Economy | Plunder moves wealth; treasuries drain |
+| Culture | Conquest changes the ruling culture and starts assimilation |
+| Technology | Military technologies spread **through war itself** |
+| Disease | **Armies spread epidemics** |
+| Figures | Deaths, captures, glory that earns epithets |
+| Legitimacy | Victory raises it, defeat drains it |
+| Organizations | Military orders and mercenary companies gain power in wartime |
+
+### Naval warfare
+
+- Fleets move along sea edges and carry invasion forces.
+- Naval battles use the same formula, with ship technology as the main factor.
+- **Piracy** is raiding at sea, organized by underground organizations.
+
+### Performance
+
+Raids are statistical per pair of neighbouring cells; wars use monthly sub-steps only while active; battles and sieges are single calculations.
+
+### Chronicle events
+
+War declared (with causes), battle, siege, sack, massacre, treaty, notable raid, feud summary, revolt, coup, mutiny, mercenary betrayal, fleet lost. Commanders' deeds go on their biographies.
+
+### Calibration targets
+
+- Violence in societies without states should be high: archaeological estimates vary widely but sit well above state-level rates.
+- War frequency and casualty levels within historical ranges.
+- Empire growth through conquest consistent with the polity calibration (a few million km² by 1 CE).
+
+## Performance budget
+
+### Speed targets
+
+| Mode | Target |
+| --- | --- |
+| **Full run at max speed** (10,000 BCE → 1800 CE) | **30 minutes or less** on a mid-range 8-core desktop |
+| Watching speed | Adjustable, from about 1 month/second (during wars) up to max |
+| UI | **60 fps regardless of simulation speed** |
+| Headless batch runner | Several runs in parallel, so 100 seeds finish overnight |
+
+30 minutes for about 11,800 years is an **average of about 150 ms per simulated year**. Early millennia are much cheaper (no polities, few figures), which buys headroom for the late game.
+
+### Per-system budget (late game, worst case, per simulated year)
+
+| System | Budget | Notes |
+| --- | --- | --- |
+| Climate | \~2 ms | Blending snapshots plus noise |
+| Population | \~20 ms | About 50k groups |
+| Culture and religion drift | \~10 ms | Cluster checks spread over many years |
+| Technology | \~5 ms | Runs every 5–10 years |
+| Polities and organizations | \~15 ms |  |
+| Figure decisions | \~15 ms | A few thousand active agents |
+| Raids | \~10 ms | Pairs of neighbouring cells |
+| Wars | \~30 ms | Monthly sub-steps, only while wars are active |
+| Chronicle writes and compaction | \~10 ms |  |
+| Statistics sampling | \~5 ms |  |
+| **Total** | **\~120 ms** | Leaves some slack under 150 ms |
+
+### Memory and saves
+
+- **RAM:** under 4 GB.
+- **Save file:** under about 500 MB compressed. The chronicle's 1–2 million events are the bulk, roughly 100–200 MB.
+
+### How to hit it
+
+- **Multithreading with determinism:**
+  - **Random-number streams per entity:** a counter-based generator keyed by (seed, entity, tick, system), so results don't depend on thread scheduling.
+  - **Two-phase updates:** compute intentions in parallel (migration flows, raids, decisions), then apply them single-threaded in sorted ID order. Same seed, same history, on any core count.
+- **Simulation and UI on separate threads:** the simulation runs on workers; the UI reads a double-buffered snapshot.
+- **Profiling built in:** a debug panel with per-system timings; the batch runner logs them every run.
+- **Fallbacks if over budget:** slow a system's update rate, lower the officer cap per organization, compact the chronicle more aggressively, stay at 100 km cells.
+
+## Player experience
+
+### Observer tools
+
+**Time controls**
+
+- Pause, step one tick, and speeds from about 1 month/second up to max.
+- **Run until:** a year, or a condition ("run until a state passes 1 million people").
+
+**Alerts**
+
+- Rules you set up: "notify me when polity X falls," "when a new religion is founded," "when figure Y dies," "when any war involves culture Z."
+- Each rule can **auto-pause**.
+- **Presets:** *Firsts* (first city, first writing, first empire) and *Great events* (anything above an importance threshold).
+
+**Follow mode**
+
+- Follow a figure, polity, culture, religion, organization or region: the map tracks it and a side panel shows its live event feed.
+- When a followed figure dies, you're offered their heir, successor or organization to follow next.
+
+**Scrubbing back through history**
+
+- A **timeline slider rewinds the map** to show past borders, cultures, religions and population.
+- Map snapshots (cell owner, culture, religion, population) every \~10 years, stored as **changes from the previous snapshot**, which stays small because most cells don't change in a decade.
+- View-only: the simulation stays at the present.
+
+**Legends browser:** entity pages, event pages, the "Why?" tree, search and filters. **Every name is a link**, with back and forward navigation, so history can be browsed like a wiki.
+
+**Bookmarks and notes:** pin entities and events and write notes, stored in the save.
+
+**Charts:** any statistic for any entity over time, with side-by-side comparison.
+
+### God powers
+
+| Category | Powers |
+| --- | --- |
+| **Climate** | Drought, wet era, volcanic winter, faster or slower ice melt |
+| **Disasters** | Plague, earthquake, flood, river shift |
+| **People** | Create an exceptional figure, kill a figure, change a trait or talent |
+| **Polities** | Force a succession crisis, start a revolt, change a succession law |
+| **Culture and religion** | Inspire a prophet, convert a ruler, cause a schism |
+| **Technology** | Grant or remove a technology, leak a trade secret |
+| **Map** | Move resources, change which wild species live where |
+| **Timeline** | **Branch:** save a copy of the world, intervene, then compare the "what if" against the original |
+
+- **Branching** makes "what if that conqueror had died young?" testable, with two chronicles to compare.
+- **Interventions double as debugging tools:** forcing a scenario is the fastest way to test a system.
+- **In the chronicle:** each intervention is a marked "intervention" event that appears in "Why?" trees ("dynasty fell ← plague ← *intervention*") but is hidden from narrative text by default, with a toggle to show it.
+
+### UI layout
+
+Data-dense, built on ImGui's docking:
+
+| Area | Contents |
+| --- | --- |
+| **Centre** | Map viewport: map-mode toolbar, legend, hover tooltip with cell details |
+| **Left** | Outliner: polities, cultures, religions, organizations, followed and bookmarked entities |
+| **Right** | Inspector: the selected entity's page in tabs (overview, history, relationships, statistics, family tree), with back and forward |
+| **Bottom** | Live chronicle feed with filters, plus the timeline bar (time controls, slider, era markers) |
+| **Top** | Menus, date, speed, and a global statistics strip (world population, number of states, largest polity) |
+
+**Ledgers** open as separate windows: sortable, filterable tables of polities, cultures, religions, languages, organizations, figures, settlements, wars, technologies and regions, each exportable to CSV.
+
+**Specialized viewers:**
+
+- **Family trees** for dynasties and figures.
+- **Lineage trees** for cultures, languages, religions, polities and organizations, drawn as branching trees over time.
+- **Battle reports:** phases plus a deployment diagram.
+- **Charts window.**
+
+**Saved workspaces:** different layouts for watching, browsing legends and debugging.
+
+## Tone and content
+
+### The chronicler's voice
+
+**Matter-of-fact. It neither glorifies nor sanitizes.** The default narrative voice is a dry annalist, close to Dwarf Fortress legends: what happened, to whom, how many, and why.
+
+- **Everything is recorded.** Dark events are part of the causal chain; leaving them out would make "Why?" lie.
+- **No content filtering.** No word filters on generated names, no content settings, no events or violence hidden from the feed, alerts or legends.
+- **Plain, factual description:** "The city was sacked; about 4,000 were killed and the rest enslaved."
+- **The neutral voice reports rather than judges:** it doesn't call a massacre glorious or a conquest righteous.
+
+### Biased perspectives, clearly labelled
+
+- **The neutral account is the default.**
+- **Point-of-view accounts** retell events as a particular culture would: the conqueror's "pacification of the rebels" against the victims' "the great slaughter," labelled explicitly (*"as told by the Ashani"*).
+- In-world propaganda, bias and "barbarian" talk exist **as the characters' views**, not the game's.
+
+### Slavery
+
+Modelled **explicitly as an institution** and described matter-of-factly:
+
+- **Status:** a legal status held by a share of a population group, set by culture and law.
+- **Sources:** war captives, raids, debt, birth, purchase through trade.
+- **Economics:** enslaved labour adds to production and elite wealth; slave trading flows along trade routes.
+- **Consequences:** slave revolts (a subject-revolt type), flight, manumission, and assimilation of enslaved groups into the host culture over generations.
+- **Abolition:** can emerge as a reform movement, driven by religious ethics, organizations and figures.
+- **Chronicle:** enslavement in sacks and raids, slave revolts, laws establishing or abolishing slavery, all with causes.
+
+### Other dark history
+
+| Topic | How it's handled |
+| --- | --- |
+| **Massacres and mass violence** | Events with a magnitude, from commander decisions. **They leave lasting grudges between cultures**, a collective memory that can last centuries |
+| **Persecution** | Legal status of organizations, conversion pressure, refugees |
+| **Ritual violence** (sacrifice) | Can exist as a religious tenet, described matter-of-factly |
+| **Famine and plague** | Numbers and consequences |
+| **Sexual violence** | Not part of the simulation's scope |
+| **Children** | Child figures exist (heirs, child kings). Alliances through children are *betrothals*, with marriage at adulthood |
+
+### Keeping peoples fictional on a real Earth
+
+- **Names** come only from the generated languages, never from lists of real names.
+- **No geographic stereotyping:** cultural traits are generated and drift from environment and history, never hard-coded per region.
+- **Neutral vocabulary in the game's own voice:** no "barbarian," "savage" or "primitive" outside point-of-view accounts. Complexity labels (chiefdom, state) describe structure; the UI avoids "advanced" and "backward."
+- **Herders and foragers** are portrayed as just as capable as farmers: different livelihoods, not lower rungs.
+- **Religions:** no real religion names, founders or doctrines; doctrines are procedural combinations of the axes. Sacred sites can fall on real places but are named procedurally.
+
+## Build plan
+
+### Principles
+
+- **Always runnable.** Every phase ends with something you can run and watch.
+- **Measure as you go.** The batch runner exists from Phase 3 and grows each phase; every phase is checked against the calibration targets in this doc.
+- **Watch the budget.** Per-system timings are checked against the performance budget at the end of every phase, not just at the end.
+- **Stub, then deepen.** Later systems are stubbed where earlier ones need them (e.g. a fixed administrative capacity before technology exists).
+
+### Phase 0 — Engine skeleton
+
+- C++ project, ImGui docking app shell, simulation on worker threads with a double-buffered snapshot for the UI.
+- Job system, counter-based random-number streams, two-phase update pattern.
+- Scheduler for systems on different update rates, plus sub-steps.
+- Parallel-array entity storage, ID allocation, versioned save/load skeleton.
+- Profiling panel, headless mode.
+
+**Done when:** an empty simulation ticks deterministically, giving the same state hash on 1 thread and on 8.
+
+### Phase 1 — World baking and map viewer
+
+- Python baking tool: geodesic grid at f ≈ 77 with pentagons rotated into the ocean, hypsometry, high-resolution hydrology, climate snapshots, sea-level curve, ice extent, soils, curated tables (resources, wild species, faults, volcanoes, passes), binary world file.
+- C++ loader, GPU-rendered flat map, projection and picking, hover tooltips.
+- Map modes: elevation, biome, rainfall, land fraction, rivers. A slider over the climate snapshots.
+
+**Done when:** you can watch the ice retreat and Doggerland drown from 10,000 BCE onwards, and the rivers look right.
+
+### Phase 2 — Chronicle core
+
+- Entity and event store, causes, onset events, attributed accumulators, indices.
+- Statistics tier (time series).
+- Bare legends browser: event list, entity page, "Why?" tree, links between pages.
+
+**Done when:** test events with cause chains can be browsed and traced.
+
+### Phase 3 — Foragers: population and migration
+
+- Population groups, foraging livelihoods, carrying capacity, growth and decline, food stores, stress.
+- Slow drift and migration events, group splits, starting conditions, empty remote islands.
+- Climate noise layers.
+- Population events written to the chronicle.
+- **Batch runner v1:** many seeds, population totals against targets.
+
+**Done when:** humans spread plausibly across the changing map, and population totals land in the target range.
+
+### Phase 4 — Farming and settlements
+
+- Wild species, cultivation progress, domestication, farming spread (farmers moving and neighbours copying), crop climate envelopes, herding.
+- Settlements as entities, density-driven disease deaths.
+- Domesticate shuffle as a world-gen option.
+
+**Done when:** farming hearths emerge, farming crosses Europe in roughly the right window, and the all-knobs-at-zero check mostly reproduces the real hearths.
+
+### Phase 5 — Culture and language
+
+- Culture traits, group deviation vectors, drift, splits, assimilation, hybrid cultures.
+- Language generator: sounds, vocabulary, sound changes, naming customs, names with meanings; language switching.
+- Folk religion as a stub that follows culture.
+- Map modes for culture and language family.
+
+**Done when:** language family trees form, place names evolve believably, and families spread with farming.
+
+### Phase 6 — Raids, first figures and polities
+
+- Raids and feuds.
+- **Figures v1:** rulers, heirs and kin; created on demand; life events; marriage and claims.
+- **Polities:** formation with circumscription, control strength, core/province/tributary, surplus extraction, legitimacy, succession, breakaway and collapse. Administrative capacity stubbed.
+- **Organizations v1:** royal kin, warrior bands, priesthoods.
+
+**Done when — the key checkpoint:** states form around 3500–3000 BCE in hemmed-in river valleys, rise, fragment and fall, and the batch runner shows variety in which regions lead. **Stop here and judge honestly whether it's interesting to watch** before building further.
+
+### Phase 7 — Figures and organizations in depth
+
+- Personality and talents, utility AI for every role, relationships (viewable live), motivations, epithets, exceptional figures.
+- Full organization model: all kinds, branches, lifecycle, actions, agendas, legal status.
+- Elite overproduction, the full set of succession laws, internal politics and coups.
+
+**Done when:** courts produce believable intrigue, organizations outlive dynasties, and figure biographies read well in the legends browser.
+
+### Phase 8 — Technology
+
+- Technology web in data files, knowledge carriers (groups and organizations), proficiency, practice and loss.
+- Invention with need and stimulus, diffusion, trade secrets, resource gating (bronze needs tin).
+- Modifier table wired into every system, replacing the earlier stubs.
+- Anonymous prehistory and named inventors after writing.
+
+**Done when:** copper, bronze, writing and iron appear in roughly the target windows, writing is invented independently in a few places, and isolated islands lose technologies.
+
+### Phase 9 — Conflict
+
+- Armies, levies, mercenaries, supply and foraging, campaign seasons.
+- Monthly war sub-steps, strategy, battles with detailed reports, sieges and sacks.
+- War score, exhaustion, peace terms, treaties; civil wars and revolts on the same machinery.
+- Steppe raiding and extortion, naval warfare, piracy.
+- Consequences in other systems (refugees, epidemics carried by armies, technology spread through war).
+
+**Done when:** empire sizes and lifespans hit their targets and herder–farmer frontiers behave like the shadow-empire pattern.
+
+### Phase 10 — Religion, institutions and contingency
+
+- Organized religions: doctrine axes, pantheons, sacred sites, fervour, conversion, heresy and schism, syncretism, persecution, prophets.
+- Slavery as an explicit institution, with revolts, manumission and abolition movements.
+- Full contingency events: disease pools and epidemics, earthquakes, eruptions, river shifts.
+
+**Done when:** universal religions are rare and appear in connected urban centres, and crises produce conversion waves.
+
+### Phase 11 — Chronicle at scale
+
+- Compaction with reachability, archiving of old eras to disk.
+- Narrative templates, point-of-view accounts.
+- Map snapshots stored as changes, and history scrubbing.
+
+**Done when:** a full run keeps about 1–2 million events and saves stay under budget.
+
+### Phase 12 — Player experience
+
+- Observer tools: run-until, alerts with auto-pause, follow mode, bookmarks and notes, charts.
+- God powers and timeline branching; interventions recorded as marked events.
+- Ledgers with CSV export, family and lineage tree viewers, battle report viewer, saved workspaces.
+
+**Done when:** a new player can follow a culture from 10,000 BCE to 1800 CE without touching the debug tools.
+
+### Phase 13 — Calibration and performance pass
+
+- Hit the 30-minute full-run target on an 8-core desktop.
+- Tune against every calibration target across hundreds of seeds.
+- Determinism checks on every change.
+
+**Done when:** every target in this doc is met, or knowingly adjusted.
+
+## World file format (v1.0)
+
+The baking tool writes one binary world file (`.s8w`); the C++ game reads it. Python reference implementation: `bake/worldfile.py`.
+
+### Container
+
+- **Little-endian**, every section **64-byte aligned** (ready for memory-mapping and SIMD).
+- **Header (128 bytes):** magic `SIM8WRLD`, version major/minor, header size, section count, flags, section-table offset, grid frequency, cell count, grid rotation quaternion (x, y, z, w as f64), baker version string.
+- **Section table (48 bytes per entry):** 4-character id, element type, components per element, compression (0 = none; 1 = zstd reserved), element count, offset, stored size, raw size, CRC32.
+- **Versioning:** a major-version change breaks compatibility. Minor versions only **add** sections; readers skip unknown ids.
+- **One array per field** (parallel arrays), matching the runtime layout.
+
+Element types: u8, i8, u16, i16, u32, i32, u64, i64, f32, f64, and raw bytes (UTF-8 / JSON).
+
+### Sections
+
+N = cells, V = corners (2N − 4), E = edges (3N − 6), K = climate snapshots. **Status** shows what the baking tool writes today.
+
+| Id | Type × comps | Count | Contents | Status |
+| --- | --- | --- | --- | --- |
+| `CPOS` | f32 × 3 | N | Cell centre, unit vector in geographic frame | Written |
+| `AREA` | f32 | N | Cell area, km² | Written |
+| `NBRS` | i32 × 6 | N | Neighbours, counter-clockwise; slot 5 = −1 for pentagons | Written |
+| `NEDG` | i32 × 6 | N | Edge id for each neighbour slot | Written |
+| `CCRN` | i32 × 6 | N | Corner ids, counter-clockwise; corner k lies between neighbours k and k+1 | Written |
+| `CORN` | f32 × 3 | V | Corner positions (triangle circumcentres), unit vectors | Written |
+| `PENT` | u32 | 12 | The pentagon cells | Written |
+| `EDGC` | i32 × 2 | E | The two cells of each edge (lower id first) | Written |
+| `EDGL` | f32 | E | Centre-to-centre distance, km | Written |
+| `EDGB` | f32 | E | Shared border length, km | Written |
+| `EFLG` | u8 | E | Edge flags: river crossing, navigable river, mountain pass, strait | Planned |
+| `HYPS` | i16 × 17 | N | Elevation at 17 area quantiles (0%, 6.25% … 100%), metres | Written |
+| `ELEV` | i16 | N | Area-weighted mean elevation, m | Written |
+| `RUGG` | u16 | N | Area-weighted standard deviation of elevation, m | Written |
+| `SOIL` | u8 × 2 | N | Soil type, fertility (0–255) | Planned |
+| `CFLG` | u32 | N | Cell flags: fault zone, volcano, river-shift prone | Planned |
+| `DOWN` | i32 | N | Downstream cell (−1 = ocean or sink) | Planned |
+| `TOPO` | i32 | N | Cells ordered upstream → downstream, for one-pass discharge | Planned |
+| `UPAR` | f32 | N | Upstream catchment area, km² | Planned |
+| `RORD` | u8 | N | Stream order | Planned |
+| `RGID` | i32 | N | Region id per cell | Planned |
+| `RGMR` | i32 | regions | Macro-region per region | Planned |
+| `RSRC` | u32 × 3 | deposits | Sparse (cell, resource id, abundance) | Planned |
+| `SPCM` | u64 | N | Wild species bitmask (up to 64 species) | Planned |
+| `CYRS` | i32 | K | Snapshot years (negative = BCE) | Planned |
+| `TMEA` | i16 | K·N | Mean temperature, 0.01 °C, laid out \[K\]\[N\] | Planned |
+| `TAMP` | i16 | K·N | Seasonal temperature amplitude, 0.01 °C | Planned |
+| `PANN` | u16 | K·N | Annual precipitation, mm | Planned |
+| `PSEA` | u8 | K·N | Precipitation seasonality (0–255) | Planned |
+| `ICEF` | u8 | K·N | Ice-sheet fraction (0–255) | Planned |
+| `SLYR` / `SLVL` | i32 / f32 | samples | Sea-level curve: year, metres relative to present | Planned |
+| `META` | bytes | — | JSON: provenance and licenses, resource and species tables, units, grid statistics, pentagon placement, elevation source and land areas | Written |
+
+**Size:** at \~100 km cells (N ≈ 59k) the grid sections are about 9.5 MB. Adding 24 climate snapshots (one per 500 years) adds about 11 MB, so a full world file should be roughly 25 MB.
+
+### Runtime cell layout (in the game)
+
+The static sections load as-is into parallel arrays. Per-cell **dynamic** state sits alongside them, also one array per field:
+
+| Field | Type | Updated |
+| --- | --- | --- |
+| Land fraction | f32 | When sea level changes (from `HYPS`) |
+| Current temperature, rainfall | f32, f32 | Climate tick (snapshot blend + noise) |
+| Biome | u8 | Climate tick |
+| Carrying capacity per livelihood | f32 × 5 | Climate or technology change |
+| River discharge | f32 | Climate tick (one pass over `TOPO`) |
+| Owner polity, control strength | i32, f32 | Polity tick |
+| Group range | u32 start, u16 count | Rebuilt each population tick (groups sorted by cell) |
+| Settlement range | u32 start, u16 count | When settlements change |
+
+## Geodesic grid generator
+
+`bake/make_grid.py` builds the grid and writes the `CPOS`…`EDGB` and `META` sections. `bake/test_grid.py` validates a file.
+
+**Method:** class-I subdivision of an icosahedron at frequency f; cell centres are the subdivision's vertices and corners are its triangles' circumcentres. Before projecting onto the sphere, barycentric weights are warped (atan(w·tan a)/a, a = 0.8), which cuts cell-area variation from about 2× to about 1.14×.
+
+**Pentagon placement:** 100,000 random rotations, then hill-climbing, maximizing the smallest distance from any pentagon to an avoided area. With an elevation raster (`--land-raster`), avoided areas are everything above **−130 m** (land plus shelves exposed at glacial sea levels), present-day islands (coarse rasters smooth small ones away), and the Mediterranean, Black Sea, Persian Gulf and Red Sea. Without a raster, hand-drawn shelf boxes stand in for the depth contour.
+
+**Result at f = 77:**
+
+- 59,292 cells, \~99 km spacing, cell areas 7,877–8,952 km².
+- All 12 pentagons in deep ocean, at least \~130 km from the −130 m contour or any island, and fully ocean even at glacial sea level. The tightest are off north-west Australia and east of the Lesser Antilles (\~130 km), then the Sea of Japan and the Gulf of Guinea.
+- All topology checks pass (counts, Euler characteristic, symmetric neighbours, circumcentre corners, counter-clockwise rings, edge mapping, total area = Earth's surface). Generation takes about 10 seconds; f = 154 also passes.
+
+## Elevation baking step
+
+`bake/bake_elevation.py` adds `HYPS`, `ELEV` and `RUGG` to a world file; `bake/test_elevation.py` checks them; `bake/preview_world.py` renders elevation and the glacial coastline.
+
+**Method:** every raster sample is assigned to its nearest cell centre (exact, since the grid is a spherical Voronoi diagram) and weighted by the area it covers (cos latitude). Each cell stores elevation at 17 area quantiles, the mean, and the standard deviation. A cell's land fraction at any sea level is read off its quantile curve, so coastal cells drown gradually as sea level rises.
+
+**Current source:** a 10 arc-minute ETOPO1 ice-surface grid (Fatiando project, GitHub), the only elevation data reachable from the workspace. It gives about 21–50 samples per cell. Coastlines and land fraction are good; **mountains are smoothed** (highest sample 6,082 m), so ruggedness is underestimated. **Swap in ETOPO 2022 (60 arc-second) later** by pointing the script at the bigger file; no code change is needed.
+
+**Results at f = 77:**
+
+- Land area 149.4 million km² at present sea level (Earth: about 149 million).
+- At −120 m (glacial low stand), +19.7 million km² of land: Doggerland, Beringia, the Sunda and Sahul shelves and the Patagonian shelf all emerge.
+- Tibetan plateau cell mean \~5,100 m; deep trenches present.
+- All 12 checks pass, including that every pentagon stays fully ocean at −130 m.
+
+**Run order:**
+
+1. `python make_grid.py --frequency 77 --land-raster <elevation.nc> --out grid_f77.s8w`
+2. `python bake_elevation.py grid_f77.s8w <elevation.nc> world_f77.s8w`
+3. `python test_grid.py world_f77.s8w` and `python test_elevation.py world_f77.s8w`
+
+## Future mode: generated worlds
+
+A fully generated planet as an alternative to Earth. **The game only reads the world file**, so a world generator produces the same sections the Earth baker does, and every simulation system runs unchanged.
+
+### What carries over as-is
+
+- **The grid:** identical. Pentagon placement works on any landmass ("keep away from land").
+- **Rivers, regions, land fraction:** computed from elevation alone.
+- **Sea-level changes:** a generated world supplies its own sea-level curve; ice ages can be invented.
+- **All simulation systems:** they run on cells and numbers, not on Earth.
+
+### What needs new work
+
+| Piece | Earth version | Generated version |
+| --- | --- | --- |
+| Elevation | ETOPO data | Plate tectonics plus noise; plates give believable mountain chains and coastlines |
+| **Climate** | Real paleoclimate snapshots | **A simple climate model:** latitude bands, prevailing winds, rain shadows, rough ocean currents. The biggest job |
+| Resources and wild species | Hand-curated tables | Placement rules by geology and biome |
+| Starting humans | Real 10,000 BCE distribution | A rule: one homeland and an expansion, or populations seeded by biome |
+| Calibration | Real dates, "Earth as it was" checks | Plausibility ranges only |
+
+### Rules to follow now
+
+1. **Derive from elevation and climate wherever possible**, not from Earth-specific datasets (rivers and regions already are).
+2. **Keep everything Earth-specific in the baking tool, never in game code:** no hard-coded coordinates, place names or real dates in C++.
+3. **Put starting conditions in the world file** (initial population per cell, species ranges) rather than as rules in the game. A starting-population section will be added to the format when population baking is built.
+
+The world file's `META` carries `world_type` (`earth` or `generated`) and, for generated worlds, the generator seed.

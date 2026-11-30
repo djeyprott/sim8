@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+bake/data/
+*.s8w
+bake/*.png
