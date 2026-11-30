@@ -49,6 +49,7 @@ Build an offline tool that bakes real-world data into the game's grid format: el
 - **No content filtering:** no word filters on generated names, no content settings, no hiding of events or violence anywhere.
 - **Slavery:** modelled explicitly as an institution and described matter-of-factly.
 - **Generated worlds:** planned as a future mode alongside the Earth hybrid. The game reads only the world file, so a world generator just writes the same sections. Three rules keep this cheap (see "Future mode: generated worlds").
+- **Climate:** random and dynamic, not a replay of Earth's history. Two global dials (ice age ↔ warm, monsoon strength) wander with momentum and abrupt flips; ice sheets regrow in cold eras. An Earth-like setting chosen at game start (0 = free, 1 = Earth's broad course) sets how closely it follows the real path.
 
 ## Variance design: climate noise and contingency
 
@@ -56,7 +57,14 @@ The guiding idea: **shocks shouldn't decide who wins. They should test who's res
 
 ### Climate noise
 
-Real climate is the baseline: the baked snapshots, blended between. Seeded noise goes on top in four layers.
+**The climate is random and dynamic; it does not copy Earth's history.** 10,000 BCE starts as the real end of the Ice Age. From then on, a global climate with its own momentum decides what happens, and the baked snapshots are a *palette* of physically shaped states, not a script of dates:
+
+- **Two global dials.** *Glacial* runs from full ice age (Last Glacial Maximum) to warm interglacial, through Heinrich Stadial 1, the Younger Dryas, the Bølling-Allerød and the early Holocene as intermediate stages. *Monsoon* runs from today's monsoons to the Mid-Holocene Green Sahara (and a little past either end). Each cell's climate is today's, plus the glacial stage's anomaly, plus the monsoon anomaly scaled by the dial.
+- **Momentum and surprises.** The dials follow slowly wandering targets and can flip abruptly (Younger-Dryas-like coolings, or sudden warmings) for centuries to a millennium.
+- **Ice comes and goes.** Ice volume, as global sea level, relaxes toward what the glacial dial supports: melting takes centuries, growth takes millennia. The ice map for a given sea level comes from the ICE-6G frames of the last 26,000 years, read as "this much ice looks like this". So a long cold era regrows ice over Canada and Scandinavia, sea level falls, and land bridges reopen.
+- **The Earth-like setting** (0–1, chosen at game start, default 0.5) sets how strongly the dials are pulled toward Earth's real path. At 1 the broad course is Earth's but the timing and sizes differ. At 0 the climate is free: it may warm, stall, or slide back into an ice age. Lower settings also widen the regional layers below. "Replay Earth's real climate" plays the real sequence with no randomness, for comparison.
+
+Regional seeded noise goes on top in four layers.
 
 | Layer | Timescale | Scope | Example |
 | --- | --- | --- | --- |
@@ -67,7 +75,7 @@ Real climate is the baseline: the baked snapshots, blended between. Seeded noise
 
 Rules:
 
-- **The big real trends happen, but the timing shifts.** The Sahara still dries, but a few centuries earlier or later, and harder or softer. The ice still melts, but the pace of sea-level rise varies.
+- **Nothing is scheduled.** Whether the Sahara greens or dries, when the ice melts, and whether it returns all come from the global dials. Only the Earth-like setting decides how closely that resembles what really happened.
 - **Limit how far the noise can go** (roughly ±20% rainfall, ±1–2 °C on top of the trend), so the world stays recognizably Earth.
 - **Size follows a power law:** lots of small wobbles, rare catastrophes.
 - **Climate never kills a state directly.** It reduces how much land can support, which cuts food surplus, which creates stress. What happens next depends on the society: grain storage, trade access, irrigation and how capable its administration is. The same drought shatters one empire and barely dents its neighbour.

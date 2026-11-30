@@ -98,4 +98,11 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
 
   ![Population in 9500 BCE](docs/images/app_phase3_population.png)
 
+- Random climate: the climate no longer replays Earth's history. Two global dials (ice age to warm,
+  monsoon strength) wander with momentum and abrupt flips, using the real periods from the Last
+  Glacial Maximum to today as a palette; ice sheets regrow in cold eras and sea level follows. A
+  setting at game start chooses how Earth-like it is (0 = free, 1 = Earth's broad course).
+
+  ![A free-climate game in 4850 BCE: ice has regrown over Alaska and western Canada, sea level -75 m](docs/images/app_climate_ice_returns.png)
+
 - Next: Phase 4, farming and settlements (domestication, the spread of farming, herding).
