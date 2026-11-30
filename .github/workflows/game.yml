@@ -37,7 +37,7 @@ jobs:
         run: curl -sSL --fail -o world_f77.s8w https://github.com/${{ github.repository }}/releases/download/latest/world_f77.s8w
       - name: Build (MSVC, Release)
         run: |
-          cmake -S game -B build -G "Visual Studio 17 2022" -A x64
+          cmake -S game -B build -A x64
           cmake --build build --config Release -j
       - name: Tests
         run: ./build/Release/sim8_tests.exe world_f77.s8w
