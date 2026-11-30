@@ -36,6 +36,7 @@ def main(path):
     start = at(-10000)
     check(f"sea level around 10,000 BCE {sl[start]:+.0f} m (expected roughly -40 to -80)", -80 < sl[start] < -40)
     check("sea level rises (almost) monotonically", np.all(np.diff(sl) > -3))
+    check(f"oldest sample is a full ice age ({years[0]}: {sl[0]:+.0f} m)", years[0] <= -17000 and sl[0] < -100)
 
     hudson, sweden = cell(-85, 60), cell(16, 63)
     greenland, antarctica = cell(-40, 75), cell(0, -80)

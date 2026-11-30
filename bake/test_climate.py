@@ -48,7 +48,8 @@ def main(path):
     def cell(lon, lat):
         return tree.query(lonlat_to_xyz(np.array([lon]), np.array([lat])))[1][0]
 
-    check(f"{k} snapshots in increasing time order {list(years)}", k == 5 and np.all(np.diff(years) > 0))
+    check(f"{k} snapshots in increasing time order {list(years)}", k == 8 and np.all(np.diff(years) > 0))
+    lgm, yds, mh = (int(np.where(years == y)[0][0]) for y in (-19050, -10350, -4313))
     check("temperatures within -65..40 C", T.min() > -65 and T.max() < 40)
     check("amplitudes non-negative and below 40 C", A.min() >= 0 and A.max() < 40)
     check("precipitation within 0..12,000 mm", P.min() >= 0 and P.max() < 12000)
@@ -59,14 +60,16 @@ def main(path):
     check(f"Congo basin hot and wet ({T[-1, congo]:.1f} C, {P[-1, congo]:.0f} mm)",
           T[-1, congo] > 20 and P[-1, congo] > 1400)
     check(f"Antarctic interior frozen ({T[-1, antarctica]:.1f} C)", T[-1, antarctica] < -30)
-    d = T[0, denmark] - T[-1, denmark]
+    d = T[yds, denmark] - T[-1, denmark]
     check(f"Younger Dryas cold in Denmark ({d:+.1f} C vs today)", d < -4)
 
     land = land_fraction(s["HYPS"], 0.0) * s["AREA"].astype(float)
-    dT = ((T[0] - T[-1]) * land).sum() / land.sum()
+    dT = ((T[yds] - T[-1]) * land).sum() / land.sum()
     check(f"Younger Dryas land average colder than today ({dT:+.1f} C)", dT < -1)
-    check(f"southern Sahara wetter in the Mid Holocene ({P[2, mali]:.0f} vs {P[-1, mali]:.0f} mm today)",
-          P[2, mali] > P[-1, mali])
+    dL = ((T[lgm] - T[-1]) * land).sum() / land.sum()
+    check(f"Last Glacial Maximum colder still ({dL:+.1f} C vs today)", dL < dT - 1)
+    check(f"southern Sahara wetter in the Mid Holocene ({P[mh, mali]:.0f} vs {P[-1, mali]:.0f} mm today)",
+          P[mh, mali] > P[-1, mali])
 
     R = runoff_mm(T[-1], A[-1], P[-1])
     total = (R * land).sum() / 1e6

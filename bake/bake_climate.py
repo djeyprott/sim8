@@ -1,12 +1,17 @@
 """Bake climate snapshots into a world file: CYRS, TMEA, TAMP, PANN, PSEA.
 
 Source: PaleoClim (Brown et al. 2018, CC BY 4.0) bioclimatic variables at 10
-arc-minutes for four periods of the last 13,000 years, plus present day from
-CHELSA (Karger et al. 2017). Each period is stored as one snapshot dated at its
-midpoint; the game blends between snapshots and adds its own noise layers.
+arc-minutes for six periods of the last 17,000 years, plus the Last Glacial
+Maximum and present day from CHELSA (Karger et al. 2017). Each period is stored
+as one snapshot dated at its midpoint. The game uses them two ways: replayed in
+order ("Earth as it was"), or as a palette of climate states that its own random
+global climate moves between, from full ice age to warm interglacial.
 
-    snapshot              period (ka BP)     stored year
-    Younger Dryas (YDS)   12.9 - 11.7        -10350
+    snapshot                    period (ka BP)     stored year
+    Last Glacial Maximum (LGM)  ca. 21             -19050
+    Heinrich Stadial 1 (HS1)    17.0 - 14.7        -13900
+    Bolling-Allerod (BA)        14.7 - 12.9        -11850
+    Younger Dryas (YDS)         12.9 - 11.7        -10350
     Early Holocene (EH)   11.7 - 8.326        -8063
     Mid Holocene (MH)     8.326 - 4.2         -4313
     Late Holocene (LH)    4.2 - 0.3            -300
@@ -47,6 +52,9 @@ from make_grid import lonlat_to_xyz
 from worldfile import Section, read_world, update_world
 
 SNAPSHOTS = [   # (label, file, year)
+    ("Last Glacial Maximum (CHELSA)", "chelsa_LGM_v1_2B_r10m.zip", -19050),
+    ("Heinrich Stadial 1", "HS1_v1_10m.zip", -13900),
+    ("Bolling-Allerod", "BA_v1_10m.zip", -11850),
     ("Younger Dryas", "YDS_v1_10m.zip", -10350),
     ("Early Holocene", "EH_v1_10m.zip", -8063),
     ("Mid Holocene", "MH_v1_10m.zip", -4313),

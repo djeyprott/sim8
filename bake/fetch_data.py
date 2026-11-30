@@ -50,6 +50,9 @@ RIVERS = {"ne_10m_rivers_lake_centerlines.geojson": NE_RIVERS,
           "PB2002_steps.json": PB2002 + "PB2002_steps.json",
           "PB2002_orogens.json": PB2002 + "PB2002_orogens.json"}
 CLIMATE = {
+    "chelsa_LGM_v1_2B_r10m.zip": PALEOCLIM + "chelsa_LGM/chelsa_LGM_v1_2B_r10m.zip",
+    "HS1_v1_10m.zip": PALEOCLIM + "HS1/HS1_v1_10m.zip",
+    "BA_v1_10m.zip": PALEOCLIM + "BA/BA_v1_10m.zip",
     "YDS_v1_10m.zip": PALEOCLIM + "YDS/YDS_v1_10m.zip",
     "EH_v1_10m.zip": PALEOCLIM + "EH/EH_v1_10m.zip",
     "MH_v1_10m.zip": PALEOCLIM + "MH/MH_v1_10m.zip",
@@ -83,7 +86,7 @@ def download(url, dest: pathlib.Path, tries=3):
 
 ICE_SHARE_HOST = "https://sharebox.lsce.ipsl.fr"
 ICE_SHARE_TOKEN = "1RSwVf7afj38cmG"
-ICE_DERIVED = "ice6g_c_derived.npz"
+ICE_DERIVED = "ice6g_c_derived_26ka.npz"
 
 
 def _looks_like_netcdf(path):
@@ -156,6 +159,7 @@ def fetch_ice(dest_dir):
         log_lines.append(msg)
 
     folder = ""
+    listed = False
     try:
         for age in bake_ice.AGES_KA:
             name = bake_ice.ice_file(age)
@@ -164,7 +168,8 @@ def fetch_ice(dest_dir):
                 continue
             log(f"downloading {name} ...")
             used = _download_any(_ice_urls(name, folder), dest, log)
-            if used is None and age == bake_ice.AGES_KA[0] and not folder:
+            if used is None and not folder and not listed:
+                listed = True
                 log("  direct download failed; listing the share to find the files")
                 try:
                     entries = _webdav_list()
@@ -179,6 +184,9 @@ def fetch_ice(dest_dir):
                     log(f"  listing failed: {e}")
                 if folder:
                     used = _download_any(_ice_urls(name, folder), dest, log)
+            if used is None and age > bake_ice.REQUIRED_KA:
+                log(f"  {name} unavailable; the ice-age end of the range will be shorter")
+                continue
             if used is None:
                 raise RuntimeError(f"could not download {name}")
             log(f"  ok via {used.split('?')[0]} ({dest.stat().st_size:,} bytes)")

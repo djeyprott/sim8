@@ -1,7 +1,7 @@
 """Bake ice sheets and the sea-level curve into a world file: ICYR, ICEF, SLYR, SLVL.
 
 Source: ICE-6G_C (VM5a) as prepared for PMIP4 on a 10 arc-minute grid, one file
-per 500 years (Peltier, Argus & Drummond 2015, JGR Solid Earth 120:450-487;
+per 500 years from 26 ka (the Last Glacial Maximum) to today (Peltier, Argus & Drummond 2015, JGR Solid Earth 120:450-487;
 Argus et al. 2014, GJI 198:537-563). Each file has Topo (surface altitude
 relative to the sea level of that time), sftlf (land mask) and sftgif (ice mask).
 
@@ -19,6 +19,8 @@ downloaded them:
    consistent with ICE-6G_C's.
 
     ICYR  i32           ice/sea-level sample years (negative = BCE), oldest first
+                        (the game also uses these as "what the ice looks like at sea level X",
+                        so ice sheets can regrow in a cold era)
     ICEF  u8  [KI][N]   grounded-ice fraction of each cell, 0-255
     SLYR  i32           same years as ICYR
     SLVL  f32           global sea level relative to present, m
@@ -41,7 +43,8 @@ from scipy.spatial import cKDTree
 from make_grid import lonlat_to_xyz
 from worldfile import Section, read_world, update_world
 
-AGES_KA = [x / 2 for x in range(26, -1, -1)]   # 13.0, 12.5, ... 0.0 ka BP
+AGES_KA = [x / 2 for x in range(52, -1, -1)]   # 26.0, 25.5, ... 0.0 ka BP: from full ice age to today
+REQUIRED_KA = 13.0                              # older files are welcome but optional
 BP_ZERO = 1950
 
 

@@ -28,7 +28,7 @@ def main(path, out, res=0.3):
     _, idx = cKDTree(pos).query(lonlat_to_xyz(LON.ravel(), LAT.ravel()))
     idx = idx.reshape(LON.shape)
 
-    picks = [int(np.argmin(np.abs(years - y))) for y in (-10000, -8000, -6000, 1800)]
+    picks = [int(np.argmin(np.abs(years - y))) for y in (-19000, -10000, -6000, 1800)]
     fig = plt.figure(figsize=(18, 15))
     cmap = ListedColormap(["#d6e6f2", "#e8e2cf", "#ffffff"])   # sea, land, ice
     for p, i in enumerate(picks):

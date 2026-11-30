@@ -44,9 +44,9 @@ def main(path, out, res=0.25):
         (axes[0, 0], img(T[-1]), "Mean annual temperature today (C)", dict(cmap="RdYlBu_r", vmin=-30, vmax=30)),
         (axes[0, 1], img(P[-1]), "Annual precipitation today (mm)",
          dict(cmap="YlGnBu", norm=LogNorm(vmin=20, vmax=4000))),
-        (axes[1, 0], img(T[0] - T[-1]), "Younger Dryas minus today: temperature (C)",
+        (axes[1, 0], img(T[0] - T[-1]), "Last Glacial Maximum minus today: temperature (C)",
          dict(cmap="RdBu_r", norm=TwoSlopeNorm(0, -15, 5))),
-        (axes[1, 1], img(P[2] - P[-1]), "Mid Holocene minus today: precipitation (mm)",
+        (axes[1, 1], img(P[int(np.argmin(np.abs(s["CYRS"] + 4313)))] - P[-1]), "Mid Holocene minus today: precipitation (mm)",
          dict(cmap="BrBG", norm=TwoSlopeNorm(0, -400, 400))),
     ]
     for ax, im, title, kw in panels:
