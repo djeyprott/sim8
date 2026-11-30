@@ -35,9 +35,10 @@ int main(int argc, char** argv) {
         else if (arg("--load")) load_path = argv[++i];
         else if (arg("--climate-strength")) climate.strength = std::atof(argv[++i]);
         else if (arg("--report")) report = std::atoi(argv[++i]);
+        else if (arg("--earth-like")) climate.earth_likeness = std::atof(argv[++i]);
         else {
             std::fprintf(stderr, "usage: sim8_headless --world FILE [--years N] [--threads N] [--seed S] "
-                                 "[--save FILE] [--load FILE] [--climate-strength X] [--report YEARS]\n");
+                                 "[--save FILE] [--load FILE] [--climate-strength X] [--earth-like 0..1] [--report YEARS]\n");
             return 2;
         }
     }
@@ -60,7 +61,9 @@ int main(int argc, char** argv) {
         auto t1 = std::chrono::steady_clock::now();
         auto print_stats = [&] {
             PopStats p = population_stats(sim);
-            std::printf("%-10s pop %6.2f M  [", format_year(sim.year()).c_str(), p.world / 1e6);
+            const GlobalClimate& g = sim.state().global;
+            std::printf("%-10s glacial %.2f monsoon %+.2f sea %+6.1f m  pop %6.2f M  [", format_year(sim.year()).c_str(),
+                        g.glacial, g.monsoon, g.sea_level, p.world / 1e6);
             for (int c = 0; c < CT_COUNT; ++c) std::printf(" %s %.2f", continent_name(c), p.by_continent[c] / 1e6);
             std::printf(" ]  groups %zu  cultures %zu/%zu  famines %zu  migrations %zu  islands %zu  droughts %zu  "
                         "eruptions %zu\n", p.groups, p.cultures_alive, p.cultures_total, p.events_by_type[EV_FAMINE],

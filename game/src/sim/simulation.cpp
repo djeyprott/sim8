@@ -25,7 +25,7 @@ double pareto(Rng& rng, double alpha, double cap) {
 
 Simulation::Simulation(const World& world, uint64_t seed, int threads, ClimateParams climate,
                        PopulationParams population)
-    : world_(world), jobs_(threads), climate_(climate), pop_(population) {
+    : world_(world), jobs_(threads), climate_(climate), palette_(world), pop_(population) {
     state_.seed = seed;
     climate_init();
     scheduler_.add("climate", 12, 0, [this] { climate_year(); });
@@ -49,6 +49,14 @@ void Simulation::climate_init() {
     state_.land.assign(w.n, 0.0f);
     state_.ice.assign(w.n, 0.0f);
     state_.climate_cause.assign(w.n, 0);
+
+    // The global dials start where Earth was in 10,000 BCE.
+    GlobalClimate& G = state_.global;
+    const double start = double(kStartYear);
+    G.glacial = G.random_glacial = earth_glacial(start);
+    G.monsoon = G.random_monsoon = earth_monsoon(start);
+    G.sea_level = w.sea_level_at(start);
+    G.logged_sea_level = 10.0f * std::floor(G.sea_level / 10.0f);
 
     for (uint32_t c = 0; c < w.n; ++c) {
         if (w.cflg[c] & 2u) volcano_cells_.push_back(c);
@@ -82,11 +90,88 @@ void Simulation::climate_init() {
     }
 }
 
+void Simulation::global_climate_year() {
+    const int64_t yr = this->year();
+    const double year = double(yr);
+    const double s = climate_.strength;
+    GlobalClimate& G = state_.global;
+    if (s <= 0) {   // "Earth as it was": the real sequence
+        G.glacial = earth_glacial(year);
+        G.monsoon = earth_monsoon(year);
+        G.sea_level = world_.sea_level_at(year);
+    } else {
+        const double pull = std::clamp(climate_.earth_likeness, 0.0, 1.0), freedom = 1.0 - pull;
+        Rng rng(state_.seed, SYS_GLOBAL_CLIMATE, 0, yr);
+        auto wander = [&](float& v, double memory, double mean, double sigma, double lo, double hi) {
+            const double phi = std::exp(-1.0 / memory);
+            v = float(std::clamp(mean + phi * (v - mean) + std::sqrt(1 - phi * phi) * sigma * rng.normal(), lo, hi));
+        };
+        wander(G.random_glacial, climate_.random_glacial_memory, climate_.random_glacial_mean,
+               climate_.random_glacial_sigma, 0.0, 1.0);
+        wander(G.random_monsoon, climate_.random_monsoon_memory, climate_.random_monsoon_mean,
+               climate_.random_monsoon_sigma, -0.3, 1.3);
+        // Abrupt shifts: decades to switch, centuries to a millennium to last.
+        if (G.shift != 0 && yr >= G.shift_end) G.shift = 0;
+        if (G.shift == 0 && rng.uniform() < climate_.shift_rate * (0.5 + 1.5 * freedom) * s) {
+            const bool cold = rng.uniform() < 0.7;
+            const float size = float(0.15 + 0.30 * rng.uniform());
+            const int len = int(150 + 1150 * rng.uniform());
+            G.shift = cold ? -size : size;
+            G.shift_end = int32_t(yr) + len;
+            Event e;
+            e.year = int32_t(yr);
+            e.type = EV_CLIMATE_SHIFT;
+            e.amount = G.shift;
+            e.culture = uint32_t(len);
+            G.shift_event = log_event(e);
+        }
+        const float tg = float(std::clamp(pull * earth_glacial(year) + freedom * G.random_glacial + G.shift, 0.0, 1.0));
+        const float tm = float(pull * earth_monsoon(year) + freedom * G.random_monsoon);
+        G.glacial += (tg - G.glacial) * float(1.0 - std::exp(-1.0 / climate_.glacial_response_years)) +
+                     float(0.01 * s * rng.normal());
+        G.glacial = std::clamp(G.glacial, 0.0f, 1.0f);
+        G.monsoon += (tm - G.monsoon) * float(1.0 - std::exp(-1.0 / climate_.monsoon_response_years)) +
+                     float(0.01 * s * rng.normal());
+        G.monsoon = std::clamp(G.monsoon, -0.3f, 1.3f);
+        // Ice volume follows the glacial dial: melting is fast, growth is slow.
+        const float eq = equilibrium_sea_level(G.glacial);
+        const double tau = eq > G.sea_level ? climate_.ice_melt_years : climate_.ice_growth_years;
+        G.sea_level += (eq - G.sea_level) * float(1.0 - std::exp(-1.0 / tau));
+        G.sea_level = std::clamp(G.sea_level, -160.0f, 0.0f);
+    }
+    // Sea level passing a 10 m step goes in the log.
+    const float level = 10.0f * std::floor(G.sea_level / 10.0f);
+    while (level > G.logged_sea_level || level < G.logged_sea_level) {
+        const bool rising = level > G.logged_sea_level;
+        G.logged_sea_level += rising ? 10.0f : -10.0f;
+        Event e;
+        e.year = int32_t(yr);
+        e.type = EV_SEA_LEVEL;
+        e.amount = rising ? G.logged_sea_level : G.logged_sea_level + 10.0f;
+        e.amount2 = rising ? 1.0f : -1.0f;
+        e.cause = rising ? 0 : G.shift_event * (G.shift < 0);
+        log_event(e);
+    }
+    state_.hist_glacial.push_back(G.glacial);
+    state_.hist_monsoon.push_back(G.monsoon);
+    state_.hist_sea.push_back(G.sea_level);
+}
+
+World::Climate Simulation::baseline_climate(uint32_t c) const {
+    if (climate_.strength <= 0) return world_.climate_at(c, double(year()));
+    return palette_.at(c, state_.global.glacial, state_.global.monsoon);
+}
+
 void Simulation::climate_year() {
     const World& w = world_;
     const int64_t yr = this->year();
     const double year = double(yr);
     const double s = climate_.strength;
+    global_climate_year();
+    // Less Earth-like games also get wilder regional climate.
+    const double freedom = s > 0 ? 1.0 - std::clamp(climate_.earth_likeness, 0.0, 1.0) : 0.0;
+    const double temp_limit = climate_.temp_limit * (1 + 0.5 * freedom);
+    const double precip_limit = climate_.precip_limit * (1 + 0.75 * freedom);
 
     // 1. Slow regional drift: one stream per (region, year), so any thread order gives the same values.
     const double phi = std::exp(-1.0 / climate_.memory_years);
@@ -98,8 +183,8 @@ void Simulation::climate_year() {
             Rng rng(state_.seed, SYS_CLIMATE, r, yr);
             double t = phi * state_.drift_temp[r] + innov * climate_.temp_sigma * rng.normal();
             double p = phi * state_.drift_precip[r] + innov * climate_.precip_sigma * rng.normal();
-            state_.drift_temp[r] = float(std::clamp(t, -climate_.temp_limit, climate_.temp_limit));
-            state_.drift_precip[r] = float(std::clamp(p, -climate_.precip_limit, climate_.precip_limit));
+            state_.drift_temp[r] = float(std::clamp(t, -temp_limit, temp_limit));
+            state_.drift_precip[r] = float(std::clamp(p, -precip_limit, precip_limit));
             // 2. This year's weather
             Rng wx(state_.seed, SYS_WEATHER, r, yr);
             weather_t[r] = float(climate_.weather_temp_sigma * wx.normal());
@@ -126,7 +211,7 @@ void Simulation::climate_year() {
                           state_.droughts.end());
     if (s > 0 && !landish_cells_.empty()) {
         Rng rng(state_.seed, SYS_DROUGHT, 0, yr);
-        if (rng.uniform() < climate_.drought_rate) {
+        if (rng.uniform() < climate_.drought_rate * (1 + freedom)) {
             double m = pareto(rng, 1.5, 10.0);
             Drought d;
             d.cell = landish_cells_[rng.below(uint32_t(landish_cells_.size()))];
@@ -171,7 +256,7 @@ void Simulation::climate_year() {
     }
 
     // Per-cell: baked climate + all layers, land and ice.
-    state_.sea_level = w.sea_level_at(year);
+    state_.sea_level = state_.global.sea_level;
     struct Spot { float x, y, z, cos_r, r_km, eff; uint32_t event; };
     std::vector<Spot> spots;
     for (const Drought& d : state_.droughts) {
@@ -186,10 +271,13 @@ void Simulation::climate_year() {
         float k = yr == v.year ? 1.0f : yr == v.year + 1 ? 0.5f : 0.2f;
         winters.push_back({w.lat[v.cell], v.cooling * k, v.event});
     }
-    const float tl = float(climate_.total_temp_limit), pl = float(climate_.total_precip_limit);
+    const float tl = float(climate_.total_temp_limit * (1 + 0.5 * freedom));
+    const float pl = float(climate_.total_precip_limit * (1 + 0.5 * freedom));
+    const bool replay = s <= 0;
     jobs_.parallel_for(w.n, kCellChunk, [&](size_t b, size_t e, size_t) {
         for (size_t c = b; c < e; ++c) {
-            auto cl = w.climate_at(uint32_t(c), year);
+            auto cl = replay ? w.climate_at(uint32_t(c), year)
+                             : palette_.at(uint32_t(c), state_.global.glacial, state_.global.monsoon);
             int32_t r = w.rgid[c];
             float dt = 0, dp = 0, worst = 0;
             uint32_t cause = 0;
@@ -220,7 +308,7 @@ void Simulation::climate_year() {
             state_.precip[c] = cl.precip * std::exp(dp);
             state_.climate_cause[c] = s > 0 ? cause : 0;
             state_.land[c] = w.land_fraction(uint32_t(c), state_.sea_level);
-            state_.ice[c] = w.ice_at(uint32_t(c), year);
+            state_.ice[c] = replay ? w.ice_at(uint32_t(c), year) : w.ice_at_sea_level(uint32_t(c), state_.sea_level);
         }
     });
 }
@@ -246,6 +334,10 @@ uint64_t Simulation::hash() const {
     h.vec(state_.ice);
     h.vec(state_.climate_cause);
     h.value(state_.sea_level);
+    h.value(state_.global);
+    h.vec(state_.hist_glacial);
+    h.vec(state_.hist_monsoon);
+    h.vec(state_.hist_sea);
     h.vec(state_.droughts);
     h.vec(state_.eruptions);
     h.vec(state_.oscillators);
@@ -279,6 +371,11 @@ void Simulation::save(const std::string& path) const {
     w.put("ICEC", state_.ice);
     w.put("CCAU", state_.climate_cause);
     w.put_value("SEAL", state_.sea_level);
+    w.put_value("GCLM", state_.global);
+    w.put("CSET", std::vector<double>{climate_.earth_likeness, climate_.strength});
+    w.put("HGLA", state_.hist_glacial);
+    w.put("HMON", state_.hist_monsoon);
+    w.put("HSEA", state_.hist_sea);
     w.put("DRGT", state_.droughts);
     w.put("ERUP", state_.eruptions);
     w.put("OSCL", state_.oscillators);
@@ -301,7 +398,7 @@ void Simulation::save(const std::string& path) const {
 void Simulation::load(const std::string& path) {
     SectionReader r(path, kSaveMagic, kSaveVersion);
     if (r.version < kSaveVersion)
-        throw std::runtime_error("this save is from an older version of sim8 (before population)");
+        throw std::runtime_error("this save is from an older version of sim8");
     if (r.get_value<uint64_t>("WRLD") != world_.file_hash)
         throw std::runtime_error("this save was made with a different world file");
     SimState s;
@@ -315,6 +412,10 @@ void Simulation::load(const std::string& path) {
     s.ice = r.get<float>("ICEC");
     s.climate_cause = r.get<uint32_t>("CCAU");
     s.sea_level = r.get_value<float>("SEAL");
+    s.global = r.get_value<GlobalClimate>("GCLM");
+    s.hist_glacial = r.get<float>("HGLA");
+    s.hist_monsoon = r.get<float>("HMON");
+    s.hist_sea = r.get<float>("HSEA");
     s.droughts = r.get<Drought>("DRGT");
     s.eruptions = r.get<Eruption>("ERUP");
     s.oscillators = r.get<Oscillator>("OSCL");
@@ -330,6 +431,11 @@ void Simulation::load(const std::string& path) {
     s.capacity = r.get<float>("CAPA");
     s.settled_landmass = r.get<uint8_t>("SLND");
     s.events = r.get<Event>("EVNT");
+    std::vector<double> settings = r.get<double>("CSET");
+    if (settings.size() >= 2) {   // the game's climate settings travel with the save
+        climate_.earth_likeness = settings[0];
+        climate_.strength = settings[1];
+    }
     state_ = std::move(s);
 }
 

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "sim/climate.h"
 #include "world/world.h"
 
 namespace sim8 {
@@ -19,6 +20,8 @@ const char* map_mode_name(MapMode m);
 struct MapData {             // the per-cell values a map mode may need (a snapshot of the simulation)
     int64_t year = 0;
     float sea_level = 0;
+    float glacial = 1, monsoon = 0;          // the global dials, for the anomaly modes
+    bool replay = false;                     // "Earth as it was": anomalies against the real snapshots
     std::vector<float> temp, precip, land, ice;
     std::vector<float> pop, capacity;        // people per cell, and how many the land could feed
     std::vector<uint32_t> top_culture;       // largest culture per cell (0xFFFFFFFF = nobody)
@@ -36,6 +39,7 @@ public:
 
 private:
     const World& world_;
+    ClimatePalette palette_;
     int w_, h_;
     std::vector<int32_t> lookup_;
 };

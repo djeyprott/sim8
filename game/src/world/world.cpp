@@ -145,6 +145,11 @@ World World::load(const std::string& path) {
         w.lon[c] = float(std::atan2(p[1], p[0]) * 57.29577951308232);
         w.lat[c] = float(std::asin(std::clamp(p[2], -1.0f, 1.0f)) * 57.29577951308232);
     }
+    // Ice frames ordered by sea level, so ice can be looked up by "how much ice" as well as by year.
+    w.ice_by_level.resize(w.slvl.size());
+    for (size_t k = 0; k < w.ice_by_level.size(); ++k) w.ice_by_level[k] = uint32_t(k);
+    std::stable_sort(w.ice_by_level.begin(), w.ice_by_level.end(),
+                     [&](uint32_t a, uint32_t b) { return w.slvl[a] < w.slvl[b]; });
     return w;
 }
 
@@ -198,6 +203,30 @@ World::Climate World::climate_at(uint32_t c, double year) const {
     auto lerp = [t](double x, double y) { return float((1 - t) * x + t * y); };
     return {lerp(tmea[a] / 100.0, tmea[b] / 100.0), lerp(tamp[a] / 100.0, tamp[b] / 100.0),
             lerp(pann[a], pann[b]), lerp(psea[a], psea[b])};
+}
+
+float World::ice_at_sea_level(uint32_t c, float sea_level) const {
+    const size_t k = ice_by_level.size();
+    if (k == 0 || icef.empty()) return 0.0f;
+    auto ice = [&](size_t i) { return icef[size_t(ice_by_level[i]) * n + c] / 255.0f; };
+    if (sea_level <= slvl[ice_by_level[0]]) return ice(0);
+    if (sea_level >= slvl[ice_by_level[k - 1]]) return ice(k - 1);
+    size_t i = 0;
+    while (i + 2 < k && slvl[ice_by_level[i + 1]] < sea_level) ++i;
+    float a = slvl[ice_by_level[i]], b = slvl[ice_by_level[i + 1]];
+    float t = b > a ? (sea_level - a) / (b - a) : 1.0f;
+    return (1 - t) * ice(i) + t * ice(i + 1);
+}
+
+int World::snapshot_index(int32_t year) const {
+    for (size_t k = 0; k < cyrs.size(); ++k)
+        if (cyrs[k] == year) return int(k);
+    return -1;
+}
+
+World::Climate World::snapshot(int k, uint32_t c) const {
+    size_t a = size_t(k) * n + c;
+    return {tmea[a] / 100.0f, tamp[a] / 100.0f, float(pann[a]), float(psea[a])};
 }
 
 std::string format_year(int64_t year) {

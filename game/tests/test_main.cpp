@@ -178,13 +178,60 @@ int main(int argc, char** argv) {
         sim.run_years(500);
         float mx = 0;
         for (float d : sim.state().drift_temp) mx = std::max(mx, std::fabs(d));
-        CHECK(mx <= 2.0f + 1e-6f, "regional temperature drift within +-2 C after 500 years (max %.2f)", mx);
+        const double lim = sim.climate_params().temp_limit * (1 + 0.5 * (1 - sim.climate_params().earth_likeness));
+        CHECK(mx <= float(lim) + 1e-6f, "regional temperature drift within +-%.1f C after 500 years (max %.2f)", lim, mx);
         ClimateParams none;
         none.strength = 0;
         Simulation flat(w, 5, 4, none);
         flat.run_years(10);
         auto cl = w.climate_at(1000, double(flat.year()));
         CHECK(flat.state().temp[1000] == cl.temp, "with climate strength 0 the baked climate is used as is");
+    }
+
+    // --- the global climate: a palette of real states, dials with momentum, ice that can return
+    {
+        ClimatePalette pal(w);
+        uint32_t c = 20000;
+        auto pi = w.snapshot(int(w.cyrs.size()) - 1, c), now = pal.at(c, 1.0f, 0.0f);
+        CHECK(std::fabs(now.temp - pi.temp) < 1e-3f && std::fabs(now.precip - pi.precip) < 0.5f,
+              "palette at (interglacial, no monsoon) is today's climate");
+        int yds = w.snapshot_index(-10350);
+        auto y = w.snapshot(yds, c), py = pal.at(c, 0.5f, 0.0f);
+        CHECK(std::fabs(py.temp - y.temp) < 1e-3f, "palette at glacial 0.5 is the Younger Dryas");
+        int mh = w.snapshot_index(-4313);
+        auto m = w.snapshot(mh, c), pm = pal.at(c, 1.0f, 1.0f);
+        CHECK(std::fabs(pm.temp - m.temp) < 1e-3f && std::fabs(pm.precip - m.precip) < 0.5f,
+              "palette at (interglacial, full monsoon) is the Mid-Holocene");
+        std::printf("       palette %s (ice-age snapshots %s)\n", pal.complete() ? "complete" : "partial",
+                    pal.complete() ? "present" : "missing: older world file");
+        uint32_t hudson = 0;
+        float best = -2;
+        for (uint32_t k = 0; k < w.n; ++k) {
+            float d = std::cos(w.lat[k] * 0.0174533f) * std::cos((w.lon[k] + 85) * 0.0174533f) * std::cos(60 * 0.0174533f) +
+                      std::sin(w.lat[k] * 0.0174533f) * std::sin(60 * 0.0174533f);
+            if (d > best) { best = d; hudson = k; }
+        }
+        CHECK(w.ice_at_sea_level(hudson, -60.0f) > 0.5f && w.ice_at_sea_level(hudson, 0.0f) < 0.05f,
+              "ice by sea level: Hudson Bay iced at -60 m, free at 0 m");
+
+        ClimateParams earth;
+        earth.earth_likeness = 1.0;
+        Simulation se(w, 21, 4, earth);
+        se.run_years(3000);
+        const GlobalClimate& ge = se.state().global;
+        CHECK(ge.glacial > 0.75f && ge.sea_level > -45 && ge.sea_level < -5,
+              "Earth-like: by 7000 BCE the ice age is over (glacial %.2f), sea level %.1f m (real: about -25)",
+              ge.glacial, ge.sea_level);
+        CHECK(se.state().hist_sea.size() == 3001, "one climate history entry per year");
+        ClimateParams freec;
+        freec.earth_likeness = 0.0;
+        Simulation f1(w, 22, 4, freec), f2(w, 23, 4, freec);
+        f1.run_years(1500);
+        f2.run_years(1500);
+        double diff = 0;
+        for (size_t i = 0; i < f1.state().hist_glacial.size(); ++i)
+            diff = std::max(diff, double(std::fabs(f1.state().hist_glacial[i] - f2.state().hist_glacial[i])));
+        CHECK(diff > 0.1, "free climate: two seeds take different courses (max difference %.2f)", diff);
     }
 
     // --- population
@@ -227,10 +274,11 @@ int main(int argc, char** argv) {
         CHECK(now > start && now < 15e6, "population after 400 years: %.2f million", now / 1e6);
         float worst = 0;
         for (size_t c = 0; c < w.n; ++c) {
-            float base = w.climate_at(uint32_t(c), double(sim.year())).precip;
+            float base = sim.baseline_climate(uint32_t(c)).precip;
             if (base > 1) worst = std::max(worst, std::fabs(std::log(sim.state().precip[c] / base)));
         }
-        CHECK(worst <= 0.45f + 1e-4f, "all climate noise layers together stay within +-45%% (log) rainfall (max %.2f)", worst);
+        const float cap = float(sim.climate_params().total_precip_limit * (1 + 0.5 * (1 - sim.climate_params().earth_likeness)));
+        CHECK(worst <= cap + 1e-4f, "regional noise layers together stay within +-%.2f (log) rainfall (max %.2f)", cap, worst);
     }
 
     std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");

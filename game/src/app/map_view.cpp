@@ -23,7 +23,8 @@ const char* map_mode_name(MapMode m) {
     }
 }
 
-MapView::MapView(const World& world, int width, int height) : world_(world), w_(width), h_(height) {
+MapView::MapView(const World& world, int width, int height)
+    : world_(world), palette_(world), w_(width), h_(height) {
     // bucket cells by 2-degree lat/lon so each pixel checks only nearby cells
     const int bl = 90, bw = 180;
     std::vector<std::vector<uint32_t>> bucket(size_t(bl) * bw);
@@ -123,12 +124,12 @@ void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba)
                 col[c] = ramp(wet_stops, 5, std::log10(std::max(d.precip[c], 10.0f) / 10.0f) / std::log10(400.0f));
                 break;
             case MapMode::TempAnomaly: {
-                float a = d.temp[c] - w.climate_at(c, double(d.year)).temp;
+                float a = d.temp[c] - (d.replay ? w.climate_at(c, double(d.year)) : palette_.at(c, d.glacial, d.monsoon)).temp;
                 col[c] = ramp(div_stops, 3, (a + 3.0f) / 6.0f);
                 break;
             }
             case MapMode::RainAnomaly: {
-                float base = w.climate_at(c, double(d.year)).precip;
+                float base = (d.replay ? w.climate_at(c, double(d.year)) : palette_.at(c, d.glacial, d.monsoon)).precip;
                 float a = base > 0 ? std::log(std::max(d.precip[c], 1e-3f) / base) : 0.0f;
                 col[c] = ramp(rain_stops, 3, (a + 0.45f) / 0.9f);
                 break;

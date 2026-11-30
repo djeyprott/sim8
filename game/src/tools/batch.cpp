@@ -1,7 +1,7 @@
 // sim8_batch: run many seeds and check them against the calibration targets.
 //
 //   sim8_batch --world world_f77.s8w [--seeds 16] [--first-seed 1] [--years 6000]
-//              [--every 500] [--jobs N] [--csv out.csv] [--climate-strength 1.0]
+//              [--every 500] [--jobs N] [--csv out.csv] [--climate-strength 1.0] [--earth-like 0.5]
 //
 // Each seed runs single-threaded; seeds run side by side on --jobs threads.
 // Prints the spread of world population across seeds at each checkpoint and a
@@ -28,6 +28,7 @@ namespace {
 struct Row {
     int64_t year;
     PopStats stats;
+    float glacial, sea_level;
 };
 struct Box { const char* name; float lat0, lat1, lon0, lon1; };
 // Places foragers without sailing should not reach (design doc: "Starting conditions").
@@ -62,9 +63,10 @@ int main(int argc, char** argv) {
         else if (arg("--jobs")) jobs = std::max(1, std::atoi(argv[++i]));
         else if (arg("--csv")) csv_path = argv[++i];
         else if (arg("--climate-strength")) climate.strength = std::atof(argv[++i]);
+        else if (arg("--earth-like")) climate.earth_likeness = std::atof(argv[++i]);
         else {
             std::fprintf(stderr, "usage: sim8_batch --world FILE [--seeds N] [--first-seed S] [--years N] "
-                                 "[--every N] [--jobs N] [--csv FILE] [--climate-strength X]\n");
+                                 "[--every N] [--jobs N] [--csv FILE] [--climate-strength X] [--earth-like 0..1]\n");
             return 2;
         }
     }
@@ -88,10 +90,10 @@ int main(int argc, char** argv) {
         for (int k; (k = next.fetch_add(1)) < seeds;) {
             auto t0 = std::chrono::steady_clock::now();
             Simulation sim(world, first_seed + uint64_t(k), 1, climate);
-            rows[k].push_back({sim.year(), population_stats(sim)});
+            rows[k].push_back({sim.year(), population_stats(sim), sim.state().global.glacial, sim.state().global.sea_level});
             for (int y = 0; y < years; y += every) {
                 sim.run_years(std::min(every, years - y));
-                rows[k].push_back({sim.year(), population_stats(sim)});
+                rows[k].push_back({sim.year(), population_stats(sim), sim.state().global.glacial, sim.state().global.sea_level});
             }
             hashes[k] = sim.hash();
             const Groups& g = sim.state().groups;
@@ -110,23 +112,28 @@ int main(int argc, char** argv) {
             std::fflush(stdout);
         }
     };
-    std::printf("%d seeds x %d years on %d threads\n", seeds, years, jobs);
+    std::printf("%d seeds x %d years on %d threads, Earth-like %.2f%s\n", seeds, years, jobs, climate.earth_likeness,
+                climate.strength <= 0 ? " (replaying Earth's real climate)" : "");
     std::vector<std::thread> pool;
     for (int j = 0; j < std::min(jobs, seeds); ++j) pool.emplace_back(worker);
     for (auto& t : pool) t.join();
 
     // Spread across seeds at each checkpoint.
-    std::printf("\n%-10s %8s %8s %8s   %s\n", "year", "min M", "median M", "max M", "median by continent (M)");
+    std::printf("\n%-10s %8s %8s %8s   %-22s %-24s %s\n", "year", "min M", "median M", "max M", "glacial min/med/max",
+                "sea level min/med/max", "median by continent (M)");
     const size_t n_rows = rows[0].size();
     for (size_t r = 0; r < n_rows; ++r) {
-        std::vector<double> w;
+        std::vector<double> w, gl, sl;
         std::vector<double> cont[CT_COUNT];
         for (int k = 0; k < seeds; ++k) {
             w.push_back(rows[k][r].stats.world / 1e6);
+            gl.push_back(rows[k][r].glacial);
+            sl.push_back(rows[k][r].sea_level);
             for (int c = 0; c < CT_COUNT; ++c) cont[c].push_back(rows[k][r].stats.by_continent[c] / 1e6);
         }
-        std::printf("%-10s %8.2f %8.2f %8.2f  ", format_year(rows[0][r].year).c_str(), quantile(w, 0), quantile(w, 0.5),
-                    quantile(w, 1));
+        std::printf("%-10s %8.2f %8.2f %8.2f   %.2f/%.2f/%.2f       %+5.0f/%+5.0f/%+5.0f m       ",
+                    format_year(rows[0][r].year).c_str(), quantile(w, 0), quantile(w, 0.5), quantile(w, 1),
+                    quantile(gl, 0), quantile(gl, 0.5), quantile(gl, 1), quantile(sl, 0), quantile(sl, 0.5), quantile(sl, 1));
         for (int c = 0; c < CT_COUNT; ++c) std::printf(" %s %.2f", continent_name(c), quantile(cont[c], 0.5));
         std::printf("\n");
     }

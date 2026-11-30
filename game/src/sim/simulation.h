@@ -15,15 +15,27 @@
 #include "core/hash.h"
 #include "core/jobs.h"
 #include "core/scheduler.h"
+#include "sim/climate.h"
 #include "sim/events.h"
 #include "world/world.h"
 
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 2;
+constexpr uint32_t kSaveVersion = 3;
 
 struct ClimateParams {
+    // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
+    // 1 = Earth-like (same broad course, different timing), 0 = free (it may warm, stall,
+    // or slide back into an ice age). Also widens the regional noise as it drops.
+    double earth_likeness = 0.5;
+    double glacial_response_years = 60;     // how fast the glacial dial follows its target
+    double monsoon_response_years = 200;
+    double random_glacial_memory = 2500, random_glacial_mean = 0.8, random_glacial_sigma = 0.25;
+    double random_monsoon_memory = 1500, random_monsoon_mean = 0.4, random_monsoon_sigma = 0.45;
+    double shift_rate = 1.0 / 2500;         // abrupt shifts (Younger-Dryas-like) per year, Earth-like end
+    double ice_melt_years = 2500;           // ice sheets melt fast...
+    double ice_growth_years = 5000;         // ...and grow slowly
     // Slow regional drift (design doc: "Variance design"): an AR(1) anomaly per
     // region with a ~150-year memory, clamped to +-2 C and +-20% rainfall.
     double memory_years = 150.0;
@@ -45,7 +57,7 @@ struct ClimateParams {
     // Hard caps on the sum of all layers.
     double total_temp_limit = 3.0;
     double total_precip_limit = 0.45;
-    double strength = 1.0;        // 0 = "Earth as it was": no noise of any kind
+    double strength = 1.0;        // 0 = "Earth as it was": the real sequence replayed, no noise of any kind
 };
 
 struct PopulationParams {
@@ -111,6 +123,8 @@ struct SimState {
     std::vector<float> land, ice;                     // per cell, current year
     std::vector<uint32_t> climate_cause;              // per cell: event + 1 of the worst active anomaly
     float sea_level = 0;
+    GlobalClimate global;
+    std::vector<float> hist_glacial, hist_monsoon, hist_sea;   // one value per simulated year
     std::vector<Drought> droughts;
     std::vector<Eruption> eruptions;
     std::vector<Oscillator> oscillators;
@@ -145,6 +159,11 @@ public:
     JobSystem& jobs() { return jobs_; }
 
     double total_population() const;
+    // This year's climate in a cell before regional noise (the palette at the global dials,
+    // or the real snapshots in a replay).
+    World::Climate baseline_climate(uint32_t cell) const;
+    const ClimateParams& climate_params() const { return climate_; }
+    const ClimatePalette& palette() const { return palette_; }
     size_t live_groups() const;
 
     // Per-cell totals (for maps and statistics).
@@ -159,6 +178,7 @@ public:
 private:
     void climate_init();
     void climate_year();
+    void global_climate_year();
     void population_init();
     void population_year();
     void compute_capacity();
@@ -172,6 +192,7 @@ private:
     JobSystem jobs_;
     Scheduler scheduler_;
     ClimateParams climate_;
+    ClimatePalette palette_;
     PopulationParams pop_;
     SimState state_;
 

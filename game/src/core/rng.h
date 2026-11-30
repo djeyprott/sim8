@@ -48,6 +48,7 @@ enum SystemId : uint32_t {
     SYS_OSCILLATION = 5,
     SYS_POPULATION = 6,
     SYS_MIGRATION = 7,
+    SYS_GLOBAL_CLIMATE = 8,
     SYS_TEST = 1000,
 };
 

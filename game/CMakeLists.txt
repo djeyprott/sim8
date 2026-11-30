@@ -24,7 +24,7 @@ find_package(Threads REQUIRED)
 add_library(sim8_core STATIC
   src/core/jobs.cpp
   src/world/world.cpp
-  src/sim/simulation.cpp src/sim/population.cpp src/sim/events.cpp src/sim/stats.cpp)
+  src/sim/simulation.cpp src/sim/population.cpp src/sim/events.cpp src/sim/stats.cpp src/sim/climate.cpp)
 target_include_directories(sim8_core PUBLIC src)
 target_link_libraries(sim8_core PUBLIC Threads::Threads)
 

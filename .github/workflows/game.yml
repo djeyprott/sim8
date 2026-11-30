@@ -53,7 +53,11 @@ jobs:
           mkdir -p pkg/sim8
           cp build/Release/sim8.exe build/Release/sim8_headless.exe build/Release/sim8_batch.exe world_f77.s8w pkg/sim8/
           cat > pkg/sim8/README.txt <<TXT
-          sim8 (Phase 3 build from commit ${GITHUB_SHA::7})
+          sim8 (build from commit ${GITHUB_SHA::7})
+
+          Start a new game from the "New game" panel: pick a seed and how Earth-like the
+          climate should be (0 = free: it may warm, stall or slide back into an ice age;
+          1 = Earth's broad course with different timing), or replay Earth's real climate.
 
           sim8.exe           the app: map modes (population, cultures, food, climate...), time
                              controls, cell inspector, events with their causes, profiler.
@@ -79,6 +83,7 @@ jobs:
             echo "Download **sim8-windows.zip**, unzip, and run sim8.exe. Phase 3: forager peoples spread over"
             echo "the changing map, with famines, folk migrations, daughter cultures and climate shocks"
             echo "(megadroughts, volcanic winters, linked oscillations) recorded as events with their causes."
+            echo "The global climate is random: ice ages can return. Set how Earth-like it is under New game."
             echo
             echo "Headless check on the build machine:"
             echo '```'

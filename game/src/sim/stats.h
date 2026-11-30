@@ -18,7 +18,7 @@ struct PopStats {
     size_t groups = 0;
     size_t cultures_alive = 0;
     size_t cultures_total = 0;
-    size_t events_by_type[8] = {};
+    size_t events_by_type[16] = {};
 };
 PopStats population_stats(const Simulation& sim);
 

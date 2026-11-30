@@ -32,7 +32,7 @@ PopStats population_stats(const Simulation& sim) {
     for (uint8_t a : alive) s.cultures_alive += a;
     s.cultures_total = alive.size();
     for (const Event& e : sim.state().events)
-        if (e.type < 8) ++s.events_by_type[e.type];
+        if (e.type < 16) ++s.events_by_type[e.type];
     return s;
 }
 

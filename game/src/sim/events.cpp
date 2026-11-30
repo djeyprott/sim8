@@ -15,6 +15,8 @@ const char* event_type_name(uint16_t type) {
         case EV_FAMINE: return "Famine";
         case EV_MIGRATION: return "Migration";
         case EV_ISLAND_SETTLED: return "New land settled";
+        case EV_CLIMATE_SHIFT: return "Climate shift";
+        case EV_SEA_LEVEL: return "Sea level";
         default: return "Event";
     }
 }
@@ -53,6 +55,16 @@ std::string describe_event(const Event& e, const World& w) {
         case EV_ISLAND_SETTLED:
             std::snprintf(b, sizeof b, "First people reach the land at %s (culture %u, %.0f people)",
                           where(w, e.cell).c_str(), e.culture, e.amount);
+            break;
+        case EV_CLIMATE_SHIFT:
+            std::snprintf(b, sizeof b, "Abrupt %s: the world turns %s for about %u years",
+                          e.amount < 0 ? "cooling" : "warming", e.amount < -0.3f ? "much colder" : e.amount < 0 ? "colder"
+                          : e.amount > 0.3f ? "much warmer" : "warmer", e.culture);
+            break;
+        case EV_SEA_LEVEL:
+            std::snprintf(b, sizeof b, e.amount2 > 0 ? "Sea level rises past %.0f m as the ice sheets melt"
+                                                     : "Sea level falls past %.0f m as the ice sheets grow",
+                          e.amount);
             break;
         default: std::snprintf(b, sizeof b, "Event %u", e.type);
     }

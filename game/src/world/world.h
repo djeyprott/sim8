@@ -54,6 +54,7 @@ struct World {
     std::vector<int32_t> icyr, slyr;
     std::vector<uint8_t> icef;
     std::vector<float> slvl;
+    std::vector<uint32_t> ice_by_level;   // derived: ice frames sorted by sea level (lowest first)
 
     int regions() const;
     int neighbour_count(uint32_t c) const { return nbrs[6 * c + 5] < 0 ? 5 : 6; }
@@ -64,6 +65,11 @@ struct World {
     float ice_at(uint32_t c, double year) const;    // 0..1, interpolated
     struct Climate { float temp, amp, precip, seasonality; };
     Climate climate_at(uint32_t c, double year) const;   // blended between snapshots
+    Climate snapshot(int k, uint32_t c) const;
+    int snapshot_index(int32_t year) const;              // -1 if no snapshot has that year
+    // Ice for a given global sea level (m): the ICE-6G frames read as "this much ice looks like this",
+    // so a cold era can regrow ice sheets.
+    float ice_at_sea_level(uint32_t c, float sea_level) const;
 
     static World load(const std::string& path);     // throws std::runtime_error
 };

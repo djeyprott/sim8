@@ -40,6 +40,9 @@ struct Snapshot {
     std::vector<GroupRow> groups;
     std::vector<Event> events;
     size_t cultures = 0;
+    GlobalClimate global;
+    std::vector<float> hist_glacial, hist_monsoon, hist_sea;
+    double earth_likeness = 0.5;
     std::vector<SystemEntry> systems;
     double years_per_second = 0;
     uint64_t hash = 0;
@@ -49,7 +52,8 @@ struct Snapshot {
 // Owns the Simulation; runs it on a background thread.
 class Runner {
 public:
-    Runner(const World& world, uint64_t seed, int threads) : sim_(world, seed, threads) { publish(0); }
+    Runner(const World& world, uint64_t seed, int threads, ClimateParams climate)
+        : sim_(world, seed, threads, climate) { publish(0); }
     ~Runner() { stop(); }
 
     void start() { thread_ = std::thread([this] { loop(); }); }
@@ -139,6 +143,14 @@ private:
                 s->groups.push_back({g.cell[i], g.culture[i], g.pop[i], g.stores[i], g.stress[i], g.livelihood[i]});
         s->events = st.events;
         s->cultures = st.cultures.size();
+        s->global = st.global;
+        s->hist_glacial = st.hist_glacial;
+        s->hist_monsoon = st.hist_monsoon;
+        s->hist_sea = st.hist_sea;
+        s->earth_likeness = sim_.climate_params().earth_likeness;
+        s->map.glacial = st.global.glacial;
+        s->map.monsoon = st.global.monsoon;
+        s->map.replay = sim_.climate_params().strength <= 0;
         s->systems = sim_.scheduler().systems();
         s->years_per_second = yps;
         s->hash = sim_.hash();
@@ -169,11 +181,14 @@ void default_layout(ImGuiID dockspace) {
     ImGui::DockBuilderSetNodeSize(dockspace, ImGui::GetMainViewport()->Size);
     ImGuiID main = dockspace, left, bottom;
     left = ImGui::DockBuilderSplitNode(main, ImGuiDir_Left, 0.22f, nullptr, &main);
+    ImGuiID left_bottom = ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.22f, nullptr, &left);
     bottom = ImGui::DockBuilderSplitNode(main, ImGuiDir_Down, 0.26f, nullptr, &main);
     ImGui::DockBuilderDockWindow("Map", main);
     ImGui::DockBuilderDockWindow("Inspector", left);
+    ImGui::DockBuilderDockWindow("New game", left_bottom);
     ImGui::DockBuilderDockWindow("Time", bottom);
     ImGui::DockBuilderDockWindow("Events", bottom);
+    ImGui::DockBuilderDockWindow("Climate", bottom);
     ImGui::DockBuilderDockWindow("Profiler", bottom);
     ImGui::DockBuilderDockWindow("World", bottom);
     ImGui::DockBuilderFinish(dockspace);
@@ -222,11 +237,23 @@ int main(int argc, char** argv) {
     bool show_rivers = true;
     int32_t hover = -1;
     int32_t selected_event = -1;            // index into the event log
-    bool show_type[8] = {false, true, true, true, true, true, true, true};
+    bool show_type[EV_TYPE_COUNT] = {false, true, true, true, true, true, true, true, true};
+    float earth_likeness = 0.5f;
+    bool replay = false;
+    int new_seed = 1;
 
-    auto start_world = [&] {
-        runner = std::make_unique<Runner>(*world, seed, threads);
+    auto new_runner = [&] {
+        ClimateParams cp;
+        cp.earth_likeness = earth_likeness;
+        if (replay) cp.strength = 0;
+        runner.reset();
+        runner = std::make_unique<Runner>(*world, seed, threads, cp);
         runner->start();
+        selected_event = -1;
+        drawn_version = 0;
+    };
+    auto start_world = [&] {
+        new_runner();
         map = std::make_unique<MapView>(*world, 1440, 720);
         glGenTextures(1, &tex);
         glBindTexture(GL_TEXTURE_2D, tex);
@@ -441,9 +468,53 @@ int main(int argc, char** argv) {
             ImGui::Text("Cultures %zu living (%zu ever)", snap->stats.cultures_alive, snap->cultures);
             ImGui::End();
 
+            // --- New game
+            ImGui::Begin("New game");
+            ImGui::SetNextItemWidth(160);
+            ImGui::InputInt("Seed", &new_seed);
+            if (new_seed < 0) new_seed = 0;
+            ImGui::BeginDisabled(replay);
+            ImGui::SetNextItemWidth(-1);
+            ImGui::SliderFloat("##earth", &earth_likeness, 0.0f, 1.0f, "Earth-like %.2f");
+            ImGui::TextDisabled(earth_likeness > 0.8f ? "(close to Earth's course, different timing)"
+                                : earth_likeness > 0.35f ? "(loosely Earth-like)"
+                                                         : "(free: may warm, stall or return to an ice age)");
+            ImGui::EndDisabled();
+            ImGui::Checkbox("Replay Earth's real climate (no randomness)", &replay);
+            if (ImGui::Button("Start new game")) {
+                seed = uint64_t(new_seed);
+                new_runner();
+            }
+            ImGui::End();
+
+            // --- Climate
+            if (ImGui::Begin("Climate")) {
+                const GlobalClimate& g = snap->global;
+                const char* state = g.glacial < 0.3f ? "full ice age" : g.glacial < 0.6f ? "cold, large ice sheets"
+                                  : g.glacial < 0.85f ? "between ice age and warm" : "warm interglacial";
+                const char* rain = g.monsoon > 0.7f ? "strong (green Sahara)" : g.monsoon > 0.3f ? "moderate"
+                                 : g.monsoon > -0.1f ? "like today" : "weak";
+                ImGui::Text("Global climate: %s (%.2f)    Monsoons: %s (%+.2f)    Sea level %+.1f m", state, g.glacial,
+                            rain, g.monsoon, g.sea_level);
+                ImGui::SameLine();
+                ImGui::TextDisabled(snap->map.replay ? "   replaying Earth's real climate"
+                                    : "   Earth-like setting %.2f", snap->earth_likeness);
+                const float h = std::max(40.0f, (ImGui::GetContentRegionAvail().y - 3 * ImGui::GetFrameHeightWithSpacing()) / 3);
+                const float wd = ImGui::GetContentRegionAvail().x - 160;
+                auto plot = [&](const char* label, const std::vector<float>& v, float lo, float hi) {
+                    char over[64];
+                    std::snprintf(over, sizeof over, "%s", v.empty() ? "" : format_year(snap->map.year).c_str());
+                    ImGui::PlotLines(label, v.data(), int(v.size()), 0, over, lo, hi, ImVec2(wd, h));
+                };
+                plot("ice age .. warm", snap->hist_glacial, 0.0f, 1.0f);
+                plot("monsoon", snap->hist_monsoon, -0.3f, 1.3f);
+                plot("sea level -130..0 m", snap->hist_sea, -130.0f, 0.0f);
+            }
+            ImGui::End();
+
             // --- Events
             if (ImGui::Begin("Events")) {
-                for (int t = 1; t < 7; ++t) {
+                for (int t = 1; t < EV_TYPE_COUNT; ++t) {
                     if (t > 1) ImGui::SameLine();
                     ImGui::Checkbox(event_type_name(uint16_t(t)), &show_type[t]);
                 }
@@ -451,7 +522,7 @@ int main(int argc, char** argv) {
                 ImGui::TextDisabled("%zu events", snap->events.size());
                 std::vector<int32_t> shown;
                 for (size_t i = snap->events.size(); i-- > 0 && shown.size() < 2000;)
-                    if (snap->events[i].type < 8 && show_type[snap->events[i].type]) shown.push_back(int32_t(i));
+                    if (snap->events[i].type < EV_TYPE_COUNT && show_type[snap->events[i].type]) shown.push_back(int32_t(i));
                 float list_w = ImGui::GetContentRegionAvail().x * 0.6f;
                 ImGui::BeginChild("list", ImVec2(list_w, 0), ImGuiChildFlags_Borders);
                 ImGuiListClipper clip;
@@ -486,6 +557,8 @@ int main(int argc, char** argv) {
             ImGui::End();
         }
 
+        static int frame = 0;
+        if (first_run && ++frame == 3) ImGui::SetWindowFocus("Time");   // open on the time controls
         ImGui::Render();
         int fw, fh;
         glfwGetFramebufferSize(window, &fw, &fh);

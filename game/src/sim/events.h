@@ -18,6 +18,9 @@ enum EventType : uint16_t {
     EV_FAMINE = 4,         // cell, culture, amount = deaths, amount2 = share of the group that died
     EV_MIGRATION = 5,      // folk migration: cell = from, cell2 = to, culture = parent, culture2 = new culture, amount = people
     EV_ISLAND_SETTLED = 6, // first people on a landmass that started empty: cell, culture, amount = people
+    EV_CLIMATE_SHIFT = 7,  // abrupt global shift: amount = change of the glacial dial (- = colder), culture = years
+    EV_SEA_LEVEL = 8,      // sea level passes a 10 m step: amount = new level, amount2 = +1 rising / -1 falling
+    EV_TYPE_COUNT = 9,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).
