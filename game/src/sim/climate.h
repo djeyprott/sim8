@@ -13,6 +13,7 @@
 // supports: fast melting, slow growth. The ice map for a sea level comes from
 // the ICE-6G frames read as "this much ice looks like this", so ice can return.
 #include <cstdint>
+#include <vector>
 
 #include "world/world.h"
 
@@ -50,6 +51,10 @@ private:
     float stage_m_[kStages];   // monsoon already inside a stage's snapshot (removed from its anomaly)
     int mh_ = -1, pi_ = -1;
     bool complete_ = true;
+    // Precomputed per cell (cell-major, 4 values per stage + 4 for the monsoon pattern):
+    // temperature, amplitude, log rainfall and seasonality anomalies against today.
+    static constexpr int kVals = 4 * (kStages + 1);
+    std::vector<float> anom_;
 };
 
 }  // namespace sim8

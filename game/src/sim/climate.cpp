@@ -54,32 +54,44 @@ ClimatePalette::ClimatePalette(const World& world) : w_(world) {
         stage_[i] = i == kStages - 1 ? pi_ : w_.snapshot_index(years[i]);
         if (stage_[i] < 0) { stage_[i] = yds; stage_m_[i] = 0; complete_ = false; }
     }
+    // Anomalies against today, once per cell. A stage's own monsoon share is removed,
+    // so the monsoon dial alone decides how green the Sahara is.
+    anom_.resize(size_t(w_.n) * kVals);
+    for (uint32_t c = 0; c < w_.n; ++c) {
+        const World::Climate pi = w_.snapshot(pi_, c), mh = w_.snapshot(mh_, c);
+        float* v = &anom_[size_t(c) * kVals];
+        const float mt = mh.temp - pi.temp, ma = mh.amp - pi.amp, ms = mh.seasonality - pi.seasonality;
+        const float ml = std::log((mh.precip + 10.0f) / (pi.precip + 10.0f));
+        for (int i = 0; i < kStages; ++i) {
+            const World::Climate x = w_.snapshot(stage_[i], c);
+            const float k = stage_m_[i];
+            v[4 * i + 0] = x.temp - pi.temp - k * mt;
+            v[4 * i + 1] = x.amp - pi.amp - k * ma;
+            v[4 * i + 2] = std::log((x.precip + 10.0f) / (pi.precip + 10.0f)) - k * ml;
+            v[4 * i + 3] = x.seasonality - pi.seasonality - k * ms;
+        }
+        v[4 * kStages + 0] = mt;
+        v[4 * kStages + 1] = ma;
+        v[4 * kStages + 2] = ml;
+        v[4 * kStages + 3] = ms;
+    }
 }
 
 World::Climate ClimatePalette::at(uint32_t c, float glacial, float monsoon) const {
-    const World::Climate pi = w_.snapshot(pi_, c), mh = w_.snapshot(mh_, c);
-    const float lp_mh = std::log((mh.precip + 10.0f) / (pi.precip + 10.0f));
-    auto anomaly = [&](int i, float& t, float& a, float& lp, float& s) {
-        World::Climate x = w_.snapshot(stage_[i], c);
-        float k = stage_m_[i];
-        t = x.temp - pi.temp - k * (mh.temp - pi.temp);
-        a = x.amp - pi.amp - k * (mh.amp - pi.amp);
-        lp = std::log((x.precip + 10.0f) / (pi.precip + 10.0f)) - k * lp_mh;
-        s = x.seasonality - pi.seasonality - k * (mh.seasonality - pi.seasonality);
-    };
-    float g = std::clamp(glacial, 0.0f, 1.0f);
+    const float* v = &anom_[size_t(c) * kVals];
+    const World::Climate pi = w_.snapshot(pi_, c);
+    const float g = std::clamp(glacial, 0.0f, 1.0f);
     int i = 0;
     while (i < kStages - 2 && g > stage_g_[i + 1]) ++i;
-    float f = (g - stage_g_[i]) / (stage_g_[i + 1] - stage_g_[i]);
-    float t0, a0, l0, s0, t1, a1, l1, s1;
-    anomaly(i, t0, a0, l0, s0);
-    anomaly(i + 1, t1, a1, l1, s1);
+    const float f = (g - stage_g_[i]) / (stage_g_[i + 1] - stage_g_[i]);
+    const float* a = v + 4 * i;
+    const float* b = v + 4 * (i + 1);
+    const float* m = v + 4 * kStages;
     World::Climate out;
-    out.temp = pi.temp + (1 - f) * t0 + f * t1 + monsoon * (mh.temp - pi.temp);
-    out.amp = std::max(0.0f, pi.amp + (1 - f) * a0 + f * a1 + monsoon * (mh.amp - pi.amp));
-    out.precip = std::max(0.0f, (pi.precip + 10.0f) * std::exp((1 - f) * l0 + f * l1 + monsoon * lp_mh) - 10.0f);
-    out.seasonality = std::clamp(pi.seasonality + (1 - f) * s0 + f * s1 + monsoon * (mh.seasonality - pi.seasonality),
-                                 0.0f, 255.0f);
+    out.temp = pi.temp + (1 - f) * a[0] + f * b[0] + monsoon * m[0];
+    out.amp = std::max(0.0f, pi.amp + (1 - f) * a[1] + f * b[1] + monsoon * m[1]);
+    out.precip = std::max(0.0f, (pi.precip + 10.0f) * std::exp((1 - f) * a[2] + f * b[2] + monsoon * m[2]) - 10.0f);
+    out.seasonality = std::clamp(pi.seasonality + (1 - f) * a[3] + f * b[3] + monsoon * m[3], 0.0f, 255.0f);
     return out;
 }
 

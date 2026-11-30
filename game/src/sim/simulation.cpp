@@ -276,9 +276,17 @@ void Simulation::climate_year() {
     const bool replay = s <= 0;
     jobs_.parallel_for(w.n, kCellChunk, [&](size_t b, size_t e, size_t) {
         for (size_t c = b; c < e; ++c) {
+            int32_t r = w.rgid[c];
+            if (r < 0 && !replay) {   // open ocean at every sea level: nobody lives there, keep it cheap
+                state_.temp[c] = w.tmea[(w.cyrs.size() - 1) * w.n + c] / 100.0f;
+                state_.precip[c] = w.pann[(w.cyrs.size() - 1) * w.n + c];
+                state_.climate_cause[c] = 0;
+                state_.land[c] = 0.0f;
+                state_.ice[c] = w.ice_at_sea_level(uint32_t(c), state_.sea_level);
+                continue;
+            }
             auto cl = replay ? w.climate_at(uint32_t(c), year)
                              : palette_.at(uint32_t(c), state_.global.glacial, state_.global.monsoon);
-            int32_t r = w.rgid[c];
             float dt = 0, dp = 0, worst = 0;
             uint32_t cause = 0;
             if (r >= 0) {

@@ -211,8 +211,12 @@ float World::ice_at_sea_level(uint32_t c, float sea_level) const {
     auto ice = [&](size_t i) { return icef[size_t(ice_by_level[i]) * n + c] / 255.0f; };
     if (sea_level <= slvl[ice_by_level[0]]) return ice(0);
     if (sea_level >= slvl[ice_by_level[k - 1]]) return ice(k - 1);
-    size_t i = 0;
-    while (i + 2 < k && slvl[ice_by_level[i + 1]] < sea_level) ++i;
+    size_t lo = 0, hi = k - 1;   // binary search: slvl[order[lo]] <= sea_level < slvl[order[hi]]
+    while (hi - lo > 1) {
+        size_t mid = (lo + hi) / 2;
+        (slvl[ice_by_level[mid]] <= sea_level ? lo : hi) = mid;
+    }
+    size_t i = lo;
     float a = slvl[ice_by_level[i]], b = slvl[ice_by_level[i + 1]];
     float t = b > a ? (sea_level - a) / (b - a) : 1.0f;
     return (1 - t) * ice(i) + t * ice(i + 1);
