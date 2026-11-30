@@ -12,10 +12,16 @@ Climate: PaleoClim (Brown et al. 2018, Scientific Data 5:180254, CC BY 4.0;
 paleoclim.org) at 10 arc-minutes: Younger Dryas, Early, Mid and Late Holocene,
 plus present day from CHELSA (Karger et al. 2017).
 
+Ice sheets and sea level: ICE-6G_C (VM5a), PMIP4 10 arc-minute version, every
+500 years from 13 ka to the present (Peltier, Argus & Drummond 2015; Argus et
+al. 2014), from LSCE's PMIP4 share. Reduced on download to one compact file
+(ice6g_c_derived.npz). Optional: if it cannot be downloaded, the world is baked
+without ice and the reason is written to fetch_log.txt.
+
 Fallback elevation (--fallback): ETOPO1 ice surface at 10 arc-minutes from the
 Fatiando project (github.com/fatiando-data/earth-topography-10arcmin).
 
-Usage: python fetch_data.py [--dest DIR] [--fallback] [--no-climate]
+Usage: python fetch_data.py [--dest DIR] [--fallback] [--no-climate] [--no-ice]
 """
 
 from __future__ import annotations
@@ -23,6 +29,7 @@ from __future__ import annotations
 import argparse
 import pathlib
 import time
+import urllib.parse
 import urllib.request
 
 ETOPO2022_4MIN = (
@@ -68,7 +75,118 @@ def download(url, dest: pathlib.Path, tries=3):
             time.sleep(5 * attempt)
 
 
-def fetch(dest_dir, fallback=False, climate=True):
+ICE_SHARE_HOST = "https://sharebox.lsce.ipsl.fr"
+ICE_SHARE_TOKEN = "1RSwVf7afj38cmG"
+ICE_DERIVED = "ice6g_c_derived.npz"
+
+
+def _looks_like_netcdf(path):
+    with open(path, "rb") as f:
+        head = f.read(4)
+    return head[:3] == b"CDF" or head == b"\x89HDF"
+
+
+def _webdav_list(sub=""):
+    """Names (and sub-folders) in the public share, via WebDAV PROPFIND."""
+    import base64
+    import re
+    url = f"{ICE_SHARE_HOST}/public.php/webdav/{sub}"
+    auth = base64.b64encode(f"{ICE_SHARE_TOKEN}:".encode()).decode()
+    req = urllib.request.Request(url, method="PROPFIND", headers={
+        "Depth": "1", "Authorization": f"Basic {auth}", "User-Agent": "sim8-bake/1.0"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        body = r.read().decode("utf-8", "replace")
+    hrefs = re.findall(r"<d:href>([^<]+)</d:href>", body, flags=re.I)
+    return [urllib.parse.unquote(h.split("/public.php/webdav/", 1)[-1]) for h in hrefs]
+
+
+def _ice_urls(name, folder=""):
+    import urllib.parse as up
+    path = up.quote("/" + folder.strip("/")) if folder else "%2F"
+    return [
+        (f"{ICE_SHARE_HOST}/index.php/s/{ICE_SHARE_TOKEN}/download?path={path}&files={up.quote(name)}", None),
+        (f"{ICE_SHARE_HOST}/public.php/webdav/{up.quote((folder.strip('/') + '/' if folder else '') + name)}",
+         ICE_SHARE_TOKEN),
+        (f"{ICE_SHARE_HOST}/s/{ICE_SHARE_TOKEN}/download?path={path}&files={up.quote(name)}", None),
+    ]
+
+
+def _download_any(urls, dest, log):
+    import base64
+    for url, token in urls:
+        try:
+            headers = {"User-Agent": "sim8-bake/1.0"}
+            if token:
+                headers["Authorization"] = "Basic " + base64.b64encode(f"{token}:".encode()).decode()
+            req = urllib.request.Request(url, headers=headers)
+            tmp = dest.with_name(dest.name + ".part")
+            with urllib.request.urlopen(req, timeout=300) as r, open(tmp, "wb") as f:
+                while chunk := r.read(1 << 20):
+                    f.write(chunk)
+            if _looks_like_netcdf(tmp):
+                tmp.replace(dest)
+                return url
+            log(f"    not a netCDF file from {url} ({tmp.stat().st_size} bytes)")
+            tmp.unlink()
+        except Exception as e:
+            log(f"    failed {url}: {e}")
+    return None
+
+
+def fetch_ice(dest_dir):
+    """Download ICE-6G_C and reduce it to ice6g_c_derived.npz. Never raises; returns the path or None."""
+    import bake_ice
+    dest_dir = pathlib.Path(dest_dir)
+    derived = dest_dir / ICE_DERIVED
+    if derived.exists():
+        print(f"have {derived}")
+        return derived
+    raw = dest_dir / "ice6g"
+    raw.mkdir(parents=True, exist_ok=True)
+    log_lines = []
+
+    def log(msg):
+        print(msg, flush=True)
+        log_lines.append(msg)
+
+    folder = ""
+    try:
+        for age in bake_ice.AGES_KA:
+            name = bake_ice.ice_file(age)
+            dest = raw / name
+            if dest.exists():
+                continue
+            log(f"downloading {name} ...")
+            used = _download_any(_ice_urls(name, folder), dest, log)
+            if used is None and age == bake_ice.AGES_KA[0] and not folder:
+                log("  direct download failed; listing the share to find the files")
+                try:
+                    entries = _webdav_list()
+                    log("  share root: " + ", ".join(entries[:50]))
+                    for sub in [e for e in entries if e.endswith("/")]:
+                        inner = _webdav_list(sub)
+                        log(f"  {sub}: " + ", ".join(inner[:60]))
+                        if any(x.endswith(name) for x in inner):
+                            folder = sub
+                            break
+                except Exception as e:
+                    log(f"  listing failed: {e}")
+                if folder:
+                    used = _download_any(_ice_urls(name, folder), dest, log)
+            if used is None:
+                raise RuntimeError(f"could not download {name}")
+            log(f"  ok via {used.split('?')[0]} ({dest.stat().st_size:,} bytes)")
+        log("reducing ICE-6G_C to " + derived.name)
+        bake_ice.extract(raw, derived)
+        return derived
+    except Exception as e:
+        log(f"ICE-6G_C unavailable: {e}. The world will be baked without ice sheets and sea-level curve.")
+        return None
+    finally:
+        (dest_dir / "fetch_log.txt").write_text("\n".join(log_lines) + "\n")
+
+
+def fetch(dest_dir, fallback=False, climate=True, ice=True):
     dest_dir = pathlib.Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     files = dict(FALLBACK_ELEVATION if fallback else ELEVATION)
@@ -83,6 +201,8 @@ def fetch(dest_dir, fallback=False, climate=True):
         print(f"downloading {name} ...", flush=True)
         download(url, dest)
         print(f"  wrote {dest} ({dest.stat().st_size:,} bytes)")
+    if ice:
+        fetch_ice(dest_dir)
     return dest_dir
 
 
@@ -91,5 +211,6 @@ if __name__ == "__main__":
     ap.add_argument("--dest", default=str(pathlib.Path(__file__).parent / "data"))
     ap.add_argument("--fallback", action="store_true", help="10 arc-minute elevation instead of ETOPO 2022")
     ap.add_argument("--no-climate", action="store_true", help="skip the PaleoClim climate files")
+    ap.add_argument("--no-ice", action="store_true", help="skip the ICE-6G_C ice-sheet files")
     a = ap.parse_args()
-    fetch(a.dest, fallback=a.fallback, climate=not a.no_climate)
+    fetch(a.dest, fallback=a.fallback, climate=not a.no_climate, ice=not a.no_ice)

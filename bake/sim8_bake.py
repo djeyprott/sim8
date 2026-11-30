@@ -7,8 +7,9 @@ Runs every step in order, in a working folder (default: ./sim8_world):
     3. per-cell elevation
     4. rivers
     5. climate snapshots
-    6. checks (grid, elevation, rivers, climate and discharge)
-    7. preview images
+    6. ice sheets and sea level (skipped, with a note in data/fetch_log.txt, if ICE-6G_C was unavailable)
+    7. checks (grid, elevation, rivers, climate and discharge, ice)
+    8. preview images
 
 Usage:
     sim8_bake [--out DIR] [--frequency 77] [--fallback] [--skip-download]
@@ -49,15 +50,18 @@ def main():
 
     import bake_climate
     import bake_elevation
+    import bake_ice
     import bake_rivers
     import fetch_data
     import make_grid
     import preview_climate
+    import preview_ice
     import preview_rivers
     import preview_world
     import test_climate
     import test_elevation
     import test_grid
+    import test_ice
     import test_rivers
 
     t0 = time.time()
@@ -72,38 +76,49 @@ def main():
     print(f"sim8 world baker -> {out}")
 
     if not args.skip_download:
-        step("1/7 download source data")
+        step("1/8 download source data")
         fetch_data.fetch(data, fallback=args.fallback)
 
-    step("2/7 grid")
+    step("2/8 grid")
     with argv("--frequency", f, "--land-raster", raster, "--out", grid, "--preview", out / f"grid_f{f}.png"):
         make_grid.main()
 
-    step("3/7 elevation")
+    step("3/8 elevation")
     with argv(grid, raster, world):
         bake_elevation.main()
 
-    step("4/7 rivers")
+    step("4/8 rivers")
     with argv(world, raster, world, "--burn", rivers):
         bake_rivers.main()
 
-    step("5/7 climate")
+    step("5/8 climate")
     with argv(world, data, world):
         bake_climate.main()
 
-    step("6/7 checks")
+    step("6/8 ice sheets and sea level")
+    derived = data / fetch_data.ICE_DERIVED
+    if derived.exists():
+        bake_ice.bake(world, derived, world)
+    else:
+        print("ICE-6G_C data not available; world baked without ice sheets and sea-level curve")
+
+    step("7/8 checks")
     results = {
         "grid": test_grid.main(str(world)),
         "elevation": test_elevation.main(str(world)),
         "rivers": test_rivers.main(str(world)),
         "climate": test_climate.main(str(world)),
     }
+    if derived.exists():
+        results["ice"] = test_ice.main(str(world))
 
-    step("7/7 previews")
+    step("8/8 previews")
     preview_world.main(str(world), str(out / f"world_f{f}_elevation.png"))
     with argv(world, out / f"world_f{f}_rivers.png"):
         preview_rivers.main()
     preview_climate.main(str(world), str(out / f"world_f{f}_climate.png"))
+    if derived.exists():
+        preview_ice.main(str(world), str(out / f"world_f{f}_ice.png"))
 
     failed = [k for k, ok in results.items() if not ok]
     print(f"\nDone in {time.time() - t0:.0f}s: {world}")

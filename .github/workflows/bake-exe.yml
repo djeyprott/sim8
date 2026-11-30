@@ -29,20 +29,37 @@ jobs:
           pip install -r bake/requirements.txt pyinstaller
 
       - name: Bake a world with Python (downloads all source data)
-        run: python bake/sim8_bake.py --out work
+        run: |
+          mkdir -p work
+          set +e
+          python bake/sim8_bake.py --out work 2>&1 | tee work/bake_log.txt
+          code=${PIPESTATUS[0]}
+          echo "BAKE_EXIT=$code" >> "$GITHUB_ENV"
+          exit 0
+
+      - name: On failure, publish the logs to the "ci-debug" pre-release
+        if: env.BAKE_EXIT != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ci-debug --cleanup-tag --yes || true
+          gh release create ci-debug --prerelease --title "CI debug logs (failed bake)" \
+            --notes "Bake failed at commit ${GITHUB_SHA::7}; see bake_log.txt." --target "$GITHUB_SHA" \
+            work/bake_log.txt $(ls work/data/fetch_log.txt 2>/dev/null)
+          exit 1
 
       - name: Build the exe
         run: |
           pyinstaller --onefile --name sim8-bake --paths bake \
             --collect-all global_land_mask --collect-all netCDF4 --collect-all cftime \
             --collect-submodules numba --collect-all llvmlite \
-            --hidden-import matplotlib.backends.backend_agg --hidden-import PIL.TiffImagePlugin \
+            --hidden-import matplotlib.backends.backend_agg --hidden-import PIL.TiffImagePlugin --hidden-import cftime \
             bake/sim8_bake.py
 
       - name: Check the exe bakes the same world
         run: |
           mkdir -p work_exe/data
-          cp work/data/* work_exe/data/
+          cp -r work/data/. work_exe/data/
           ./dist/sim8-bake.exe --out work_exe --skip-download
           python -c "import sys; sys.path.insert(0, 'bake'); from worldfile import read_world; import numpy as np; a=read_world('work/world_f77.s8w')[1]; b=read_world('work_exe/world_f77.s8w')[1]; same=all(np.array_equal(a[k], b[k]) for k in a if k != 'META'); print('identical to the Python bake:', same); sys.exit(0 if same else 1)"
 
@@ -63,11 +80,13 @@ jobs:
           - ETOPO 2022 (NOAA NCEI, DOI 10.25921/fd45-gt74), thinned to 4 arc-minutes.
           - Natural Earth 1:10m rivers and lake centre-lines (public domain).
           - PaleoClim (Brown et al. 2018, Scientific Data, CC BY 4.0) and CHELSA (Karger et al. 2017).
+          - ICE-6G_C (VM5a): Peltier, Argus & Drummond 2015; Argus et al. 2014 (PMIP4 10 arc-minute version).
           NOTES
           gh release delete latest --cleanup-tag --yes || true
           gh release create latest --title "sim8 baker (latest build)" --notes-file notes.md --target "$GITHUB_SHA" \
             dist/sim8-bake.exe \
             work/world_f77.s8w work/world_f77_elevation.png work/world_f77_rivers.png work/world_f77_climate.png work/grid_f77.png \
+            work/bake_log.txt work/data/fetch_log.txt $(ls work/world_f77_ice.png work/data/ice6g_c_derived.npz 2>/dev/null) \
             work/data/etopo2022_4arcmin.nc work/data/ne_10m_rivers_lake_centerlines.geojson \
             work/data/YDS_v1_10m.zip work/data/EH_v1_10m.zip work/data/MH_v1_10m.zip \
             work/data/LH_v1_10m.zip work/data/CHELSA_cur_V1_2B_r10m.zip
