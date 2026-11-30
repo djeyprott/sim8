@@ -24,12 +24,14 @@ find_package(Threads REQUIRED)
 add_library(sim8_core STATIC
   src/core/jobs.cpp
   src/world/world.cpp
-  src/sim/simulation.cpp)
+  src/sim/simulation.cpp src/sim/population.cpp src/sim/events.cpp src/sim/stats.cpp)
 target_include_directories(sim8_core PUBLIC src)
 target_link_libraries(sim8_core PUBLIC Threads::Threads)
 
 add_executable(sim8_headless src/tools/headless.cpp)
 target_link_libraries(sim8_headless PRIVATE sim8_core)
+add_executable(sim8_batch src/tools/batch.cpp)
+target_link_libraries(sim8_batch PRIVATE sim8_core)
 
 add_executable(sim8_tests tests/test_main.cpp)
 target_link_libraries(sim8_tests PRIVATE sim8_core)

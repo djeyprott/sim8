@@ -10,9 +10,13 @@ namespace sim8 {
 const char* map_mode_name(MapMode m) {
     switch (m) {
         case MapMode::Terrain: return "Terrain";
+        case MapMode::Population: return "Population";
+        case MapMode::Cultures: return "Cultures";
+        case MapMode::Food: return "Food";
         case MapMode::Temperature: return "Temperature";
-        case MapMode::Precipitation: return "Precipitation";
-        case MapMode::ClimateDrift: return "Climate drift";
+        case MapMode::Precipitation: return "Rainfall";
+        case MapMode::TempAnomaly: return "Temp anomaly";
+        case MapMode::RainAnomaly: return "Rain anomaly";
         case MapMode::Fertility: return "Soil fertility";
         case MapMode::Regions: return "Regions";
         default: return "?";
@@ -92,6 +96,9 @@ void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba)
     static const Rgb wet_stops[] = {{0.80f, 0.68f, 0.45f}, {0.90f, 0.88f, 0.60f}, {0.45f, 0.75f, 0.45f},
                                     {0.15f, 0.55f, 0.45f}, {0.10f, 0.30f, 0.60f}};
     static const Rgb div_stops[] = {{0.13f, 0.40f, 0.67f}, {0.93f, 0.93f, 0.93f}, {0.70f, 0.09f, 0.17f}};
+    static const Rgb rain_stops[] = {{0.55f, 0.35f, 0.12f}, {0.93f, 0.93f, 0.90f}, {0.10f, 0.50f, 0.35f}};
+    static const Rgb pop_stops[] = {{0.20f, 0.18f, 0.35f}, {0.40f, 0.25f, 0.50f}, {0.80f, 0.35f, 0.40f},
+                                    {0.98f, 0.65f, 0.30f}, {1.00f, 0.95f, 0.60f}};
     static const Rgb fert_stops[] = {{0.85f, 0.80f, 0.65f}, {0.70f, 0.80f, 0.40f}, {0.10f, 0.45f, 0.15f}};
     for (uint32_t c = 0; c < w.n; ++c) {
         bool land = d.land[c] >= 0.5f;
@@ -115,10 +122,39 @@ void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba)
             case MapMode::Precipitation:
                 col[c] = ramp(wet_stops, 5, std::log10(std::max(d.precip[c], 10.0f) / 10.0f) / std::log10(400.0f));
                 break;
-            case MapMode::ClimateDrift: {
-                int32_t r = w.rgid[c];
-                float a = r >= 0 && size_t(r) < d.drift_temp.size() ? d.drift_temp[r] : 0.0f;
-                col[c] = ramp(div_stops, 3, (a + 2.0f) / 4.0f);
+            case MapMode::TempAnomaly: {
+                float a = d.temp[c] - w.climate_at(c, double(d.year)).temp;
+                col[c] = ramp(div_stops, 3, (a + 3.0f) / 6.0f);
+                break;
+            }
+            case MapMode::RainAnomaly: {
+                float base = w.climate_at(c, double(d.year)).precip;
+                float a = base > 0 ? std::log(std::max(d.precip[c], 1e-3f) / base) : 0.0f;
+                col[c] = ramp(rain_stops, 3, (a + 0.45f) / 0.9f);
+                break;
+            }
+            case MapMode::Population: {
+                float area = w.area[c] * std::max(d.land[c], 0.05f);
+                float dens = c < d.pop.size() ? d.pop[c] / area : 0.0f;
+                col[c] = dens <= 0 ? Rgb{0.30f, 0.30f, 0.30f}
+                                   : ramp(pop_stops, 5, (std::log10(dens) + 3.0f) / 3.0f);   // 0.001 .. 1 per km2
+                break;
+            }
+            case MapMode::Food: {
+                float area = w.area[c] * std::max(d.land[c], 0.05f);
+                float dens = c < d.capacity.size() ? d.capacity[c] / area : 0.0f;
+                col[c] = dens <= 0 ? Rgb{0.30f, 0.30f, 0.30f} : ramp(fert_stops, 3, (std::log10(dens) + 3.0f) / 3.0f);
+                break;
+            }
+            case MapMode::Cultures: {
+                uint32_t k = c < d.top_culture.size() ? d.top_culture[c] : 0xFFFFFFFFu;
+                if (k == 0xFFFFFFFFu) {
+                    col[c] = {0.32f, 0.32f, 0.30f};
+                } else {
+                    uint64_t h = mix64(uint64_t(k) * 2654435761u + 7u);
+                    col[c] = {0.25f + 0.7f * ((h & 255) / 255.0f), 0.25f + 0.7f * (((h >> 8) & 255) / 255.0f),
+                              0.25f + 0.7f * (((h >> 16) & 255) / 255.0f)};
+                }
                 break;
             }
             case MapMode::Fertility: col[c] = ramp(fert_stops, 3, w.soil[2 * c + 1] / 240.0f); break;

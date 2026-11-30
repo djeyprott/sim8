@@ -5,6 +5,7 @@
 //
 // Prints timings per system and the final state hash (same seed => same hash,
 // on any thread count).
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -13,12 +14,14 @@
 #include <thread>
 
 #include "sim/simulation.h"
+#include "sim/stats.h"
 
 using namespace sim8;
 
 int main(int argc, char** argv) {
     std::string world_path, save_path, load_path;
     int years = 100;
+    int report = 0;
     int threads = int(std::thread::hardware_concurrency());
     uint64_t seed = 1;
     ClimateParams climate;
@@ -31,9 +34,10 @@ int main(int argc, char** argv) {
         else if (arg("--save")) save_path = argv[++i];
         else if (arg("--load")) load_path = argv[++i];
         else if (arg("--climate-strength")) climate.strength = std::atof(argv[++i]);
+        else if (arg("--report")) report = std::atoi(argv[++i]);
         else {
             std::fprintf(stderr, "usage: sim8_headless --world FILE [--years N] [--threads N] [--seed S] "
-                                 "[--save FILE] [--load FILE] [--climate-strength X]\n");
+                                 "[--save FILE] [--load FILE] [--climate-strength X] [--report YEARS]\n");
             return 2;
         }
     }
@@ -54,7 +58,25 @@ int main(int argc, char** argv) {
             std::printf("loaded %s at %s\n", load_path.c_str(), format_year(sim.year()).c_str());
         }
         auto t1 = std::chrono::steady_clock::now();
-        sim.run_years(years);
+        auto print_stats = [&] {
+            PopStats p = population_stats(sim);
+            std::printf("%-10s pop %6.2f M  [", format_year(sim.year()).c_str(), p.world / 1e6);
+            for (int c = 0; c < CT_COUNT; ++c) std::printf(" %s %.2f", continent_name(c), p.by_continent[c] / 1e6);
+            std::printf(" ]  groups %zu  cultures %zu/%zu  famines %zu  migrations %zu  islands %zu  droughts %zu  "
+                        "eruptions %zu\n", p.groups, p.cultures_alive, p.cultures_total, p.events_by_type[EV_FAMINE],
+                        p.events_by_type[EV_MIGRATION], p.events_by_type[EV_ISLAND_SETTLED],
+                        p.events_by_type[EV_DROUGHT] + p.events_by_type[EV_WET_ERA],
+                        p.events_by_type[EV_VOLCANIC_WINTER]);
+        };
+        if (report > 0) {
+            print_stats();
+            for (int done = 0; done < years; done += report) {
+                sim.run_years(std::min(report, years - done));
+                print_stats();
+            }
+        } else {
+            sim.run_years(years);
+        }
         double run_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
         std::printf("ran %d years on %d threads in %.2f s (%.1f ms per year); now %s, sea level %+.1f m\n", years,
                     threads, run_s, years ? 1000.0 * run_s / years : 0.0, format_year(sim.year()).c_str(),

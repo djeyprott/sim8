@@ -1,0 +1,193 @@
+// sim8_batch: run many seeds and check them against the calibration targets.
+//
+//   sim8_batch --world world_f77.s8w [--seeds 16] [--first-seed 1] [--years 6000]
+//              [--every 500] [--jobs N] [--csv out.csv] [--climate-strength 1.0]
+//
+// Each seed runs single-threaded; seeds run side by side on --jobs threads.
+// Prints the spread of world population across seeds at each checkpoint and a
+// pass/fail line per target (design doc: "Population and migration: calibration targets").
+// Exit code 1 if any target fails.
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "sim/simulation.h"
+#include "sim/stats.h"
+
+using namespace sim8;
+
+namespace {
+struct Row {
+    int64_t year;
+    PopStats stats;
+};
+struct Box { const char* name; float lat0, lat1, lon0, lon1; };
+// Places foragers without sailing should not reach (design doc: "Starting conditions").
+const Box kStayEmpty[] = {
+    {"Madagascar", -26.5f, -11.5f, 42.5f, 51.0f},
+    {"New Zealand", -48.0f, -33.0f, 165.0f, 180.0f},
+    {"Iceland", 62.0f, 68.0f, -25.0f, -12.0f},
+    {"Hawaii", 18.0f, 23.0f, -161.0f, -154.0f},
+};
+double quantile(std::vector<double> v, double q) {
+    if (v.empty()) return 0;
+    std::sort(v.begin(), v.end());
+    double x = q * (v.size() - 1);
+    size_t i = size_t(x);
+    return i + 1 < v.size() ? v[i] + (v[i + 1] - v[i]) * (x - i) : v[i];
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::string world_path, csv_path;
+    int seeds = 16, years = 6000, every = 500;
+    uint64_t first_seed = 1;
+    int jobs = std::max(1, int(std::thread::hardware_concurrency()));
+    ClimateParams climate;
+    for (int i = 1; i < argc; ++i) {
+        auto arg = [&](const char* name) { return std::strcmp(argv[i], name) == 0 && i + 1 < argc; };
+        if (arg("--world")) world_path = argv[++i];
+        else if (arg("--seeds")) seeds = std::atoi(argv[++i]);
+        else if (arg("--first-seed")) first_seed = std::strtoull(argv[++i], nullptr, 10);
+        else if (arg("--years")) years = std::atoi(argv[++i]);
+        else if (arg("--every")) every = std::max(1, std::atoi(argv[++i]));
+        else if (arg("--jobs")) jobs = std::max(1, std::atoi(argv[++i]));
+        else if (arg("--csv")) csv_path = argv[++i];
+        else if (arg("--climate-strength")) climate.strength = std::atof(argv[++i]);
+        else {
+            std::fprintf(stderr, "usage: sim8_batch --world FILE [--seeds N] [--first-seed S] [--years N] "
+                                 "[--every N] [--jobs N] [--csv FILE] [--climate-strength X]\n");
+            return 2;
+        }
+    }
+    if (world_path.empty()) { std::fprintf(stderr, "--world is required\n"); return 2; }
+
+    World world;
+    try {
+        world = World::load(world_path);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "error: %s\n", e.what());
+        return 1;
+    }
+
+    std::vector<std::vector<Row>> rows(seeds);
+    std::vector<uint64_t> hashes(seeds);
+    std::vector<double> stay_empty_pop(seeds, 0.0);
+    std::vector<double> ms_per_year(seeds, 0.0);
+    std::atomic<int> next{0}, done{0};
+    std::mutex print_mu;
+    auto worker = [&] {
+        for (int k; (k = next.fetch_add(1)) < seeds;) {
+            auto t0 = std::chrono::steady_clock::now();
+            Simulation sim(world, first_seed + uint64_t(k), 1, climate);
+            rows[k].push_back({sim.year(), population_stats(sim)});
+            for (int y = 0; y < years; y += every) {
+                sim.run_years(std::min(every, years - y));
+                rows[k].push_back({sim.year(), population_stats(sim)});
+            }
+            hashes[k] = sim.hash();
+            const Groups& g = sim.state().groups;
+            for (size_t i = 0; i < g.slots(); ++i) {
+                if (g.pop[i] <= 0) continue;
+                float la = world.lat[g.cell[i]], lo = world.lon[g.cell[i]];
+                for (const Box& b : kStayEmpty)
+                    if (la >= b.lat0 && la <= b.lat1 && lo >= b.lon0 && lo <= b.lon1) stay_empty_pop[k] += g.pop[i];
+            }
+            ms_per_year[k] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() /
+                             std::max(1, years);
+            std::lock_guard<std::mutex> l(print_mu);
+            std::printf("  seed %llu done (%d/%d), %.2f ms/year, hash %016llx\n",
+                        (unsigned long long)(first_seed + k), ++done, seeds, ms_per_year[k],
+                        (unsigned long long)hashes[k]);
+            std::fflush(stdout);
+        }
+    };
+    std::printf("%d seeds x %d years on %d threads\n", seeds, years, jobs);
+    std::vector<std::thread> pool;
+    for (int j = 0; j < std::min(jobs, seeds); ++j) pool.emplace_back(worker);
+    for (auto& t : pool) t.join();
+
+    // Spread across seeds at each checkpoint.
+    std::printf("\n%-10s %8s %8s %8s   %s\n", "year", "min M", "median M", "max M", "median by continent (M)");
+    const size_t n_rows = rows[0].size();
+    for (size_t r = 0; r < n_rows; ++r) {
+        std::vector<double> w;
+        std::vector<double> cont[CT_COUNT];
+        for (int k = 0; k < seeds; ++k) {
+            w.push_back(rows[k][r].stats.world / 1e6);
+            for (int c = 0; c < CT_COUNT; ++c) cont[c].push_back(rows[k][r].stats.by_continent[c] / 1e6);
+        }
+        std::printf("%-10s %8.2f %8.2f %8.2f  ", format_year(rows[0][r].year).c_str(), quantile(w, 0), quantile(w, 0.5),
+                    quantile(w, 1));
+        for (int c = 0; c < CT_COUNT; ++c) std::printf(" %s %.2f", continent_name(c), quantile(cont[c], 0.5));
+        std::printf("\n");
+    }
+
+    if (!csv_path.empty()) {
+        if (FILE* f = std::fopen(csv_path.c_str(), "w")) {
+            std::fprintf(f, "seed,year,population,groups,cultures_alive,cultures_total,famines,migrations,islands");
+            for (int c = 0; c < CT_COUNT; ++c) std::fprintf(f, ",%s", continent_name(c));
+            std::fprintf(f, "\n");
+            for (int k = 0; k < seeds; ++k)
+                for (const Row& row : rows[k]) {
+                    const PopStats& s = row.stats;
+                    std::fprintf(f, "%llu,%lld,%.0f,%zu,%zu,%zu,%zu,%zu,%zu", (unsigned long long)(first_seed + k),
+                                 (long long)row.year, s.world, s.groups, s.cultures_alive, s.cultures_total,
+                                 s.events_by_type[EV_FAMINE], s.events_by_type[EV_MIGRATION],
+                                 s.events_by_type[EV_ISLAND_SETTLED]);
+                    for (int c = 0; c < CT_COUNT; ++c) std::fprintf(f, ",%.0f", s.by_continent[c]);
+                    std::fprintf(f, "\n");
+                }
+            std::fclose(f);
+            std::printf("wrote %s\n", csv_path.c_str());
+        }
+    }
+
+    // Targets for the forager phase.
+    int failures = 0;
+    auto check = [&](bool ok, const char* what, double value) {
+        std::printf("[%s] %s (%.3g)\n", ok ? "PASS" : "FAIL", what, value);
+        failures += !ok;
+    };
+    std::vector<double> start, end, minimum, migrations, alive;
+    for (int k = 0; k < seeds; ++k) {
+        start.push_back(rows[k].front().stats.world / 1e6);
+        end.push_back(rows[k].back().stats.world / 1e6);
+        double lo = 1e30;
+        for (const Row& r : rows[k]) lo = std::min(lo, r.stats.world / 1e6);
+        minimum.push_back(lo);
+        migrations.push_back(double(rows[k].back().stats.events_by_type[EV_MIGRATION]) * 100.0 / std::max(1, years));
+        alive.push_back(double(rows[k].back().stats.cultures_alive));
+    }
+    std::printf("\n");
+    check(quantile(start, 0) >= 2 && quantile(start, 1) <= 8, "world population at 10,000 BCE is 2-8 million",
+          quantile(start, 0.5));
+    check(quantile(minimum, 0) >= 1.5 && quantile(end, 1) <= 15,
+          "foragers alone stay between 1.5 and 15 million (farming comes in Phase 4)", quantile(end, 0.5));
+    for (int c = 0; c < CT_COUNT; ++c) {
+        double lo = 1e30;
+        for (int k = 0; k < seeds; ++k) lo = std::min(lo, rows[k].back().stats.by_continent[c]);
+        char what[96];
+        std::snprintf(what, sizeof what, "%s is inhabited in every run", continent_name(c));
+        check(lo > 1e5, what, lo / 1e6);
+    }
+    double empty = 0;
+    for (double x : stay_empty_pop) empty = std::max(empty, x);
+    check(empty == 0, "Madagascar, New Zealand, Iceland and Hawaii stay empty without sailing", empty);
+    check(quantile(migrations, 0) >= 3 && quantile(migrations, 1) <= 200, "folk migrations per century: 3-200",
+          quantile(migrations, 0.5));
+    std::vector<uint64_t> h = hashes;
+    std::sort(h.begin(), h.end());
+    check(std::unique(h.begin(), h.end()) == h.end(), "every seed gives a different history", double(seeds));
+    std::printf("\n%s: %d target%s failed; median %.2f ms per simulated year (one thread per seed)\n",
+                failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s", quantile(ms_per_year, 0.5));
+    return failures ? 1 : 0;
+}

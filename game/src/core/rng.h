@@ -42,6 +42,12 @@ private:
 // System ids used as RNG stream keys. Never renumber: saves and seeds depend on them.
 enum SystemId : uint32_t {
     SYS_CLIMATE = 1,
+    SYS_WEATHER = 2,
+    SYS_DROUGHT = 3,
+    SYS_VOLCANO = 4,
+    SYS_OSCILLATION = 5,
+    SYS_POPULATION = 6,
+    SYS_MIGRATION = 7,
     SYS_TEST = 1000,
 };
 

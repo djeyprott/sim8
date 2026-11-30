@@ -1,0 +1,40 @@
+#pragma once
+// The event log: the first, minimal piece of the chronicle (Phase 2 grows it).
+//
+// Every event can name a cause, another event's index + 1 (0 = none), so a
+// famine points at the drought that caused it, and a migration at the famine.
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace sim8 {
+
+struct World;
+
+enum EventType : uint16_t {
+    EV_DROUGHT = 1,        // megadrought begins: cell = centre, amount = severity (log rainfall), amount2 = radius km, culture = years
+    EV_WET_ERA = 2,        // wet era begins: same fields
+    EV_VOLCANIC_WINTER = 3,// eruption: cell = volcano, amount = cooling in C
+    EV_FAMINE = 4,         // cell, culture, amount = deaths, amount2 = share of the group that died
+    EV_MIGRATION = 5,      // folk migration: cell = from, cell2 = to, culture = parent, culture2 = new culture, amount = people
+    EV_ISLAND_SETTLED = 6, // first people on a landmass that started empty: cell, culture, amount = people
+};
+
+// 40 bytes, no padding (hashed and saved as raw bytes).
+struct Event {
+    int32_t year = 0;
+    uint16_t type = 0;
+    uint16_t flags = 0;
+    uint32_t cell = 0, cell2 = 0;
+    uint32_t culture = 0, culture2 = 0;
+    float amount = 0, amount2 = 0;
+    uint32_t cause = 0;     // index + 1 of the causing event, 0 = none
+    uint32_t pad = 0;
+};
+static_assert(sizeof(Event) == 40, "Event must stay 40 bytes with no padding");
+
+const char* event_type_name(uint16_t type);
+// One line of plain description (no names yet: cultures are numbers until Phase 5).
+std::string describe_event(const Event& e, const World& world);
+
+}  // namespace sim8

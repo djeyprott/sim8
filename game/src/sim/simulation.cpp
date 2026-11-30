@@ -14,51 +14,213 @@ namespace {
 constexpr char kSaveMagic[8] = {'S', 'I', 'M', '8', 'S', 'A', 'V', 'E'};
 constexpr size_t kCellChunk = 2048;
 constexpr size_t kRegionChunk = 64;
+constexpr double kEarthRadiusKm = 6371.0;
+
+// Power-law magnitude >= 1 (Pareto with exponent alpha), capped.
+double pareto(Rng& rng, double alpha, double cap) {
+    double u = 1.0 - rng.uniform();   // (0, 1]
+    return std::min(std::pow(u, -1.0 / alpha), cap);
+}
 }  // namespace
 
-Simulation::Simulation(const World& world, uint64_t seed, int threads, ClimateParams climate)
-    : world_(world), jobs_(threads), climate_(climate) {
+Simulation::Simulation(const World& world, uint64_t seed, int threads, ClimateParams climate,
+                       PopulationParams population)
+    : world_(world), jobs_(threads), climate_(climate), pop_(population) {
     state_.seed = seed;
-    int regions = world_.regions();
+    climate_init();
+    scheduler_.add("climate", 12, 0, [this] { climate_year(); });
+    scheduler_.add("population", 12, 0, [this] { population_year(); });
+    climate_year();      // the climate of the first year
+    population_init();   // people at 10,000 BCE
+}
+
+uint32_t Simulation::log_event(const Event& e) {
+    state_.events.push_back(e);
+    return uint32_t(state_.events.size());
+}
+
+void Simulation::climate_init() {
+    const World& w = world_;
+    int regions = w.regions();
     state_.drift_temp.assign(regions, 0.0f);
     state_.drift_precip.assign(regions, 0.0f);
-    state_.temp.assign(world_.n, 0.0f);
-    state_.precip.assign(world_.n, 0.0f);
-    state_.land.assign(world_.n, 0.0f);
-    state_.ice.assign(world_.n, 0.0f);
-    scheduler_.add("climate", 12, 0, [this] { climate_year(); });
-    climate_year();   // initial state for year 0 of the game
+    state_.temp.assign(w.n, 0.0f);
+    state_.precip.assign(w.n, 0.0f);
+    state_.land.assign(w.n, 0.0f);
+    state_.ice.assign(w.n, 0.0f);
+    state_.climate_cause.assign(w.n, 0);
+
+    for (uint32_t c = 0; c < w.n; ++c) {
+        if (w.cflg[c] & 2u) volcano_cells_.push_back(c);
+        if (w.rgid[c] >= 0) landish_cells_.push_back(c);
+    }
+
+    // Linked oscillations: pairs of regions at least 3,000 km apart.
+    std::vector<double> cx(regions, 0), cy(regions, 0), cz(regions, 0);
+    for (uint32_t c = 0; c < w.n; ++c) {
+        int32_t r = w.rgid[c];
+        if (r < 0) continue;
+        cx[r] += w.pos[3 * c];
+        cy[r] += w.pos[3 * c + 1];
+        cz[r] += w.pos[3 * c + 2];
+    }
+    for (int r = 0; r < regions; ++r) {
+        double l = std::sqrt(cx[r] * cx[r] + cy[r] * cy[r] + cz[r] * cz[r]);
+        if (l > 0) { cx[r] /= l; cy[r] /= l; cz[r] /= l; }
+    }
+    const double min_cos = std::cos(3000.0 / kEarthRadiusKm);
+    for (int i = 0; i < climate_.oscillator_pairs && regions > 1; ++i) {
+        Rng rng(state_.seed, SYS_OSCILLATION, uint64_t(i), 0);
+        Oscillator o;
+        for (int tries = 0; tries < 64; ++tries) {
+            o.region_a = int32_t(rng.below(uint32_t(regions)));
+            o.region_b = int32_t(rng.below(uint32_t(regions)));
+            double d = cx[o.region_a] * cx[o.region_b] + cy[o.region_a] * cy[o.region_b] + cz[o.region_a] * cz[o.region_b];
+            if (o.region_a != o.region_b && d < min_cos) break;
+        }
+        state_.oscillators.push_back(o);
+    }
 }
 
 void Simulation::climate_year() {
-    const double year = double(this->year());
-    const double phi = std::exp(-1.0 / climate_.memory_years);
-    const double innov = std::sqrt(1.0 - phi * phi);
+    const World& w = world_;
+    const int64_t yr = this->year();
+    const double year = double(yr);
     const double s = climate_.strength;
 
-    // regional drift: one stream per (region, year), so any thread order gives the same values
+    // 1. Slow regional drift: one stream per (region, year), so any thread order gives the same values.
+    const double phi = std::exp(-1.0 / climate_.memory_years);
+    const double innov = std::sqrt(1.0 - phi * phi);
     const size_t regions = state_.drift_temp.size();
+    std::vector<float> weather_t(regions), weather_p(regions), osc(regions, 0.0f);
     jobs_.parallel_for(regions, kRegionChunk, [&](size_t b, size_t e, size_t) {
         for (size_t r = b; r < e; ++r) {
-            Rng rng(state_.seed, SYS_CLIMATE, r, int64_t(year));
+            Rng rng(state_.seed, SYS_CLIMATE, r, yr);
             double t = phi * state_.drift_temp[r] + innov * climate_.temp_sigma * rng.normal();
             double p = phi * state_.drift_precip[r] + innov * climate_.precip_sigma * rng.normal();
             state_.drift_temp[r] = float(std::clamp(t, -climate_.temp_limit, climate_.temp_limit));
             state_.drift_precip[r] = float(std::clamp(p, -climate_.precip_limit, climate_.precip_limit));
+            // 2. This year's weather
+            Rng wx(state_.seed, SYS_WEATHER, r, yr);
+            weather_t[r] = float(climate_.weather_temp_sigma * wx.normal());
+            weather_p[r] = float(climate_.weather_precip_sigma * wx.normal());
         }
     });
 
-    state_.sea_level = world_.sea_level_at(year);
-    jobs_.parallel_for(world_.n, kCellChunk, [&](size_t b, size_t e, size_t) {
+    // 3. Linked oscillations
+    {
+        const double ophi = std::exp(-1.0 / climate_.oscillator_memory_years);
+        const double oin = std::sqrt(1.0 - ophi * ophi);
+        for (size_t i = 0; i < state_.oscillators.size(); ++i) {
+            Oscillator& o = state_.oscillators[i];
+            Rng rng(state_.seed, SYS_OSCILLATION, i, yr);
+            o.value = float(ophi * o.value + oin * climate_.oscillator_sigma * rng.normal());
+            if (size_t(o.region_a) < regions) osc[o.region_a] += o.value;
+            if (size_t(o.region_b) < regions) osc[o.region_b] -= o.value;
+        }
+    }
+
+    // 4. Megadroughts and wet eras: retire finished ones, maybe start one (power-law sizes).
+    state_.droughts.erase(std::remove_if(state_.droughts.begin(), state_.droughts.end(),
+                                         [&](const Drought& d) { return yr >= d.start + d.length; }),
+                          state_.droughts.end());
+    if (s > 0 && !landish_cells_.empty()) {
+        Rng rng(state_.seed, SYS_DROUGHT, 0, yr);
+        if (rng.uniform() < climate_.drought_rate) {
+            double m = pareto(rng, 1.5, 10.0);
+            Drought d;
+            d.cell = landish_cells_[rng.below(uint32_t(landish_cells_.size()))];
+            d.radius_km = float(250.0 * std::sqrt(m));
+            bool wet = rng.uniform() < 0.3;
+            d.severity = float((wet ? 1.0 : -1.0) * 0.12 * std::pow(m, 0.4));
+            d.start = int32_t(yr);
+            d.length = int32_t(8 + 10.0 * std::pow(m, 0.8) * (0.5 + rng.uniform()));
+            Event e;
+            e.year = int32_t(yr);
+            e.type = wet ? EV_WET_ERA : EV_DROUGHT;
+            e.cell = d.cell;
+            e.amount = d.severity;
+            e.amount2 = d.radius_km;
+            e.culture = uint32_t(d.length);
+            d.event = log_event(e);
+            state_.droughts.push_back(d);
+        }
+    }
+
+    // 5. Volcanic winters: last three years.
+    state_.eruptions.erase(std::remove_if(state_.eruptions.begin(), state_.eruptions.end(),
+                                          [&](const Eruption& v) { return yr >= v.year + 3; }),
+                           state_.eruptions.end());
+    if (s > 0 && !volcano_cells_.empty()) {
+        Rng rng(state_.seed, SYS_VOLCANO, 0, yr);
+        if (rng.uniform() < climate_.volcano_rate) {
+            Eruption v;
+            v.cell = volcano_cells_[rng.below(uint32_t(volcano_cells_.size()))];
+            v.cooling = float(std::min(0.25 * std::pow(pareto(rng, 1.3, 40.0), 0.8), 2.5));
+            v.year = int32_t(yr);
+            if (v.cooling >= 0.4f) {
+                Event e;
+                e.year = int32_t(yr);
+                e.type = EV_VOLCANIC_WINTER;
+                e.cell = v.cell;
+                e.amount = v.cooling;
+                v.event = log_event(e);
+            }
+            state_.eruptions.push_back(v);
+        }
+    }
+
+    // Per-cell: baked climate + all layers, land and ice.
+    state_.sea_level = w.sea_level_at(year);
+    struct Spot { float x, y, z, cos_r, r_km, eff; uint32_t event; };
+    std::vector<Spot> spots;
+    for (const Drought& d : state_.droughts) {
+        double t = (year - d.start + 0.5) / std::max(1, d.length);
+        double env = std::clamp(std::min(t / 0.2, (1.0 - t) / 0.2), 0.0, 1.0);
+        spots.push_back({w.pos[3 * d.cell], w.pos[3 * d.cell + 1], w.pos[3 * d.cell + 2],
+                         float(std::cos(d.radius_km / kEarthRadiusKm)), d.radius_km, float(d.severity * env), d.event});
+    }
+    struct Winter { float lat, cooling; uint32_t event; };
+    std::vector<Winter> winters;
+    for (const Eruption& v : state_.eruptions) {
+        float k = yr == v.year ? 1.0f : yr == v.year + 1 ? 0.5f : 0.2f;
+        winters.push_back({w.lat[v.cell], v.cooling * k, v.event});
+    }
+    const float tl = float(climate_.total_temp_limit), pl = float(climate_.total_precip_limit);
+    jobs_.parallel_for(w.n, kCellChunk, [&](size_t b, size_t e, size_t) {
         for (size_t c = b; c < e; ++c) {
-            auto cl = world_.climate_at(uint32_t(c), year);
-            int32_t r = world_.rgid[c];
-            float dt = r >= 0 ? state_.drift_temp[r] : 0.0f;
-            float dp = r >= 0 ? state_.drift_precip[r] : 0.0f;
-            state_.temp[c] = cl.temp + float(s) * dt;
-            state_.precip[c] = cl.precip * std::exp(float(s) * dp);
-            state_.land[c] = world_.land_fraction(uint32_t(c), state_.sea_level);
-            state_.ice[c] = world_.ice_at(uint32_t(c), year);
+            auto cl = w.climate_at(uint32_t(c), year);
+            int32_t r = w.rgid[c];
+            float dt = 0, dp = 0, worst = 0;
+            uint32_t cause = 0;
+            if (r >= 0) {
+                dt = state_.drift_temp[r] + weather_t[r];
+                dp = state_.drift_precip[r] + weather_p[r] + osc[r];
+            }
+            const float px = w.pos[3 * c], py = w.pos[3 * c + 1], pz = w.pos[3 * c + 2];
+            for (const Spot& sp : spots) {
+                float dot = px * sp.x + py * sp.y + pz * sp.z;
+                if (dot <= sp.cos_r) continue;
+                float d = float(std::acos(std::min(1.0f, dot)) * kEarthRadiusKm) / sp.r_km;
+                float k = (1 - d * d) * (1 - d * d);
+                float eff = sp.eff * k;
+                dp += eff;
+                if (-eff > worst && -eff > 0.05f) { worst = -eff; cause = sp.event; }
+            }
+            for (const Winter& v : winters) {
+                bool same = (v.lat >= 0) == (w.lat[c] >= 0) || std::fabs(v.lat) < 20.0f;
+                float cool = v.cooling * (same ? 1.0f : 0.3f);
+                dt -= cool;
+                dp -= 0.04f * cool;
+                if (v.event && cool * 0.08f > worst && cool >= 0.4f) { worst = cool * 0.08f; cause = v.event; }
+            }
+            dt = std::clamp(float(s) * dt, -tl, tl);
+            dp = std::clamp(float(s) * dp, -pl, pl);
+            state_.temp[c] = cl.temp + dt;
+            state_.precip[c] = cl.precip * std::exp(dp);
+            state_.climate_cause[c] = s > 0 ? cause : 0;
+            state_.land[c] = w.land_fraction(uint32_t(c), state_.sea_level);
+            state_.ice[c] = w.ice_at(uint32_t(c), year);
         }
     });
 }
@@ -82,7 +244,24 @@ uint64_t Simulation::hash() const {
     h.vec(state_.precip);
     h.vec(state_.land);
     h.vec(state_.ice);
+    h.vec(state_.climate_cause);
     h.value(state_.sea_level);
+    h.vec(state_.droughts);
+    h.vec(state_.eruptions);
+    h.vec(state_.oscillators);
+    const Groups& g = state_.groups;
+    h.vec(g.cell);
+    h.vec(g.culture);
+    h.vec(g.pop);
+    h.vec(g.stores);
+    h.vec(g.stress);
+    h.vec(g.livelihood);
+    h.vec(g.last_famine);
+    h.vec(g.free);
+    h.vec(state_.cultures);
+    h.vec(state_.capacity);
+    h.vec(state_.settled_landmass);
+    h.vec(state_.events);
     if (hash_extra) hash_extra(h);
     return h.h;
 }
@@ -98,23 +277,60 @@ void Simulation::save(const std::string& path) const {
     w.put("CPRE", state_.precip);
     w.put("LAND", state_.land);
     w.put("ICEC", state_.ice);
+    w.put("CCAU", state_.climate_cause);
     w.put_value("SEAL", state_.sea_level);
+    w.put("DRGT", state_.droughts);
+    w.put("ERUP", state_.eruptions);
+    w.put("OSCL", state_.oscillators);
+    const Groups& g = state_.groups;
+    w.put("GCEL", g.cell);
+    w.put("GCUL", g.culture);
+    w.put("GPOP", g.pop);
+    w.put("GSTO", g.stores);
+    w.put("GSTR", g.stress);
+    w.put("GLIV", g.livelihood);
+    w.put("GFAM", g.last_famine);
+    w.put("GFRE", g.free);
+    w.put("CULT", state_.cultures);
+    w.put("CAPA", state_.capacity);
+    w.put("SLND", state_.settled_landmass);
+    w.put("EVNT", state_.events);
     w.write(path, kSaveMagic, kSaveVersion);
 }
 
 void Simulation::load(const std::string& path) {
     SectionReader r(path, kSaveMagic, kSaveVersion);
+    if (r.version < kSaveVersion)
+        throw std::runtime_error("this save is from an older version of sim8 (before population)");
     if (r.get_value<uint64_t>("WRLD") != world_.file_hash)
         throw std::runtime_error("this save was made with a different world file");
-    state_.tick = r.get_value<int64_t>("TICK");
-    state_.seed = r.get_value<uint64_t>("SEED");
-    state_.drift_temp = r.get<float>("CLDT");
-    state_.drift_precip = r.get<float>("CLDP");
-    state_.temp = r.get<float>("CTEM");
-    state_.precip = r.get<float>("CPRE");
-    state_.land = r.get<float>("LAND");
-    state_.ice = r.get<float>("ICEC");
-    state_.sea_level = r.get_value<float>("SEAL");
+    SimState s;
+    s.tick = r.get_value<int64_t>("TICK");
+    s.seed = r.get_value<uint64_t>("SEED");
+    s.drift_temp = r.get<float>("CLDT");
+    s.drift_precip = r.get<float>("CLDP");
+    s.temp = r.get<float>("CTEM");
+    s.precip = r.get<float>("CPRE");
+    s.land = r.get<float>("LAND");
+    s.ice = r.get<float>("ICEC");
+    s.climate_cause = r.get<uint32_t>("CCAU");
+    s.sea_level = r.get_value<float>("SEAL");
+    s.droughts = r.get<Drought>("DRGT");
+    s.eruptions = r.get<Eruption>("ERUP");
+    s.oscillators = r.get<Oscillator>("OSCL");
+    s.groups.cell = r.get<uint32_t>("GCEL");
+    s.groups.culture = r.get<uint32_t>("GCUL");
+    s.groups.pop = r.get<float>("GPOP");
+    s.groups.stores = r.get<float>("GSTO");
+    s.groups.stress = r.get<float>("GSTR");
+    s.groups.livelihood = r.get<uint8_t>("GLIV");
+    s.groups.last_famine = r.get<uint32_t>("GFAM");
+    s.groups.free = r.get<uint32_t>("GFRE");
+    s.cultures = r.get<Culture>("CULT");
+    s.capacity = r.get<float>("CAPA");
+    s.settled_landmass = r.get<uint8_t>("SLND");
+    s.events = r.get<Event>("EVNT");
+    state_ = std::move(s);
 }
 
 }  // namespace sim8

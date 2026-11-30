@@ -24,7 +24,10 @@ jobs:
         timeout-minutes: 5
         run: ./build/sim8_tests world_f77.s8w
       - name: 1,000-year headless run
-        run: ./build/sim8_headless --world world_f77.s8w --years 1000
+        run: ./build/sim8_headless --world world_f77.s8w --years 1000 --report 250
+      - name: "Batch runner: 4 seeds x 6,000 years against the calibration targets"
+        timeout-minutes: 20
+        run: ./build/sim8_batch --world world_f77.s8w --seeds 4 --years 6000 --every 1000 --csv batch.csv
 
   windows:
     runs-on: windows-latest
@@ -44,18 +47,22 @@ jobs:
         timeout-minutes: 5
         run: ./build/Release/sim8_tests.exe world_f77.s8w
       - name: 1,000-year headless run
-        run: ./build/Release/sim8_headless.exe --world world_f77.s8w --years 1000 | tee headless.txt
+        run: ./build/Release/sim8_headless.exe --world world_f77.s8w --years 1000 --report 250 | tee headless.txt
       - name: Package
         run: |
           mkdir -p pkg/sim8
-          cp build/Release/sim8.exe build/Release/sim8_headless.exe world_f77.s8w pkg/sim8/
+          cp build/Release/sim8.exe build/Release/sim8_headless.exe build/Release/sim8_batch.exe world_f77.s8w pkg/sim8/
           cat > pkg/sim8/README.txt <<TXT
-          sim8 (Phase 0 build from commit ${GITHUB_SHA::7})
+          sim8 (Phase 3 build from commit ${GITHUB_SHA::7})
 
-          sim8.exe           the app: map, time controls, cell inspector, profiler.
+          sim8.exe           the app: map modes (population, cultures, food, climate...), time
+                             controls, cell inspector, events with their causes, profiler.
                              Looks for world_f77.s8w next to itself, or pass a path.
           sim8_headless.exe  runs without a window: --world FILE --years N --threads N --seed S
-                             --save FILE --load FILE; prints timings and the state hash.
+                             --save FILE --load FILE --report YEARS; prints population,
+                             timings and the state hash.
+          sim8_batch.exe     runs many seeds and checks them against the calibration targets:
+                             --world FILE --seeds N --years N --every N --csv FILE
           world_f77.s8w      the world baked by sim8-bake (see the "latest" release).
 
           Windows may warn that the program is unrecognised (it isn't code-signed):
@@ -69,8 +76,9 @@ jobs:
           {
             echo "Automatic Windows build of the sim8 game from commit ${GITHUB_SHA::7}."
             echo
-            echo "Download **sim8-windows.zip**, unzip, and run sim8.exe. Phase 0: the engine skeleton with the"
-            echo "map viewer and the first runtime system (climate with seeded regional drift)."
+            echo "Download **sim8-windows.zip**, unzip, and run sim8.exe. Phase 3: forager peoples spread over"
+            echo "the changing map, with famines, folk migrations, daughter cultures and climate shocks"
+            echo "(megadroughts, volcanic winters, linked oscillations) recorded as events with their causes."
             echo
             echo "Headless check on the build machine:"
             echo '```'

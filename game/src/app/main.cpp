@@ -1,4 +1,4 @@
-// sim8: the observer app. Phase 0 shell: map, time controls, cell inspector, profiler.
+// sim8: the observer app: map modes, time controls, cell inspector, events, profiler.
 //
 // The simulation runs on its own thread and publishes a snapshot after every
 // simulated year; the UI only ever reads the latest snapshot, so it stays at
@@ -22,6 +22,7 @@
 #include "imgui_impl_opengl3.h"
 #include "imgui_internal.h"
 #include "sim/simulation.h"
+#include "sim/stats.h"
 
 #ifndef GL_CLAMP_TO_EDGE
 #define GL_CLAMP_TO_EDGE 0x812F
@@ -31,8 +32,14 @@ using namespace sim8;
 
 namespace {
 
+struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; };
+
 struct Snapshot {
     MapData map;
+    PopStats stats;
+    std::vector<GroupRow> groups;
+    std::vector<Event> events;
+    size_t cultures = 0;
     std::vector<SystemEntry> systems;
     double years_per_second = 0;
     uint64_t hash = 0;
@@ -90,7 +97,12 @@ private:
             for (int i = 0; i < years && !quit_; ++i) sim_.run_years(1);
             double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             if (took > 0) measured = 0.8 * measured + 0.2 * (years / took);
-            publish(measured);
+            // At high speed, publish at most ~30 times a second: a snapshot copies every group.
+            auto pub_now = std::chrono::steady_clock::now();
+            if (!playing || pub_now - last_publish_ >= std::chrono::milliseconds(33)) {
+                publish(measured);
+                last_publish_ = pub_now;
+            }
         }
     }
     void handle_commands() {
@@ -117,7 +129,16 @@ private:
         s->map.precip = st.precip;
         s->map.land = st.land;
         s->map.ice = st.ice;
-        s->map.drift_temp = st.drift_temp;
+        s->map.capacity = st.capacity;
+        sim_.cell_totals(s->map.pop, s->map.top_culture);
+        s->stats = population_stats(sim_);
+        const Groups& g = st.groups;
+        s->groups.reserve(s->stats.groups);
+        for (size_t i = 0; i < g.slots(); ++i)
+            if (g.pop[i] > 0)
+                s->groups.push_back({g.cell[i], g.culture[i], g.pop[i], g.stores[i], g.stress[i], g.livelihood[i]});
+        s->events = st.events;
+        s->cultures = st.cultures.size();
         s->systems = sim_.scheduler().systems();
         s->years_per_second = yps;
         s->hash = sim_.hash();
@@ -127,6 +148,7 @@ private:
     }
 
     Simulation sim_;
+    std::chrono::steady_clock::time_point last_publish_{};
     std::thread thread_;
     std::atomic<bool> quit_{false};
     std::mutex snap_mu_, cmd_mu_;
@@ -147,12 +169,13 @@ void default_layout(ImGuiID dockspace) {
     ImGui::DockBuilderSetNodeSize(dockspace, ImGui::GetMainViewport()->Size);
     ImGuiID main = dockspace, left, bottom;
     left = ImGui::DockBuilderSplitNode(main, ImGuiDir_Left, 0.22f, nullptr, &main);
-    bottom = ImGui::DockBuilderSplitNode(main, ImGuiDir_Down, 0.18f, nullptr, &main);
+    bottom = ImGui::DockBuilderSplitNode(main, ImGuiDir_Down, 0.26f, nullptr, &main);
     ImGui::DockBuilderDockWindow("Map", main);
     ImGui::DockBuilderDockWindow("Inspector", left);
+    ImGui::DockBuilderDockWindow("Time", bottom);
+    ImGui::DockBuilderDockWindow("Events", bottom);
     ImGui::DockBuilderDockWindow("Profiler", bottom);
     ImGui::DockBuilderDockWindow("World", bottom);
-    ImGui::DockBuilderDockWindow("Time", bottom);
     ImGui::DockBuilderFinish(dockspace);
     if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(bottom)) node->SelectedTabId = ImHashStr("Time");
 }
@@ -198,6 +221,8 @@ int main(int argc, char** argv) {
     char save_path[256] = "sim8_save.sav";
     bool show_rivers = true;
     int32_t hover = -1;
+    int32_t selected_event = -1;            // index into the event log
+    bool show_type[8] = {false, true, true, true, true, true, true, true};
 
     auto start_world = [&] {
         runner = std::make_unique<Runner>(*world, seed, threads);
@@ -242,12 +267,22 @@ int main(int argc, char** argv) {
 
             // --- Map
             ImGui::Begin("Map");
-            for (int m = 0; m < int(MapMode::Count); ++m) {
-                if (m) ImGui::SameLine();
-                if (ImGui::RadioButton(map_mode_name(MapMode(m)), mode == MapMode(m))) mode = MapMode(m);
+            {
+                const float right = ImGui::GetWindowContentRegionMax().x;
+                for (int m = 0; m <= int(MapMode::Count); ++m) {
+                    const char* label = m < int(MapMode::Count) ? map_mode_name(MapMode(m)) : "Navigable rivers";
+                    float wdt = ImGui::CalcTextSize(label).x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().ItemSpacing.x;
+                    if (m) {
+                        ImGui::SameLine();
+                        if (ImGui::GetCursorPosX() + wdt > right) ImGui::NewLine();
+                    }
+                    if (m < int(MapMode::Count)) {
+                        if (ImGui::RadioButton(label, mode == MapMode(m))) mode = MapMode(m);
+                    } else {
+                        ImGui::Checkbox(label, &show_rivers);
+                    }
+                }
             }
-            ImGui::SameLine();
-            ImGui::Checkbox("Navigable rivers", &show_rivers);
             ImVec2 avail = ImGui::GetContentRegionAvail();
             float scale = std::min(avail.x / map->width(), avail.y / map->height());
             ImVec2 size(map->width() * scale, map->height() * scale);
@@ -273,6 +308,27 @@ int main(int argc, char** argv) {
                     dl->AddLine(ImVec2(origin.x + ax * scale, origin.y + ay * scale),
                                 ImVec2(origin.x + bx * scale, origin.y + by * scale), IM_COL32(40, 90, 200, 230),
                                 std::max(1.0f, 1.5f * scale));
+                }
+            }
+            if (selected_event >= 0 && size_t(selected_event) < snap->events.size()) {
+                const Event& e = snap->events[size_t(selected_event)];
+                auto mark = [&](uint32_t c, ImU32 colr) {
+                    if (c >= world->n) return;
+                    float x, y;
+                    map->map_xy(c, x, y);
+                    ImVec2 p(origin.x + x * scale, origin.y + y * scale);
+                    dl->AddCircle(p, 9.0f, IM_COL32(0, 0, 0, 255), 0, 4.0f);
+                    dl->AddCircle(p, 9.0f, colr, 0, 2.0f);
+                };
+                mark(e.cell, IM_COL32(255, 230, 60, 255));
+                if (e.type == EV_MIGRATION) {
+                    float ax, ay, bx, by;
+                    map->map_xy(e.cell, ax, ay);
+                    map->map_xy(e.cell2, bx, by);
+                    if (std::fabs(ax - bx) < map->width() / 2)
+                        dl->AddLine(ImVec2(origin.x + ax * scale, origin.y + ay * scale),
+                                    ImVec2(origin.x + bx * scale, origin.y + by * scale), IM_COL32(255, 230, 60, 255), 2.0f);
+                    mark(e.cell2, IM_COL32(255, 120, 60, 255));
                 }
             }
             ImGui::End();
@@ -346,6 +402,27 @@ int main(int argc, char** argv) {
                 int species = 0;
                 for (uint64_t m = w.spcm[c]; m; m &= m - 1) ++species;
                 ImGui::Text("Wild species   %d", species);
+                ImGui::Separator();
+                float people = c < snap->map.pop.size() ? snap->map.pop[c] : 0.0f;
+                float food = c < snap->map.capacity.size() ? snap->map.capacity[c] : 0.0f;
+                ImGui::Text("People         %.0f (the land could feed %.0f)", people, food);
+                if (ImGui::BeginTable("groups", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
+                    ImGui::TableSetupColumn("Culture");
+                    ImGui::TableSetupColumn("People");
+                    ImGui::TableSetupColumn("Stores");
+                    ImGui::TableSetupColumn("Stress");
+                    ImGui::TableHeadersRow();
+                    for (const GroupRow& gr : snap->groups) {
+                        if (gr.cell != c) continue;
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        ImGui::Text("%u%s", gr.culture, gr.livelihood == LV_AQUATIC ? " (fishers)" : "");
+                        ImGui::TableNextColumn(); ImGui::Text("%.0f", gr.pop);
+                        ImGui::TableNextColumn(); ImGui::Text("%.0f d", gr.pop > 0 ? 365.0f * gr.stores / gr.pop : 0.0f);
+                        ImGui::TableNextColumn(); ImGui::Text("%.2f", gr.stress);
+                    }
+                    ImGui::EndTable();
+                }
             } else {
                 ImGui::TextDisabled("Hover over the map");
             }
@@ -357,6 +434,55 @@ int main(int argc, char** argv) {
             ImGui::Text("%zu climate snapshots, %zu ice samples", world->cyrs.size(), world->icyr.size());
             ImGui::Text("Seed %llu, %d simulation threads", (unsigned long long)seed, threads);
             ImGui::TextDisabled("Baked by %s", world->baker_version.c_str());
+            ImGui::Separator();
+            ImGui::Text("Population %.2f million in %zu groups", snap->stats.world / 1e6, snap->stats.groups);
+            for (int k = 0; k < CT_COUNT; ++k)
+                ImGui::Text("  %-10s %6.2f M", continent_name(k), snap->stats.by_continent[k] / 1e6);
+            ImGui::Text("Cultures %zu living (%zu ever)", snap->stats.cultures_alive, snap->cultures);
+            ImGui::End();
+
+            // --- Events
+            if (ImGui::Begin("Events")) {
+                for (int t = 1; t < 7; ++t) {
+                    if (t > 1) ImGui::SameLine();
+                    ImGui::Checkbox(event_type_name(uint16_t(t)), &show_type[t]);
+                }
+                ImGui::SameLine();
+                ImGui::TextDisabled("%zu events", snap->events.size());
+                std::vector<int32_t> shown;
+                for (size_t i = snap->events.size(); i-- > 0 && shown.size() < 2000;)
+                    if (snap->events[i].type < 8 && show_type[snap->events[i].type]) shown.push_back(int32_t(i));
+                float list_w = ImGui::GetContentRegionAvail().x * 0.6f;
+                ImGui::BeginChild("list", ImVec2(list_w, 0), ImGuiChildFlags_Borders);
+                ImGuiListClipper clip;
+                clip.Begin(int(shown.size()));
+                while (clip.Step())
+                    for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) {
+                        const Event& e = snap->events[size_t(shown[size_t(r)])];
+                        std::string line = format_year(e.year) + "  " + describe_event(e, *world);
+                        ImGui::PushID(shown[size_t(r)]);
+                        if (ImGui::Selectable(line.c_str(), selected_event == shown[size_t(r)])) selected_event = shown[size_t(r)];
+                        ImGui::PopID();
+                    }
+                ImGui::EndChild();
+                ImGui::SameLine();
+                ImGui::BeginChild("why", ImVec2(0, 0), ImGuiChildFlags_Borders);
+                if (selected_event >= 0 && size_t(selected_event) < snap->events.size()) {
+                    ImGui::TextDisabled("Why? (each line caused the one above)");
+                    const Event* e = &snap->events[size_t(selected_event)];
+                    float indent = 0;
+                    for (int depth = 0; e && depth < 12; ++depth) {
+                        if (depth) { ImGui::Indent(12.0f); indent += 12.0f; }
+                        ImGui::TextWrapped("%s  %s: %s", format_year(e->year).c_str(), event_type_name(e->type),
+                                           describe_event(*e, *world).c_str());
+                        e = e->cause && e->cause <= snap->events.size() ? &snap->events[e->cause - 1] : nullptr;
+                    }
+                    if (indent > 0) ImGui::Unindent(indent);
+                } else {
+                    ImGui::TextDisabled("Select an event to see what caused it.");
+                }
+                ImGui::EndChild();
+            }
             ImGui::End();
         }
 

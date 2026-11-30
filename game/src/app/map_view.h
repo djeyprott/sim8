@@ -11,13 +11,17 @@
 
 namespace sim8 {
 
-enum class MapMode { Terrain, Temperature, Precipitation, ClimateDrift, Fertility, Regions, Count };
+enum class MapMode {
+    Terrain, Population, Cultures, Food, Temperature, Precipitation, TempAnomaly, RainAnomaly, Fertility, Regions, Count
+};
 const char* map_mode_name(MapMode m);
 
 struct MapData {             // the per-cell values a map mode may need (a snapshot of the simulation)
     int64_t year = 0;
     float sea_level = 0;
-    std::vector<float> temp, precip, land, ice, drift_temp;
+    std::vector<float> temp, precip, land, ice;
+    std::vector<float> pop, capacity;        // people per cell, and how many the land could feed
+    std::vector<uint32_t> top_culture;       // largest culture per cell (0xFFFFFFFF = nobody)
 };
 
 class MapView {

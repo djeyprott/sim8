@@ -187,6 +187,52 @@ int main(int argc, char** argv) {
         CHECK(flat.state().temp[1000] == cl.temp, "with climate strength 0 the baked climate is used as is");
     }
 
+    // --- population
+    {
+        Simulation sim(w, 3, 4);
+        double start = sim.total_population();
+        CHECK(start > 2e6 && start < 8e6, "10,000 BCE: %.2f million people (target: a few million)", start / 1e6);
+        auto in_box = [&](float lat0, float lat1, float lon0, float lon1) {
+            double p = 0;
+            const Groups& g = sim.state().groups;
+            for (size_t i = 0; i < g.slots(); ++i) {
+                if (g.pop[i] <= 0) continue;
+                float la = w.lat[g.cell[i]], lo = w.lon[g.cell[i]];
+                if (la >= lat0 && la <= lat1 && lo >= lon0 && lo <= lon1) p += g.pop[i];
+            }
+            return p;
+        };
+        CHECK(in_box(-26.5f, -11.5f, 42.5f, 51.0f) == 0 && in_box(-48, -33, 165, 180) == 0,
+              "Madagascar and New Zealand start empty");
+        CHECK(in_box(-40, -10, 115, 150) > 1e5 && in_box(-55, 10, -80, -35) > 1e5,
+              "Australia and South America start inhabited");
+        bool on_land = true;
+        const Groups& g0 = sim.state().groups;
+        for (size_t i = 0; i < g0.slots(); ++i)
+            if (g0.pop[i] > 0 && sim.state().capacity[g0.cell[i]] <= 0) on_land = false;
+        CHECK(on_land, "every starting group lives where the land can feed people");
+
+        sim.run_years(400);
+        const auto& ev = sim.state().events;
+        size_t migrations = 0, famines = 0;
+        bool causes_ok = true;
+        for (size_t i = 0; i < ev.size(); ++i) {
+            migrations += ev[i].type == EV_MIGRATION;
+            famines += ev[i].type == EV_FAMINE;
+            if (ev[i].cause > i) causes_ok = false;   // a cause must come earlier in the log
+        }
+        CHECK(migrations > 10 && famines > 0, "400 years: %zu folk migrations and %zu famines", migrations, famines);
+        CHECK(causes_ok, "every event's cause is an earlier event");
+        double now = sim.total_population();
+        CHECK(now > start && now < 15e6, "population after 400 years: %.2f million", now / 1e6);
+        float worst = 0;
+        for (size_t c = 0; c < w.n; ++c) {
+            float base = w.climate_at(uint32_t(c), double(sim.year())).precip;
+            if (base > 1) worst = std::max(worst, std::fabs(std::log(sim.state().precip[c] / base)));
+        }
+        CHECK(worst <= 0.45f + 1e-4f, "all climate noise layers together stay within +-45%% (log) rainfall (max %.2f)", worst);
+    }
+
     std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;
 }

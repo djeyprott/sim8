@@ -15,12 +15,13 @@
 #include "core/hash.h"
 #include "core/jobs.h"
 #include "core/scheduler.h"
+#include "sim/events.h"
 #include "world/world.h"
 
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 1;
+constexpr uint32_t kSaveVersion = 2;
 
 struct ClimateParams {
     // Slow regional drift (design doc: "Variance design"): an AR(1) anomaly per
@@ -30,7 +31,74 @@ struct ClimateParams {
     double precip_sigma = 0.08;   // in log space (~8%)
     double temp_limit = 2.0;
     double precip_limit = 0.20;
-    double strength = 1.0;        // 0 = "Earth as it was"
+    // Year-to-year weather, per region.
+    double weather_temp_sigma = 0.35;
+    double weather_precip_sigma = 0.10;
+    // Megadroughts and wet eras: chance per year that one starts somewhere.
+    double drought_rate = 0.12;
+    // Volcanic winters: chance per year of a climate-relevant eruption.
+    double volcano_rate = 0.03;
+    // Linked oscillations: pairs of distant regions with opposite rainfall anomalies.
+    int oscillator_pairs = 16;
+    double oscillator_memory_years = 6.0;
+    double oscillator_sigma = 0.10;
+    // Hard caps on the sum of all layers.
+    double total_temp_limit = 3.0;
+    double total_precip_limit = 0.45;
+    double strength = 1.0;        // 0 = "Earth as it was": no noise of any kind
+};
+
+struct PopulationParams {
+    // Forager densities in people per km^2 of ice-free land (design doc: "Livelihoods").
+    double terrestrial_density = 0.05;   // at very high plant productivity
+    double coastal_density = 0.15;       // added on fully coastal cells
+    double river_density = 0.10;         // added along the largest rivers
+    double harvest_sigma = 0.15;         // year-to-year luck of each group's harvest (log)
+    double max_growth = 0.012;           // per year, when food is plentiful
+    double famine_deaths = 0.35;         // deaths per person-year of food missing
+    double store_years = 0.10;           // foragers keep about a month of food
+    double mobility = 0.04;              // share of a group that can drift per year
+    double sea_hop_cost = 30.0;           // crossing one sea cell (coastal foragers only)
+    double migration_stress = 0.35;       // stress above which folk migrations can happen
+    double migration_chance = 0.12;      // per year at maximum stress
+    double start_fill = 0.6;             // share of capacity filled at 10,000 BCE
+};
+
+struct Drought {            // a megadrought or wet era in progress
+    uint32_t cell = 0;
+    float radius_km = 0, severity = 0;   // severity in log rainfall; negative = dry
+    int32_t start = 0, length = 0;
+    uint32_t event = 0;                  // index + 1 in the event log
+};
+struct Eruption {           // a volcanic winter in progress
+    uint32_t cell = 0;
+    float cooling = 0;                   // C in the first year
+    int32_t year = 0;
+    uint32_t event = 0;
+};
+struct Oscillator {
+    int32_t region_a = 0, region_b = 0;
+    float value = 0;
+    uint32_t pad = 0;
+};
+
+struct Culture {            // a stub until Phase 5: who descends from whom
+    uint32_t parent = 0;    // id + 1, 0 = one of the starting cultures
+    uint32_t origin_cell = 0;
+    int32_t founded = 0;    // year
+    uint32_t cause = 0;     // event index + 1
+};
+
+enum Livelihood : uint8_t { LV_FORAGING = 0, LV_AQUATIC = 1 };
+
+// Population groups, in parallel arrays. A free slot has pop < 0.
+struct Groups {
+    std::vector<uint32_t> cell, culture;
+    std::vector<float> pop, stores, stress;
+    std::vector<uint8_t> livelihood;
+    std::vector<uint32_t> last_famine;   // event index + 1
+    std::vector<uint32_t> free;          // free slots, used last-in first-out
+    size_t slots() const { return pop.size(); }
 };
 
 struct SimState {
@@ -39,14 +107,27 @@ struct SimState {
 
     // climate (per region drift, per cell current values)
     std::vector<float> drift_temp, drift_precip;      // per region
-    std::vector<float> temp, precip;                  // per cell, current year
+    std::vector<float> temp, precip;                  // per cell, current year (all layers)
     std::vector<float> land, ice;                     // per cell, current year
+    std::vector<uint32_t> climate_cause;              // per cell: event + 1 of the worst active anomaly
     float sea_level = 0;
+    std::vector<Drought> droughts;
+    std::vector<Eruption> eruptions;
+    std::vector<Oscillator> oscillators;
+
+    // population
+    Groups groups;
+    std::vector<Culture> cultures;
+    std::vector<float> capacity;                      // per cell, people, this year
+    std::vector<uint8_t> settled_landmass;            // per cell: 1 once people have lived on its landmass
+
+    std::vector<Event> events;
 };
 
 class Simulation {
 public:
-    Simulation(const World& world, uint64_t seed, int threads, ClimateParams climate = {});
+    Simulation(const World& world, uint64_t seed, int threads, ClimateParams climate = {},
+               PopulationParams population = {});
 
     void step();                              // one month
     void run_years(int years);
@@ -63,6 +144,12 @@ public:
     const Scheduler& scheduler() const { return scheduler_; }
     JobSystem& jobs() { return jobs_; }
 
+    double total_population() const;
+    size_t live_groups() const;
+
+    // Per-cell totals (for maps and statistics).
+    void cell_totals(std::vector<float>& pop, std::vector<uint32_t>& top_culture) const;
+
     // Extra systems (tests, later phases). hash_extra lets them join the state hash.
     void add_system(const std::string& name, int period, int phase, std::function<void()> fn) {
         scheduler_.add(name, period, phase, std::move(fn));
@@ -70,13 +157,31 @@ public:
     std::function<void(Hasher&)> hash_extra;
 
 private:
+    void climate_init();
     void climate_year();
+    void population_init();
+    void population_year();
+    void compute_capacity();
+    float cell_capacity(uint32_t c, bool* aquatic) const;
+    uint32_t log_event(const Event& e);       // returns index + 1
+    uint32_t new_group(uint32_t cell, uint32_t culture, float pop, uint8_t livelihood);
+    void arrive(uint32_t group, uint32_t cell, uint32_t event);   // landmass bookkeeping for a new group
+    void mark_landmass(uint32_t cell);
 
     const World& world_;
     JobSystem jobs_;
     Scheduler scheduler_;
     ClimateParams climate_;
+    PopulationParams pop_;
     SimState state_;
+
+    // derived once from the world (not saved)
+    std::vector<uint32_t> volcano_cells_;
+    std::vector<uint32_t> landish_cells_;     // cells that are land at some sea level
+    std::vector<uint8_t> coast_sea_nbrs_;     // scratch per year
+    std::vector<uint32_t> cell_head_, group_next_;   // per-year cell -> groups index
+    std::vector<float> cell_pop_;                    // per-year people per cell (start of year)
+    std::vector<uint8_t> cell_aquatic_;              // per-year: coasts and rivers feed more than land
 };
 
 }  // namespace sim8
