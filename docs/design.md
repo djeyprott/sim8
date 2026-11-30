@@ -1368,11 +1368,11 @@ N = cells, V = corners (2N − 4), E = edges (3N − 6), K = climate snapshots. 
 | `ELEV` | i16 | N | Area-weighted mean elevation, m | Written |
 | `RUGG` | u16 | N | Area-weighted standard deviation of elevation, m | Written |
 | `SOIL` | u8 × 2 | N | Soil type, fertility (0–255) | Planned |
-| `CFLG` | u32 | N | Cell flags: fault zone, volcano, river-shift prone | Planned |
-| `DOWN` | i32 | N | Downstream cell (−1 = ocean or sink) | Planned |
-| `TOPO` | i32 | N | Cells ordered upstream → downstream, for one-pass discharge | Planned |
-| `UPAR` | f32 | N | Upstream catchment area, km² | Planned |
-| `RORD` | u8 | N | Stream order | Planned |
+| `CFLG` | u32 | N | Cell flags: fault zone, volcano, river-shift prone, inland depression | Planned |
+| `DOWN` | i32 | N | Downstream cell (−1 = reaches the sea at −130 m, or ends in an inland sink) | Written |
+| `TOPO` | i32 | N | All cells ordered so each comes before its downstream cell | Written |
+| `UPAR` | f32 | N | Upstream catchment area at the cell's outlet, km² | Written |
+| `RORD` | u8 | N | Strahler stream order on the cell graph (1 = headwater) | Written |
 | `RGID` | i32 | N | Region id per cell | Planned |
 | `RGMR` | i32 | regions | Macro-region per region | Planned |
 | `RSRC` | u32 × 3 | deposits | Sparse (cell, resource id, abundance) | Planned |
@@ -1384,7 +1384,7 @@ N = cells, V = corners (2N − 4), E = edges (3N − 6), K = climate snapshots. 
 | `PSEA` | u8 | K·N | Precipitation seasonality (0–255) | Planned |
 | `ICEF` | u8 | K·N | Ice-sheet fraction (0–255) | Planned |
 | `SLYR` / `SLVL` | i32 / f32 | samples | Sea-level curve: year, metres relative to present | Planned |
-| `META` | bytes | — | JSON: provenance and licenses, resource and species tables, units, grid statistics, pentagon placement, elevation source and land areas | Written |
+| `META` | bytes | — | JSON: provenance and licenses, units, grid statistics, pentagon placement, elevation source, land areas, river method and inland sinks | Written |
 
 **Size:** at \~100 km cells (N ≈ 59k) the grid sections are about 9.5 MB. Adding 24 climate snapshots (one per 500 years) adds about 11 MB, so a full world file should be roughly 25 MB.
 
@@ -1466,3 +1466,38 @@ A fully generated planet as an alternative to Earth. **The game only reads the w
 3. **Put starting conditions in the world file** (initial population per cell, species ranges) rather than as rules in the game. A starting-population section will be added to the format when population baking is built.
 
 The world file's `META` carries `world_type` (`earth` or `generated`) and, for generated worlds, the generator seed.
+
+## Rivers baking step
+
+`bake/bake_rivers.py` adds `DOWN`, `TOPO`, `UPAR` and `RORD`; `bake/test_rivers.py` checks them; `bake/preview_rivers.py` draws the network.
+
+**Method:** hydrology runs on the elevation raster (ETOPO 2022, 4 arc-min), then is aggregated to cells.
+
+1. **Sea level is set to −130 m,** so rivers are defined across the glacial shelves too. At runtime a river simply ends at the first cell that is sea at the current sea level.
+2. **Stream burning:** Natural Earth 1:10m river centre-lines (public domain) are lowered 500 m in the routing surface only. Without this, coarse data misses narrow gorges and whole basins spill the wrong way (the Congo came out at 2% of its real catchment, the Danube at 28%).
+3. **Depression filling** with priority-flood + epsilon, so everything drains to the sea except **21 curated inland sinks**: Caspian, Aral, Balkhash, Tarim, Turpan, Qaidam, northern Tibet, Mongolian and Gobi basins, Dead Sea, Qattara, Lake Chad, Okavango, Danakil, Lake Turkana, Sistan, Lake Eyre, Great Salt Lake, Death Valley, Altiplano.
+4. **D8 steepest descent** with true distances on the sphere, then flow accumulation for upstream area per pixel.
+5. **Per cell,** the outlet is the pixel with the largest upstream area; following its flow path to the first pixel in another cell gives `DOWN`. `TOPO` is a topological sort; `RORD` is Strahler order on the cell graph.
+
+It runs in about 12 seconds (numba for the pixel loops).
+
+**Results at f = 77:**
+
+- Every link goes to a neighbour, no cycles, catchments never shrink downstream.
+- **20 of 22 major basins within 0.65–1.5× of published areas:** Amazon 0.98, Congo 1.02, Nile 1.19, Mississippi 0.91, Ob 1.09, Yenisei 0.94, Lena 0.93, Yangtze 1.06, Ganges–Brahmaputra 1.02, Volga 0.97, Zambezi 1.01, Murray–Darling 1.00, Danube 0.98, Orinoco 1.07, Indus 1.19, Yellow River 1.28, Amur 1.31, Tigris–Euphrates 1.46, Paraná 1.38. Off: Mekong 0.65 and Rhine 1.64 (the Rhine cell also collects the Meuse and Scheldt).
+- Glacial-era rivers appear on their own: the Channel River across Doggerland, the Tigris–Euphrates across the dry Persian Gulf, rivers across the Sunda shelf.
+- Strahler orders 1–5.
+
+**Known limitations:**
+
+- **Dry regions show channels everywhere** (Sahara, Arabia, central Australia). Catchment area is not discharge; once climate is baked, discharge (rainfall routed down `TOPO`) will make desert wadis carry little or no water.
+- **Arid interior basins** that aren't in the sink list drain to the sea, which inflates a few catchments (Tigris–Euphrates, Paraná). The climate step can decide endorheic basins from water balance instead of a fixed list.
+- **Inland depressions** below sea level (Caspian, Dead Sea, Qattara, Turpan) currently count as sea in `land_fraction`. A planned `CFLG` "inland depression" flag will keep them from flooding unless connected to the ocean.
+
+**Run order:**
+
+1. `python fetch_data.py`
+2. `python make_grid.py --frequency 77 --land-raster data/etopo2022_4arcmin.nc --out grid_f77.s8w`
+3. `python bake_elevation.py grid_f77.s8w data/etopo2022_4arcmin.nc world_f77.s8w`
+4. `python bake_rivers.py world_f77.s8w data/etopo2022_4arcmin.nc world_f77.s8w --burn data/ne_10m_rivers_lake_centerlines.geojson`
+5. `python test_grid.py`, `test_elevation.py`, `test_rivers.py` on `world_f77.s8w`
