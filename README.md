@@ -7,8 +7,8 @@ resources; procedural peoples, languages, religions, states and historical figur
 - **Design:** [docs/design.md](docs/design.md): every system, decision and the build plan.
 - **Baking tools:** [bake/](bake/): Python tools that turn real-world data into the
   game's binary world file (`.s8w`).
-- **Game:** [game/](game/): C++ with Dear ImGui. Phase 0 (engine skeleton, world loader, map viewer,
-  climate system) is done; Windows builds are in the
+- **Game:** [game/](game/): C++ with Dear ImGui. Phases 0, 1 and 3 are done: engine, map viewer,
+  climate with all its noise layers, and forager peoples spreading over the changing map. Windows builds are in the
   [`game-latest` release](https://github.com/djeyprott/sim8/releases/tag/game-latest).
 
 ## Baking a world
@@ -92,4 +92,10 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
   **Every planned world-file section is now baked.**
 - Game Phase 0: deterministic engine core (same hash on 1, 3 and 8 threads), world loader, saves,
   regional climate drift, and the windowed app. 1,000 simulated years of climate take ~1 s.
-- Next: Phase 3, foragers (population and migration).
+- Game Phase 3: forager population (4.4 M people in 10,000 BCE, ~6.5 M by 4000 BCE), drift and folk
+  migrations, daughter cultures, empty remote islands, megadroughts, volcanic winters and linked
+  oscillations, an event log with causes, and `sim8_batch` checking many seeds against the targets.
+
+  ![Population in 9500 BCE](docs/images/app_phase3_population.png)
+
+- Next: Phase 4, farming and settlements (domestication, the spread of farming, herding).

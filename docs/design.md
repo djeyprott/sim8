@@ -1252,6 +1252,15 @@ Modelled **explicitly as an institution** and described matter-of-factly:
 
 **Done when:** humans spread plausibly across the changing map, and population totals land in the target range.
 
+**Status (Nov 2026): done** (Phase 2, the chronicle core, is still to come; a minimal event log with causes was built here because population needed it).
+
+- **Capacity:** plant productivity from this year's temperature and rainfall (Miami model), plus coastal and river bonuses, on ice-free land. Calibrated densities: about 0.05 people/km² inland at the very highest productivity, plus up to 0.15 on coasts and 0.10 along the largest rivers.
+- **Growth and famine:** near-full growth (1.2% a year at most) until food gets tight; each group's harvest varies by about 15% from year to year (luck), so stores (about a month of food for foragers) and famines matter. Stress builds from repeated shortfalls and crowding.
+- **Migration:** slow drift into neighbouring cells weighted by room to spare and edge cost (slope, ruggedness, passes, large rivers); coastal foragers can cross one cell of sea at a high cost. Under long stress, part of a group leaves 2–6 cells away and founds a daughter culture (about 25 folk migrations a century worldwide).
+- **Start:** every continent except Antarctica; Madagascar, New Zealand, Remote Oceania, Iceland, Greenland, the Caribbean islands, Crete, Cyprus and the Balearics start empty. Cultures start as one per region.
+- **Climate noise:** all four layers are in, plus yearly weather: power-law megadroughts and wet eras, volcanic winters at real volcanoes, and 16 linked pairs of distant regions. The total is capped at ±3 °C and about ±45% rainfall.
+- **Batch runner:** sim8\_batch runs many seeds and checks them against the targets. All pass: 4.4 M people at 10,000 BCE, about 6.5 M by 4000 BCE, every continent inhabited, remote islands empty, and every seed a different history.
+
 ### Phase 4 — Farming and settlements
 
 - Wild species, cultivation progress, domestication, farming spread (farmers moving and neighbours copying), crop climate envelopes, herding.

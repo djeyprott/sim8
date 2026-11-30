@@ -1,7 +1,7 @@
 # sim8 game (C++)
 
-Phase 0 of the build plan: the engine skeleton, the world-file loader, the first
-runtime system and a windowed shell.
+Phases 0 and 3 of the build plan: the engine skeleton, the world-file loader, the
+climate with all its noise layers, forager population and migration, and the app.
 
 | Path | What it is |
 |---|---|
@@ -11,9 +11,13 @@ runtime system and a windowed shell.
 | `src/core/ids.h` | Generational entity ids |
 | `src/core/hash.h`, `binio.h` | State hashing, CRC32, the sectioned save format |
 | `src/world/world.*` | Loads `.s8w`: checksums, all sections, land fraction, sea level, ice and climate interpolation |
-| `src/sim/simulation.*` | State, monthly tick, saves, and the climate system (baked snapshots + seeded regional drift) |
+| `src/sim/simulation.*` | State, monthly tick, saves, and the climate system (baked snapshots + drift, weather, megadroughts, volcanic winters, linked oscillations) |
+| `src/sim/population.cpp` | Forager groups: capacity, growth, famine, drift, folk migrations, daughter cultures, the start of 10,000 BCE |
+| `src/sim/events.*` | The event log with causes (the seed of the Phase 2 chronicle) |
+| `src/sim/stats.*` | Totals by continent for reports |
 | `src/app/*` | `sim8`: GLFW + OpenGL + Dear ImGui docking app with map modes, inspector, time controls, profiler |
-| `src/tools/headless.cpp` | `sim8_headless`: runs without a window, prints timings and the state hash |
+| `src/tools/headless.cpp` | `sim8_headless`: runs without a window, prints population reports, timings and the state hash |
+| `src/tools/batch.cpp` | `sim8_batch`: many seeds side by side, checked against the calibration targets |
 | `tests/test_main.cpp` | `sim8_tests`: RNG, jobs, ids, loader, determinism across thread counts, save/load round trip |
 
 ## Build
@@ -21,7 +25,8 @@ runtime system and a windowed shell.
     cmake -S game -B build                        # add -DSIM8_BUILD_APP=OFF for core + tests only
     cmake --build build --config Release
     build/sim8_tests world_f77.s8w                # (build/Release/... with Visual Studio)
-    build/sim8_headless --world world_f77.s8w --years 1000
+    build/sim8_headless --world world_f77.s8w --years 1000 --report 250
+    build/sim8_batch --world world_f77.s8w --seeds 16 --years 6000 --csv batch.csv
 
 The app fetches GLFW 3.4 and Dear ImGui (docking branch) from GitHub at configure time.
 On Windows, GitHub Actions builds everything and publishes `sim8-windows.zip` to the
