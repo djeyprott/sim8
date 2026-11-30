@@ -30,7 +30,9 @@ void JobSystem::worker_loop() {
     for (;;) {
         {
             std::unique_lock<std::mutex> lk(mu_);
-            wake_.wait(lk, [&] { return stop_ || generation_ != seen; });
+            // Join only a job that is still open: a worker that wakes after the job has
+            // closed must not touch the counters, which the next job will reuse.
+            wake_.wait(lk, [&] { return stop_ || (active_ && generation_ != seen); });
             if (stop_) return;
             seen = generation_;
             ++busy_;
@@ -63,11 +65,13 @@ void JobSystem::parallel_for(size_t n, size_t chunk, const std::function<void(si
         next_.store(0);
         finished_.store(0);
         ++generation_;
+        active_ = true;
     }
     wake_.notify_all();
     run_chunks();
     std::unique_lock<std::mutex> lk(mu_);
-    done_.wait(lk, [&] { return finished_.load() == chunks_ && busy_ == 0; });
+    done_.wait(lk, [&] { return finished_.load() >= chunks_ && busy_ == 0; });
+    active_ = false;  // under the lock with busy_ == 0: no worker is inside, none can join
     fn_ = nullptr;
 }
 

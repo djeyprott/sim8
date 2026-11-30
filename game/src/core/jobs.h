@@ -43,6 +43,7 @@ private:
     uint64_t generation_ = 0;
     int busy_ = 0;
     bool stop_ = false;
+    bool active_ = false;
 };
 
 // Per-chunk intent buffers: fill in parallel, then apply serially in chunk order.

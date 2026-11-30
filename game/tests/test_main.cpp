@@ -1,3 +1,4 @@
+#include <atomic>
 // sim8_tests: engine and world-loader checks.
 //   sim8_tests <world.s8w>
 // World-dependent checks are skipped (and reported) if no world file is given.
@@ -106,10 +107,17 @@ int main(int argc, char** argv) {
         };
         double one = sum_with(1), eight = sum_with(8);
         CHECK(one == eight, "parallel_for chunk sums identical on 1 and 8 threads");
-        JobSystem js(4);
-        int count = 0;
-        for (int k = 0; k < 2000; ++k) js.parallel_for(10, 1, [&](size_t, size_t, size_t) {}), ++count;
-        CHECK(count == 2000, "2000 back-to-back parallel_for calls complete");
+        // Back-to-back jobs of varying size: every chunk must run exactly once per job.
+        JobSystem js(8);
+        bool exact = true;
+        for (int k = 0; k < 20000 && exact; ++k) {
+            size_t n = 2 + size_t(k % 37);
+            std::vector<std::atomic<int>> hits(n);
+            for (auto& h : hits) h.store(0);
+            js.parallel_for(n, 1, [&](size_t b, size_t, size_t) { hits[b].fetch_add(1); });
+            for (auto& h : hits) exact = exact && h.load() == 1;
+        }
+        CHECK(exact, "20000 back-to-back parallel_for calls run every chunk exactly once");
     }
     // --- ids
     {
