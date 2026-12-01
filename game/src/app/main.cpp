@@ -25,6 +25,7 @@
 #include "imgui_impl_opengl3.h"
 #include "imgui_internal.h"
 #include "sim/simulation.h"
+#include "sim/names.h"
 #include "sim/stats.h"
 
 #ifndef GL_CLAMP_TO_EDGE
@@ -35,7 +36,7 @@ using namespace sim8;
 
 namespace {
 
-struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; int8_t staple; uint64_t known; };
+struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; int8_t staple; uint64_t known; uint32_t language; };
 
 struct Snapshot {
     MapData map;
@@ -43,6 +44,12 @@ struct Snapshot {
     std::vector<GroupRow> groups;
     std::vector<Event> events;
     std::vector<Settlement> settlements;
+    std::vector<Culture> culture_list;
+    std::vector<float> culture_traits;
+    std::vector<Language> languages;
+    std::vector<SoundChange> changes;
+    std::vector<Religion> religions;
+    uint64_t seed = 0;
     size_t cultures = 0;
     GlobalClimate global;
     std::vector<float> hist_glacial, hist_monsoon, hist_sea;
@@ -145,10 +152,12 @@ private:
         for (size_t i = 0; i < g.slots(); ++i)
             if (g.pop[i] > 0)
                 s->groups.push_back({g.cell[i], g.culture[i], g.pop[i], g.stores[i], g.stress[i], g.livelihood[i],
-                                     g.staple[i], g.known[i]});
+                                     g.staple[i], g.known[i], g.language[i]});
         // Way of life and main crop of the most people in each cell.
         s->map.livelihood.assign(world_n_, 255);
         s->map.staple.assign(world_n_, -1);
+        s->map.top_language.assign(world_n_, 0xFFFFFFFFu);
+        s->map.top_family.assign(world_n_, 0xFFFFFFFFu);
         {
             std::vector<float> most(world_n_, 0.0f);
             for (const GroupRow& r : s->groups)
@@ -156,9 +165,17 @@ private:
                     most[r.cell] = r.pop;
                     s->map.livelihood[r.cell] = r.livelihood;
                     s->map.staple[r.cell] = r.staple;
+                    s->map.top_language[r.cell] = r.language;
+                    s->map.top_family[r.cell] = st.languages[r.language].family;
                 }
         }
         s->settlements = st.settlements;
+        s->culture_list = st.cultures;
+        s->culture_traits = st.culture_traits;
+        s->languages = st.languages;
+        s->changes = st.sound_changes;
+        s->religions = st.religions;
+        s->seed = st.seed;
         s->events = st.events;
         s->cultures = st.cultures.size();
         s->global = st.global;
@@ -306,6 +323,8 @@ int main(int argc, char** argv) {
             ImGui::End();
         } else {
             auto snap = runner->snapshot();
+            const NameBook names(*world, snap->seed, snap->culture_list, snap->languages, snap->changes, snap->settlements,
+                                 snap->religions);
             if (snap->version != drawn_version || mode != drawn_mode) {
                 map->render(mode, snap->map, rgba);
                 glBindTexture(GL_TEXTURE_2D, tex);
@@ -452,10 +471,19 @@ int main(int argc, char** argv) {
                               std::clamp(scale, 0.6f, 3.0f);
                     float xs[4];
                     const int n = screen_xs(x, xs, 4);
+                    std::string label;
+                    if (view_zoom >= 3.0f) {   // names when zoomed in
+                        const uint32_t speaker = st.culture < snap->culture_list.size() ? snap->culture_list[st.culture].language : 0xFFFFFFFFu;
+                        label = names.settlement(uint32_t(&st - snap->settlements.data()), speaker);
+                    }
                     for (int i = 0; i < n; ++i) {
                         ImVec2 p(xs[i], sy(y));
                         dl->AddCircleFilled(p, r + 1.0f, IM_COL32(0, 0, 0, 200));
                         dl->AddCircleFilled(p, r, IM_COL32(255, 245, 220, 255));
+                        if (!label.empty()) {
+                            dl->AddText(ImVec2(p.x + r + 4, p.y - 7), IM_COL32(0, 0, 0, 220), label.c_str());
+                            dl->AddText(ImVec2(p.x + r + 3, p.y - 8), IM_COL32(255, 250, 235, 255), label.c_str());
+                        }
                     }
                 }
             }
@@ -489,7 +517,7 @@ int main(int argc, char** argv) {
             }
             // Legend: what this map mode's colours mean, in the bottom-left corner.
             if (show_legend) {
-                const Legend L = map_legend(mode, snap->map, *world);
+                const Legend L = map_legend(mode, snap->map, *world, &names);
                 const float pad = 8.0f, line = ImGui::GetTextLineHeightWithSpacing(), sq = ImGui::GetTextLineHeight() - 2;
                 float wdt = ImGui::CalcTextSize(L.title.c_str()).x;
                 const float bar_w = 240.0f, bar_h = 12.0f;
@@ -613,8 +641,9 @@ int main(int argc, char** argv) {
                 float people = c < snap->map.pop.size() ? snap->map.pop[c] : 0.0f;
                 float food = c < snap->map.capacity.size() ? snap->map.capacity[c] : 0.0f;
                 ImGui::Text("People         %.0f (wild food alone could feed %.0f)", people, food);
-                if (ImGui::BeginTable("groups", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
+                if (ImGui::BeginTable("groups", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
                     ImGui::TableSetupColumn("Culture");
+                    ImGui::TableSetupColumn("Speaks");
                     ImGui::TableSetupColumn("Way of life");
                     ImGui::TableSetupColumn("People");
                     ImGui::TableSetupColumn("Stores");
@@ -624,7 +653,9 @@ int main(int argc, char** argv) {
                         if (gr.cell != c) continue;
                         ImGui::TableNextRow();
                         ImGui::TableNextColumn();
-                        ImGui::Text("%u", gr.culture);
+                        ImGui::TextUnformatted(names.culture(gr.culture).c_str());
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(names.language(gr.language).c_str());
                         ImGui::TableNextColumn();
                         if (gr.staple >= 0) ImGui::Text("%s (%s)", livelihood_name(gr.livelihood), species_name(w, uint32_t(gr.staple)));
                         else ImGui::TextUnformatted(livelihood_name(gr.livelihood));
@@ -644,9 +675,46 @@ int main(int argc, char** argv) {
                 }
                 ImGui::TextWrapped("Known here: %s", ks.empty() ? "nothing domesticated" : ks.c_str());
                 for (const Settlement& st : snap->settlements)
-                    if (st.alive && st.cell == c)
-                        ImGui::Text("Settlement %d: about %.0f people (founded %s)", int(&st - snap->settlements.data()),
-                                    st.pop, format_year(st.founded).c_str());
+                    if (st.alive && st.cell == c) {
+                        const uint32_t id = uint32_t(&st - snap->settlements.data());
+                        const uint32_t speaker = st.culture < snap->culture_list.size() ? snap->culture_list[st.culture].language : 0xFFFFFFFFu;
+                        ImGui::Text("%s (\"%s\"): about %.0f people, founded %s", names.settlement(id, speaker).c_str(),
+                                    names.settlement_meaning(id).c_str(), st.pop, format_year(st.founded).c_str());
+                    }
+                // The largest culture here: who they are.
+                const GroupRow* top = nullptr;
+                for (const GroupRow& gr : snap->groups)
+                    if (gr.cell == c && (!top || gr.pop > top->pop)) top = &gr;
+                if (top && top->culture < snap->culture_list.size()) {
+                    const Culture& cu = snap->culture_list[top->culture];
+                    ImGui::Separator();
+                    ImGui::Text("The %s (\"%s\")", names.culture(top->culture).c_str(), names.culture_meaning(top->culture).c_str());
+                    ImGui::Text("  %.0f people, since %s%s%s", cu.pop, format_year(cu.founded).c_str(),
+                                cu.parent ? ", from the " : "", cu.parent ? names.culture(cu.parent - 1).c_str() : "");
+                    // The traits that stand out most.
+                    const float* t = &snap->culture_traits[size_t(top->culture) * kTraits];
+                    int order[kTraits];
+                    for (int k = 0; k < kTraits; ++k) order[k] = k;
+                    std::sort(order, order + kTraits, [&](int a, int b) { return std::fabs(t[a]) > std::fabs(t[b]); });
+                    std::string traits;
+                    for (int k = 0; k < 4; ++k) {
+                        if (std::fabs(t[order[k]]) < 0.15f) break;
+                        if (!traits.empty()) traits += ", ";
+                        traits += std::string(std::fabs(t[order[k]]) > 0.5f ? "very " : "") + trait_name(order[k], t[order[k]] > 0);
+                    }
+                    ImGui::TextWrapped("  Ways: %s", traits.empty() ? "unremarkable" : traits.c_str());
+                    const uint32_t lang = cu.language;
+                    ImGui::Text("  Speaks %s, of the %s family", names.language(lang).c_str(), names.family(lang).c_str());
+                    std::string words;
+                    for (uint16_t k : {uint16_t(C_WATER), uint16_t(C_SUN), uint16_t(C_MOTHER), uint16_t(C_FIRE), uint16_t(C_GOD)}) {
+                        if (!words.empty()) words += ", ";
+                        words += spell(names.lexicon().word(lang, k)) + " \"" + concept_gloss(k) + "\"";
+                    }
+                    ImGui::TextWrapped("  Words: %s", words.c_str());
+                    if (cu.religion < snap->religions.size())
+                        ImGui::Text("  Worships %s, %s (\"%s\")", names.god(cu.religion).c_str(),
+                                    religion_kind_name(snap->religions[cu.religion].kind), names.god_meaning(cu.religion).c_str());
+                }
             } else {
                 ImGui::TextDisabled("Hover over the map");
             }
@@ -666,6 +734,14 @@ int main(int argc, char** argv) {
             for (int k = 0; k < LV_COUNT; ++k)
                 ImGui::Text("  %-22s %6.2f M", livelihood_name(uint8_t(k)), snap->stats.by_livelihood[k] / 1e6);
             ImGui::Text("Settlements %zu, species domesticated %d", snap->stats.settlements_alive, snap->stats.domesticated);
+            {
+                size_t langs = 0, fams = 0;
+                std::vector<uint8_t> fam(snap->languages.size(), 0);
+                for (const Language& l : snap->languages)
+                    if (l.speakers > 0) { ++langs; fam[l.family] = 1; }
+                for (uint8_t f : fam) fams += f;
+                ImGui::Text("Languages %zu spoken, in %zu families", langs, fams);
+            }
             ImGui::End();
 
             // --- New game
@@ -730,7 +806,7 @@ int main(int argc, char** argv) {
                 while (clip.Step())
                     for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) {
                         const Event& e = snap->events[size_t(shown[size_t(r)])];
-                        std::string line = format_year(e.year) + "  " + describe_event(e, *world);
+                        std::string line = format_year(e.year) + "  " + describe_event(e, *world, &names);
                         ImGui::PushID(shown[size_t(r)]);
                         if (ImGui::Selectable(line.c_str(), selected_event == shown[size_t(r)])) selected_event = shown[size_t(r)];
                         ImGui::PopID();
@@ -745,7 +821,7 @@ int main(int argc, char** argv) {
                     for (int depth = 0; e && depth < 12; ++depth) {
                         if (depth) { ImGui::Indent(12.0f); indent += 12.0f; }
                         ImGui::TextWrapped("%s  %s: %s", format_year(e->year).c_str(), event_type_name(e->type),
-                                           describe_event(*e, *world).c_str());
+                                           describe_event(*e, *world, &names).c_str());
                         e = e->cause && e->cause <= snap->events.size() ? &snap->events[e->cause - 1] : nullptr;
                     }
                     if (indent > 0) ImGui::Unindent(indent);

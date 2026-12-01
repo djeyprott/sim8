@@ -14,6 +14,7 @@
 #include <thread>
 
 #include "sim/simulation.h"
+#include "sim/names.h"
 #include "sim/stats.h"
 
 using namespace sim8;
@@ -65,7 +66,16 @@ int main(int argc, char** argv) {
             std::printf("%-10s glacial %.2f monsoon %+.2f sea %+6.1f m  pop %6.2f M  [", format_year(sim.year()).c_str(),
                         g.glacial, g.monsoon, g.sea_level, p.world / 1e6);
             for (int c = 0; c < CT_COUNT; ++c) std::printf(" %s %.2f", continent_name(c), p.by_continent[c] / 1e6);
-            std::printf(" ]  Europe farming %2.0f%%", 100 * p.farmers_by_continent[CT_EUROPE] / std::max(1.0, p.by_continent[CT_EUROPE]));
+            {
+                size_t langs = 0;
+                std::vector<uint8_t> fam(sim.state().languages.size(), 0);
+                for (const Language& l : sim.state().languages)
+                    if (l.speakers > 0) { ++langs; fam[l.family] = 1; }
+                size_t fams = 0;
+                for (uint8_t f : fam) fams += f;
+                std::printf(" ]  languages %zu families %zu  splits %zu", langs, fams, p.events_by_type[EV_CULTURE_SPLIT]);
+            }
+            std::printf("  Europe farming %2.0f%%", 100 * p.farmers_by_continent[CT_EUROPE] / std::max(1.0, p.by_continent[CT_EUROPE]));
             std::printf("  farm %.2f herd %.2f fish %.2f M  domesticated %d  settlements %zu  cultures %zu  "
                         "migrations %zu\n", p.by_livelihood[LV_FARMING] / 1e6, p.by_livelihood[LV_HERDING] / 1e6,
                         p.by_livelihood[LV_AQUATIC] / 1e6, p.domesticated, p.settlements_alive, p.cultures_alive,
@@ -90,8 +100,10 @@ int main(int argc, char** argv) {
                         (unsigned long long)s.runs, s.runs ? s.total_ms / s.runs : 0.0, s.total_ms);
         if (std::getenv("SIM8_EVENTS")) {
             int want = std::atoi(std::getenv("SIM8_EVENTS"));
+            NameBook names(sim);
             for (const Event& e : sim.state().events)
-                if (e.type == want) std::printf("  %s  %s\n", format_year(e.year).c_str(), describe_event(e, world).c_str());
+                if (e.type == want || want < 0)
+                    std::printf("  %s  %s\n", format_year(e.year).c_str(), describe_event(e, world, &names).c_str());
         }
         if (!save_path.empty()) {
             sim.save(save_path);

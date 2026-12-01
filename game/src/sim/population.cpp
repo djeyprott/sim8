@@ -107,7 +107,8 @@ const char* livelihood_name(uint8_t lv) {
     }
 }
 
-uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8_t livelihood, uint64_t known) {
+uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8_t livelihood, uint64_t known,
+                               uint32_t language, const float* dev) {
     Groups& g = state_.groups;
     uint32_t i;
     if (!g.free.empty()) {
@@ -124,6 +125,8 @@ uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8
         g.staple.push_back(-1);
         g.known.push_back(0);
         g.last_famine.push_back(0);
+        g.language.push_back(0);
+        g.dev.resize(g.dev.size() + kTraits, 0.0f);
     }
     g.cell[i] = cell;
     g.culture[i] = culture;
@@ -134,6 +137,8 @@ uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8
     g.staple[i] = -1;
     g.known[i] = known;
     g.last_famine[i] = 0;
+    g.language[i] = language;
+    for (int k = 0; k < kTraits; ++k) g.dev[size_t(i) * kTraits + k] = dev ? dev[k] : 0.0f;
     if (group_next_.size() < g.pop.size()) group_next_.resize(g.pop.size(), kNone);
     if (!cell_head_.empty()) {
         group_next_[i] = cell_head_[cell];
@@ -257,12 +262,13 @@ void Simulation::population_init() {
         }
         float p = float(pop_.start_fill) * state_.capacity[c];
         if (p < 1.0f) continue;
-        uint32_t g = new_group(c, uint32_t(r), p, cell_aquatic_[c], species_.start_known());
+        uint32_t g = new_group(c, uint32_t(r), p, cell_aquatic_[c], species_.start_known(), 0);
         state_.groups.stores[g] = 0.5f * float(pop_.store_years) * p;
     }
     for (uint32_t c = 0; c < n; ++c)
         if (reached[c] && !state_.settled_landmass[c]) mark_landmass(c);
     state_.dom_progress.assign(state_.cultures.size() * 64, 0.0f);
+    culture_init();
 }
 
 void Simulation::population_year() {
@@ -631,7 +637,9 @@ void Simulation::population_year() {
                 return;
             }
             if (largest == kNone && mv.amount < 2.0f) { G.pop[mv.group] += mv.amount; return; }  // too few to settle
-            uint32_t g = new_group(mv.to, culture, mv.amount, lv, known);
+            float dev[kTraits];
+            std::copy_n(&G.dev[size_t(mv.group) * kTraits], kTraits, dev);
+            uint32_t g = new_group(mv.to, culture, mv.amount, lv, known, G.language[mv.group], dev);
             arrive(g, mv.to, 0);
             return;
         }
@@ -649,17 +657,11 @@ void Simulation::population_year() {
         e.cause = cause;
         e.flags = lv;
         uint32_t ev = log_event(e);
-        Culture cu;
-        cu.parent = culture + 1;
-        cu.origin_cell = mv.to;
-        cu.founded = int32_t(yr);
-        cu.cause = ev;
-        cu.flags = state_.cultures[culture].flags;
-        state_.cultures.push_back(cu);
-        state_.dom_progress.resize(state_.cultures.size() * 64, 0.0f);
-        std::copy_n(state_.dom_progress.begin() + ptrdiff_t(culture) * 64, 64,
-                    state_.dom_progress.begin() + ptrdiff_t(e.culture2) * 64);
-        uint32_t g = new_group(mv.to, e.culture2, mv.amount, lv, known);
+        float t[kTraits];
+        for (int k = 0; k < kTraits; ++k)
+            t[k] = std::clamp(state_.culture_traits[size_t(culture) * kTraits + k] + G.dev[size_t(mv.group) * kTraits + k], -1.0f, 1.0f);
+        const uint32_t nc = new_culture(culture + 1, mv.to, ev, t, lv);
+        uint32_t g = new_group(mv.to, nc, mv.amount, lv, known, state_.cultures[nc].language);
         arrive(g, mv.to, ev);
     });
 
@@ -672,6 +674,10 @@ void Simulation::population_year() {
                 const uint32_t keep = std::min(a, b), drop = std::max(a, b);
                 G.stores[keep] += G.stores[drop];
                 G.stress[keep] = (G.stress[keep] * G.pop[keep] + G.stress[drop] * G.pop[drop]) / (G.pop[keep] + G.pop[drop]);
+                const float wk = G.pop[keep] / (G.pop[keep] + G.pop[drop]);
+                for (int k = 0; k < kTraits; ++k)
+                    G.dev[size_t(keep) * kTraits + k] = wk * G.dev[size_t(keep) * kTraits + k] + (1 - wk) * G.dev[size_t(drop) * kTraits + k];
+                if (G.pop[drop] > G.pop[keep]) G.language[keep] = G.language[drop];
                 G.pop[keep] += G.pop[drop];
                 G.known[keep] |= G.known[drop];
                 G.pop[drop] = 0;   // freed below
@@ -779,6 +785,7 @@ void Simulation::settlements_year(const std::vector<float>& settled, const std::
             st.culture = top[c];
             st.founded = int32_t(yr);
             st.pop = st.peak = largest;
+            name_settlement(st);
             state_.settlements.push_back(st);
             Event e;
             e.year = int32_t(yr);

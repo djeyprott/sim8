@@ -10,6 +10,7 @@
 namespace sim8 {
 
 struct World;
+class NameBook;
 
 enum EventType : uint16_t {
     EV_DROUGHT = 1,        // megadrought begins: cell = centre, amount = severity (log rainfall), amount2 = radius km, culture = years
@@ -25,7 +26,11 @@ enum EventType : uint16_t {
     EV_HERDING_BEGINS = 11,// a culture's first herders: cell, culture, culture2 = animal bit
     EV_SETTLEMENT_FOUNDED = 12,   // cell, culture, culture2 = settlement id, amount = people
     EV_SETTLEMENT_ABANDONED = 13, // cell, culture, culture2 = settlement id, amount = peak people
-    EV_TYPE_COUNT = 14,
+    EV_CULTURE_SPLIT = 14,    // cell, culture = parent, culture2 = the new culture
+    EV_CULTURE_ENDS = 15,     // culture, culture2 = absorbed into (+1, 0 = unknown), amount = peak people
+    EV_LANGUAGE_SWITCH = 16,  // culture, culture2 = the language it adopts, cell2 = the one it gives up
+    EV_LANGUAGE_DIED = 17,    // culture2 = the language, amount = peak speakers
+    EV_TYPE_COUNT = 18,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).
@@ -42,8 +47,8 @@ struct Event {
 static_assert(sizeof(Event) == 40, "Event must stay 40 bytes with no padding");
 
 const char* event_type_name(uint16_t type);
-// One line of plain description (no names yet: cultures are numbers until Phase 5).
-std::string describe_event(const Event& e, const World& world);
+// One line of plain description; with a NameBook, cultures, languages and settlements are named.
+std::string describe_event(const Event& e, const World& world, const NameBook* names = nullptr);
 // Name of a domesticated species (what it becomes), from the world's species list.
 const char* species_name(const World& world, uint32_t bit);
 

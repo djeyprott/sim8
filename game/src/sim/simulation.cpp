@@ -30,6 +30,7 @@ Simulation::Simulation(const World& world, uint64_t seed, int threads, ClimatePa
     climate_init();
     scheduler_.add("climate", 12, 0, [this] { climate_year(); });
     scheduler_.add("population", 12, 0, [this] { population_year(); });
+    scheduler_.add("culture", 60, 0, [this] { culture_step(); });   // every 5 years
     climate_year();      // the climate of the first year
     population_init();   // people at 10,000 BCE
 }
@@ -359,6 +360,8 @@ uint64_t Simulation::hash() const {
     h.vec(g.staple);
     h.vec(g.known);
     h.vec(g.last_famine);
+    h.vec(g.language);
+    h.vec(g.dev);
     h.vec(g.free);
     h.vec(state_.cultures);
     h.vec(state_.capacity);
@@ -366,6 +369,10 @@ uint64_t Simulation::hash() const {
     h.vec(state_.dom_progress);
     h.value(state_.world_domesticated);
     h.vec(state_.settlements);
+    h.vec(state_.culture_traits);
+    h.vec(state_.languages);
+    h.vec(state_.sound_changes);
+    h.vec(state_.religions);
     h.vec(state_.events);
     if (hash_extra) hash_extra(h);
     return h.h;
@@ -401,6 +408,8 @@ void Simulation::save(const std::string& path) const {
     w.put("GLIV", g.livelihood);
     w.put("GSTA", g.staple);
     w.put("GKNO", g.known);
+    w.put("GLAN", g.language);
+    w.put("GDEV", g.dev);
     w.put("GFAM", g.last_famine);
     w.put("GFRE", g.free);
     w.put("CULT", state_.cultures);
@@ -409,6 +418,10 @@ void Simulation::save(const std::string& path) const {
     w.put("DPRG", state_.dom_progress);
     w.put_value("WDOM", state_.world_domesticated);
     w.put("STLM", state_.settlements);
+    w.put("CTRT", state_.culture_traits);
+    w.put("LANG", state_.languages);
+    w.put("SNDC", state_.sound_changes);
+    w.put("RELG", state_.religions);
     w.put("EVNT", state_.events);
     w.write(path, kSaveMagic, kSaveVersion);
 }
@@ -445,6 +458,8 @@ void Simulation::load(const std::string& path) {
     s.groups.livelihood = r.get<uint8_t>("GLIV");
     s.groups.staple = r.get<int8_t>("GSTA");
     s.groups.known = r.get<uint64_t>("GKNO");
+    s.groups.language = r.get<uint32_t>("GLAN");
+    s.groups.dev = r.get<float>("GDEV");
     s.groups.last_famine = r.get<uint32_t>("GFAM");
     s.groups.free = r.get<uint32_t>("GFRE");
     s.cultures = r.get<Culture>("CULT");
@@ -453,6 +468,10 @@ void Simulation::load(const std::string& path) {
     s.dom_progress = r.get<float>("DPRG");
     s.world_domesticated = r.get_value<uint64_t>("WDOM");
     s.settlements = r.get<Settlement>("STLM");
+    s.culture_traits = r.get<float>("CTRT");
+    s.languages = r.get<Language>("LANG");
+    s.sound_changes = r.get<SoundChange>("SNDC");
+    s.religions = r.get<Religion>("RELG");
     s.events = r.get<Event>("EVNT");
     std::vector<double> settings = r.get<double>("CSET");
     if (settings.size() >= 2) {   // the game's climate settings travel with the save

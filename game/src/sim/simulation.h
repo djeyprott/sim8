@@ -18,12 +18,13 @@
 #include "sim/climate.h"
 #include "sim/events.h"
 #include "sim/farming.h"
+#include "sim/language.h"
 #include "world/world.h"
 
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 4;
+constexpr uint32_t kSaveVersion = 5;
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -87,7 +88,8 @@ struct PopulationParams {
     double domestication_pace = 0.4;     // multiplies every species' progress (calibration)
     double settled_density = 0.10;       // wild food per km^2 at which foragers can stay put (for domestication)
     double settlement_size = 1000;       // a village this big becomes a named settlement
-    double settlement_primacy = 0.5;     // how much the largest village stands out (raised by later phases)
+    double settlement_primacy = 0.5;
+    double culture_split_distance = 0.9; // trait distance at which part of a culture becomes its own     // how much the largest village stands out (raised by later phases)
     double settlement_lost = 400;        // and is abandoned below this
 };
 
@@ -109,20 +111,44 @@ struct Oscillator {
     uint32_t pad = 0;
 };
 
-struct Culture {            // a stub until Phase 5: who descends from whom
+struct Culture {            // 44 bytes, no padding (saved and hashed raw)
     uint32_t parent = 0;    // id + 1, 0 = one of the starting cultures
     uint32_t origin_cell = 0;
     int32_t founded = 0;    // year
     uint32_t cause = 0;     // event index + 1
     uint32_t flags = 0;     // CF_* below
+    uint32_t language = 0;  // primary language
+    uint32_t religion = 0;  // folk religion
+    uint16_t name_a = 0, name_b = 0;   // what its name means (concepts; name_b = C_COUNT for none)
+    float pop = 0, peak = 0;
+    uint32_t absorbed_by = 0;          // index + 1 of the culture that last took in its people
 };
-enum CultureFlags : uint32_t { CF_FARMED = 1, CF_HERDED = 2 };
+enum CultureFlags : uint32_t { CF_FARMED = 1, CF_HERDED = 2, CF_ENDED = 4 };
 
-struct Settlement {         // a village or town past ~1,000 people (24 bytes, no padding)
+// Culture trait axes (design doc: "Culture"), each from -1 to +1.
+enum Trait : int {
+    T_KINSHIP, T_DESCENT, T_HIERARCHY, T_MARTIAL, T_MOBILITY, T_OPENNESS, T_RELIGIOSITY, T_GENDER, T_ORDER, T_TRADE,
+    T_INNOVATION, kTraits
+};
+const char* trait_name(int t, bool high);   // "clan and lineage" / "nuclear family"
+
+enum ReligionKind : uint16_t { RK_SPIRITS, RK_SEA, RK_RIVER, RK_EARTH, RK_SKY, RK_SUN, RK_COUNT };
+struct Religion {          // a folk religion (16 bytes): it follows its culture
+    uint32_t parent = 0;   // index + 1
+    uint32_t culture = 0;
+    int32_t founded = 0;
+    uint16_t kind = 0, god_a = 0;   // the chief god: kind decides its domain; god_a its epithet concept
+};
+const char* religion_kind_name(uint16_t kind);   // "the sky father"
+
+struct Settlement {         // a village or town past ~1,000 people (36 bytes, no padding)
     uint32_t cell = 0, culture = 0;
     int32_t founded = 0;
     float pop = 0, peak = 0;
     uint32_t alive = 1;
+    uint16_t name_a = 0, name_b = 0;   // what its name means
+    uint32_t name_language = 0;        // the language it was named in
+    int32_t name_year = 0;
 };
 
 enum Livelihood : uint8_t { LV_FORAGING = 0, LV_AQUATIC = 1, LV_FARMING = 2, LV_HERDING = 3, LV_COUNT = 4 };
@@ -135,6 +161,8 @@ struct Groups {
     std::vector<uint8_t> livelihood;
     std::vector<int8_t> staple;          // best crop (farmers) or animal (herders) this year, -1 none
     std::vector<uint64_t> known;         // domesticated species this group knows (SPCM bits)
+    std::vector<uint32_t> language;      // the language it speaks (usually its culture's)
+    std::vector<float> dev;              // kTraits per group: how far it has drifted from its culture
     std::vector<uint32_t> last_famine;   // event index + 1
     std::vector<uint32_t> free;          // free slots, used last-in first-out
     size_t slots() const { return pop.size(); }
@@ -164,6 +192,10 @@ struct SimState {
     std::vector<float> dom_progress;                  // per culture x 64 species: progress toward domestication
     uint64_t world_domesticated = 0;                  // species domesticated anywhere so far
     std::vector<Settlement> settlements;
+    std::vector<float> culture_traits;                // kTraits per culture: its average
+    std::vector<Language> languages;
+    std::vector<SoundChange> sound_changes;
+    std::vector<Religion> religions;
 
     std::vector<Event> events;
 };
@@ -198,6 +230,8 @@ public:
     const FarmParams& farm_params() const { return farm_; }
     size_t live_groups() const;
 
+    Lexicon lexicon() const { return Lexicon(state_.seed, &state_.languages, &state_.sound_changes); }
+
     // Per-cell totals (for maps and statistics).
     void cell_totals(std::vector<float>& pop, std::vector<uint32_t>& top_culture) const;
 
@@ -216,7 +250,16 @@ private:
     void compute_capacity();
     float cell_capacity(uint32_t c, bool* aquatic) const;
     uint32_t log_event(const Event& e);       // returns index + 1
-    uint32_t new_group(uint32_t cell, uint32_t culture, float pop, uint8_t livelihood, uint64_t known);
+    uint32_t new_group(uint32_t cell, uint32_t culture, float pop, uint8_t livelihood, uint64_t known,
+                       uint32_t language, const float* dev = nullptr);
+    // Culture, language and religion (culture.cpp)
+    void culture_init();
+    void culture_step();                                   // every 5 years
+    uint32_t new_culture(uint32_t parent, uint32_t cell, uint32_t cause, const float* traits, uint8_t livelihood);
+    uint32_t new_language(uint32_t parent, uint32_t culture, int rules);
+    uint32_t new_religion(uint32_t parent, uint32_t culture, uint8_t livelihood, uint32_t cell);
+    void name_culture(uint32_t culture, uint32_t cell, uint8_t livelihood);
+    void name_settlement(Settlement& st);
     void domestication_year(const std::vector<float>& best);
     void settlements_year(const std::vector<float>& settled, const std::vector<uint32_t>& top_culture);
     void arrive(uint32_t group, uint32_t cell, uint32_t event);   // landmass bookkeeping for a new group

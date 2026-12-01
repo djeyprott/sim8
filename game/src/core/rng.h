@@ -51,6 +51,9 @@ enum SystemId : uint32_t {
     SYS_GLOBAL_CLIMATE = 8,
     SYS_DOMESTICATION = 9,
     SYS_LEARNING = 10,
+    SYS_LANGUAGE = 11,
+    SYS_CULTURE = 12,
+    SYS_RELIGION = 13,
     SYS_TEST = 1000,
 };
 

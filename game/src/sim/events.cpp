@@ -1,8 +1,10 @@
 #include "sim/events.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 
+#include "sim/names.h"
 #include "world/world.h"
 
 namespace sim8 {
@@ -22,6 +24,10 @@ const char* event_type_name(uint16_t type) {
         case EV_HERDING_BEGINS: return "First herders";
         case EV_SETTLEMENT_FOUNDED: return "Settlement founded";
         case EV_SETTLEMENT_ABANDONED: return "Settlement abandoned";
+        case EV_CULTURE_SPLIT: return "New culture";
+        case EV_CULTURE_ENDS: return "Culture ends";
+        case EV_LANGUAGE_SWITCH: return "Language switch";
+        case EV_LANGUAGE_DIED: return "Language dies";
         default: return "Event";
     }
 }
@@ -42,30 +48,39 @@ const char* species_name(const World& w, uint32_t bit) {
     return "?";
 }
 
-std::string describe_event(const Event& e, const World& w) {
-    char b[256];
+std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
+    char b[320];
+    // "the Akhtu" with names, "culture 12" without.
+    auto cul = [&](uint32_t c) { return nb ? "the " + nb->culture(c) : "culture " + std::to_string(c); };
+    auto Cul = [&](uint32_t c) {
+        std::string s = cul(c);
+        if (!s.empty()) s[0] = char(std::toupper(static_cast<unsigned char>(s[0])));
+        return s;
+    };
+    auto lang = [&](uint32_t l) { return nb ? nb->language(l) : "language " + std::to_string(l); };
+    auto town = [&](uint32_t s) { return nb ? nb->settlement(s) + " (\"" + nb->settlement_meaning(s) + "\")"
+                                            : "settlement " + std::to_string(s); };
+    const std::string at = where(w, e.cell);
     switch (e.type) {
         case EV_DROUGHT:
         case EV_WET_ERA:
             std::snprintf(b, sizeof b, "%s around %s: rainfall %+.0f%% across %.0f km, for about %u years",
-                          event_type_name(e.type), where(w, e.cell).c_str(), (std::exp(e.amount) - 1) * 100,
-                          2 * e.amount2, e.culture);
+                          event_type_name(e.type), at.c_str(), (std::exp(e.amount) - 1) * 100, 2 * e.amount2, e.culture);
             break;
         case EV_VOLCANIC_WINTER:
-            std::snprintf(b, sizeof b, "Eruption at %s: the next summers are %.1f C colder", where(w, e.cell).c_str(),
-                          e.amount);
+            std::snprintf(b, sizeof b, "Eruption at %s: the next summers are %.1f C colder", at.c_str(), e.amount);
             break;
         case EV_FAMINE:
-            std::snprintf(b, sizeof b, "Famine at %s: %.0f of culture %u died (%.0f%%)", where(w, e.cell).c_str(),
-                          e.amount, e.culture, e.amount2 * 100);
+            std::snprintf(b, sizeof b, "Famine at %s: %.0f of %s died (%.0f%%)", at.c_str(), e.amount, cul(e.culture).c_str(),
+                          e.amount2 * 100);
             break;
         case EV_MIGRATION:
-            std::snprintf(b, sizeof b, "%.0f people of culture %u left %s for %s and became culture %u", e.amount,
-                          e.culture, where(w, e.cell).c_str(), where(w, e.cell2).c_str(), e.culture2);
+            std::snprintf(b, sizeof b, "%.0f people of %s left %s for %s and became %s", e.amount, cul(e.culture).c_str(),
+                          at.c_str(), where(w, e.cell2).c_str(), cul(e.culture2).c_str());
             break;
         case EV_ISLAND_SETTLED:
-            std::snprintf(b, sizeof b, "First people reach the land at %s (culture %u, %.0f people)",
-                          where(w, e.cell).c_str(), e.culture, e.amount);
+            std::snprintf(b, sizeof b, "First people reach the land at %s (%s, %.0f people)", at.c_str(),
+                          cul(e.culture).c_str(), e.amount);
             break;
         case EV_CLIMATE_SHIFT:
             std::snprintf(b, sizeof b, "Abrupt %s: the world turns %s for about %u years",
@@ -78,24 +93,44 @@ std::string describe_event(const Event& e, const World& w) {
                           e.amount);
             break;
         case EV_DOMESTICATION:
-            std::snprintf(b, sizeof b, "Culture %u domesticates %s at %s%s", e.culture, species_name(w, e.culture2),
-                          where(w, e.cell).c_str(), e.flags & 1 ? " (the first anywhere)" : "");
+            std::snprintf(b, sizeof b, "%s domesticate %s at %s%s", Cul(e.culture).c_str(), species_name(w, e.culture2),
+                          at.c_str(), e.flags & 1 ? " (the first anywhere)" : "");
             break;
         case EV_FARMING_BEGINS:
-            std::snprintf(b, sizeof b, "Culture %u takes up farming (%s) at %s", e.culture, species_name(w, e.culture2),
-                          where(w, e.cell).c_str());
+            std::snprintf(b, sizeof b, "%s take up farming (%s) at %s", Cul(e.culture).c_str(), species_name(w, e.culture2),
+                          at.c_str());
             break;
         case EV_HERDING_BEGINS:
-            std::snprintf(b, sizeof b, "Culture %u takes up herding (%s) at %s", e.culture, species_name(w, e.culture2),
-                          where(w, e.cell).c_str());
+            std::snprintf(b, sizeof b, "%s take up herding (%s) at %s", Cul(e.culture).c_str(), species_name(w, e.culture2),
+                          at.c_str());
             break;
         case EV_SETTLEMENT_FOUNDED:
-            std::snprintf(b, sizeof b, "Settlement %u of culture %u grows past %.0f people at %s", e.culture2, e.culture,
-                          e.amount, where(w, e.cell).c_str());
+            std::snprintf(b, sizeof b, "%s of %s grows past %.0f people at %s", town(e.culture2).c_str(),
+                          cul(e.culture).c_str(), e.amount, at.c_str());
             break;
         case EV_SETTLEMENT_ABANDONED:
-            std::snprintf(b, sizeof b, "Settlement %u of culture %u at %s is abandoned (it once had %.0f people)",
-                          e.culture2, e.culture, where(w, e.cell).c_str(), e.amount);
+            std::snprintf(b, sizeof b, "%s at %s is abandoned (it once had %.0f people)", town(e.culture2).c_str(),
+                          at.c_str(), e.amount);
+            break;
+        case EV_CULTURE_SPLIT:
+            std::snprintf(b, sizeof b, "%.0f people of %s around %s grow apart and become %s%s", e.amount,
+                          cul(e.culture).c_str(), at.c_str(), cul(e.culture2).c_str(),
+                          nb ? (" (\"" + nb->culture_meaning(e.culture2) + "\")").c_str() : "");
+            break;
+        case EV_CULTURE_ENDS:
+            if (e.culture2)
+                std::snprintf(b, sizeof b, "%s are no more: the last of them have become %s (at their height %.0f people)",
+                              Cul(e.culture).c_str(), cul(e.culture2 - 1).c_str(), e.amount);
+            else
+                std::snprintf(b, sizeof b, "%s are no more (at their height %.0f people)", Cul(e.culture).c_str(), e.amount);
+            break;
+        case EV_LANGUAGE_SWITCH:
+            std::snprintf(b, sizeof b, "%s now speak %s instead of %s", Cul(e.culture).c_str(), lang(e.culture2).c_str(),
+                          lang(e.cell2).c_str());
+            break;
+        case EV_LANGUAGE_DIED:
+            std::snprintf(b, sizeof b, "The %s language dies out (once spoken by %.0f people)", lang(e.culture2).c_str(),
+                          e.amount);
             break;
         default: std::snprintf(b, sizeof b, "Event %u", e.type);
     }

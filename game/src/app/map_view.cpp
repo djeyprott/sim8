@@ -1,4 +1,5 @@
 #include "app/map_view.h"
+#include "sim/names.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +13,8 @@ const char* map_mode_name(MapMode m) {
         case MapMode::Terrain: return "Terrain";
         case MapMode::Population: return "Population";
         case MapMode::Cultures: return "Cultures";
+        case MapMode::Languages: return "Languages";
+        case MapMode::Families: return "Language families";
         case MapMode::Livelihood: return "Ways of life";
         case MapMode::Crops: return "Crops & herds";
         case MapMode::Food: return "Wild food";
@@ -118,6 +121,11 @@ const KeyColour kCropColours[] = {
     {"llama & alpaca", {0.95f, 0.70f, 0.85f}}, {"yak", {0.25f, 0.25f, 0.35f}},
     {"reindeer", {0.55f, 0.75f, 0.95f}},
 };
+Rgb id_colour(uint32_t id, uint64_t salt, float lo) {
+    uint64_t h = mix64(uint64_t(id) * 0x9E3779B97F4A7C15ull + salt);
+    const float span = 0.95f - lo;
+    return {lo + span * ((h & 255) / 255.0f), lo + span * (((h >> 8) & 255) / 255.0f), lo + span * (((h >> 16) & 255) / 255.0f)};
+}
 const World* g_colour_world = nullptr;   // set by render/legend, for key lookups
 Rgb crop_colour(int staple) {
     if (g_colour_world && staple >= 0 && size_t(staple) < g_colour_world->species_keys.size()) {
@@ -196,6 +204,13 @@ void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba)
                 }
                 break;
             }
+            case MapMode::Languages:
+            case MapMode::Families: {
+                const std::vector<uint32_t>& v = mode == MapMode::Languages ? d.top_language : d.top_family;
+                uint32_t k = c < v.size() ? v[c] : 0xFFFFFFFFu;
+                col[c] = k == 0xFFFFFFFFu ? kNobody : id_colour(k, mode == MapMode::Languages ? 17 : 29, 0.25f);
+                break;
+            }
             case MapMode::Cultures: {
                 uint32_t k = c < d.top_culture.size() ? d.top_culture[c] : 0xFFFFFFFFu;
                 if (k == 0xFFFFFFFFu) {
@@ -229,7 +244,7 @@ void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba)
     }
 }
 
-Legend map_legend(MapMode mode, const MapData& d, const World& w) {
+Legend map_legend(MapMode mode, const MapData& d, const World& w, const NameBook* names) {
     Legend L;
     g_colour_world = &w;
     auto grad = [&](const Rgb* stops, int n, std::initializer_list<const char*> labels) {
@@ -257,6 +272,30 @@ Legend map_legend(MapMode mode, const MapData& d, const World& w) {
             sw(kNobody, "nobody");
             L.note = pale;
             break;
+        case MapMode::Languages:
+            L.title = "Languages";
+            L.note = "Each colour is one language (of the largest group).";
+            sw(kNobody, "nobody");
+            break;
+        case MapMode::Families: {
+            L.title = "Language families";
+            std::vector<std::pair<int, uint32_t>> count;   // (cells, family)
+            for (uint32_t f : d.top_family) {
+                if (f == 0xFFFFFFFFu) continue;
+                auto it = std::find_if(count.begin(), count.end(), [&](auto& p) { return p.second == f; });
+                if (it == count.end()) count.push_back({1, f});
+                else ++it->first;
+            }
+            std::sort(count.begin(), count.end(), [](auto& a, auto& b) { return a.first > b.first || (a.first == b.first && a.second < b.second); });
+            const size_t shown = std::min<size_t>(count.size(), 12);
+            for (size_t i = 0; i < shown; ++i)
+                sw(id_colour(count[i].second, 29, 0.25f),
+                   names ? names->family(count[i].second) + " (" + std::to_string(count[i].first) + " cells)"
+                         : "family " + std::to_string(count[i].second));
+            if (count.size() > shown) L.note = std::to_string(count.size() - shown) + " smaller families not listed.";
+            sw(kNobody, "nobody");
+            break;
+        }
         case MapMode::Cultures:
             L.title = "Cultures";
             L.note = "Each colour is one culture (the largest in the cell).";

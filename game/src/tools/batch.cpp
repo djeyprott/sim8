@@ -86,6 +86,7 @@ int main(int argc, char** argv) {
     std::vector<int> hearths(seeds, 0);
     std::vector<int64_t> europe_half(seeds, INT64_MAX);
     std::vector<int64_t> first_dom(seeds, INT64_MAX);
+    std::vector<double> top5_share(seeds, 0.0), families(seeds, 0.0), languages(seeds, 0.0), splits(seeds, 0.0);
     std::vector<double> stay_empty_pop(seeds, 0.0);
     std::vector<double> ms_per_year(seeds, 0.0);
     std::atomic<int> next{0}, done{0};
@@ -112,6 +113,24 @@ int main(int argc, char** argv) {
                     if (std::find(seen.begin(), seen.end(), macro) == seen.end()) seen.push_back(macro);
                 }
                 hearths[k] = int(seen.size());
+            }
+            {   // language families at the end
+                const auto& L = sim.state().languages;
+                const auto& g = sim.state().groups;
+                std::vector<double> fam(L.size(), 0.0);
+                double tot = 0;
+                for (size_t i = 0; i < g.slots(); ++i)
+                    if (g.pop[i] > 0) { fam[L[g.language[i]].family] += g.pop[i]; tot += g.pop[i]; }
+                std::vector<double> sorted;
+                for (double f : fam)
+                    if (f > 0) sorted.push_back(f);
+                std::sort(sorted.rbegin(), sorted.rend());
+                double top = 0;
+                for (size_t i = 0; i < sorted.size() && i < 5; ++i) top += sorted[i];
+                top5_share[k] = tot > 0 ? top / tot : 0;
+                families[k] = double(sorted.size());
+                for (const Language& l : L) languages[k] += l.speakers > 0;
+                splits[k] = double(rows[k].back().stats.events_by_type[EV_CULTURE_SPLIT]) * 100.0 / std::max(1, years);
             }
             for (const Row& r : rows[k]) {
                 double share = r.stats.farmers_by_continent[CT_EUROPE] / std::max(1.0, r.stats.by_continent[CT_EUROPE]);
@@ -237,6 +256,13 @@ int main(int argc, char** argv) {
                 if (r.year >= -1000) { lo = std::min(lo, r.stats.world / 1e6); hi = std::max(hi, r.stats.world / 1e6); break; }
         check(lo >= 10 && hi <= 120, "tens of millions of people by 1000 BCE (10-120 M)", lo);
     }
+    check(quantile(splits, 0) >= 0.5 && quantile(splits, 1) <= 100, "cultures split 0.5-100 times a century",
+          quantile(splits, 0.5));
+    check(quantile(languages, 0) >= 100, "hundreds of languages spoken at the end", quantile(languages, 0.5));
+    if (years >= 6000)
+        check(quantile(top5_share, 0) >= 0.25,
+              "a few language families spread: the largest 5 hold a quarter of the people or more", quantile(top5_share, 0.5));
+    std::printf("       (%.0f language families still spoken, median)\n", quantile(families, 0.5));
     std::vector<uint64_t> h = hashes;
     std::sort(h.begin(), h.end());
     check(std::unique(h.begin(), h.end()) == h.end(), "every seed gives a different history", double(seeds));

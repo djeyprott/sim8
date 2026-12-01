@@ -14,7 +14,7 @@
 namespace sim8 {
 
 enum class MapMode {
-    Terrain, Population, Cultures, Livelihood, Crops, Food, Temperature, Precipitation, TempAnomaly, RainAnomaly, Fertility, Regions, Count
+    Terrain, Population, Cultures, Languages, Families, Livelihood, Crops, Food, Temperature, Precipitation, TempAnomaly, RainAnomaly, Fertility, Regions, Count
 };
 const char* map_mode_name(MapMode m);
 
@@ -28,6 +28,7 @@ struct MapData {             // the per-cell values a map mode may need (a snaps
     std::vector<uint32_t> top_culture;       // largest culture per cell (0xFFFFFFFF = nobody)
     std::vector<uint8_t> livelihood;         // way of life of most people per cell (255 = nobody)
     std::vector<int8_t> staple;              // main crop (or herd animal) per cell, -1 none
+    std::vector<uint32_t> top_language, top_family;   // of the largest group (0xFFFFFFFF = nobody)
 };
 
 // What a map mode's colours mean, for the legend.
@@ -42,7 +43,9 @@ struct Legend {
     std::string note;
 };
 // Crops needs the current map data, to list the crops and herds actually present.
-Legend map_legend(MapMode mode, const MapData& d, const World& world);
+// With a NameBook, the language-family legend names the largest families.
+class NameBook;
+Legend map_legend(MapMode mode, const MapData& d, const World& world, const NameBook* names = nullptr);
 
 class MapView {
 public:

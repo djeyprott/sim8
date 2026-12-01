@@ -13,6 +13,7 @@
 #include "core/jobs.h"
 #include "core/rng.h"
 #include "sim/simulation.h"
+#include "sim/names.h"
 #include "sim/stats.h"
 
 using namespace sim8;
@@ -319,6 +320,47 @@ int main(int argc, char** argv) {
         again.run_years(50);
         CHECK(sim.hash() == again.hash(), "a save with farmers loads and continues identically");
         std::remove(path2.c_str());
+    }
+
+    // --- languages and cultures
+    {
+        CHECK(apply_sound_change(0, "pata") == "fata" && apply_sound_change(4, "pata") == "pat" &&
+                  apply_sound_change(2, "pataka") == "padaga" && apply_sound_change(1, "kiko") == "Ciko",
+              "sound changes: p > f, final vowels lost, voicing between vowels, k > ch before i");
+        std::vector<Language> L(3);
+        L[0].family = 0;
+        L[1].parent = 1; L[1].family = 0; L[1].founded = -8000;
+        L[2].parent = 2; L[2].family = 0; L[2].founded = -7000;
+        std::vector<SoundChange> ch = {{1, -7500, 6, 0}, {2, -6500, 13, 0}};   // a > o, then clusters broken by e
+        Lexicon lx(5, &L, &ch);
+        const std::string p0 = lx.word(0, C_WATER), p1 = lx.word(1, C_WATER), p2 = lx.word(2, C_WATER);
+        CHECK(p1 == apply_sound_change(6, p0) && p2 == apply_sound_change(13, p1) && p1 != p0,
+              "a daughter's words are its parent's run through its sound changes (%s > %s > %s)", spell(p0).c_str(),
+              spell(p1).c_str(), spell(p2).c_str());
+        CHECK(lx.word(1, C_WATER, -7600) == p0, "words as spoken before a sound change arrived");
+
+        ClimateParams earth;
+        earth.earth_likeness = 1.0;
+        Simulation sim(w, 41, 4, earth);
+        sim.run_years(2000);
+        const SimState& st = sim.state();
+        bool ok = true;
+        for (size_t g = 0; g < st.groups.slots(); ++g)
+            if (st.groups.pop[g] > 0 && (st.groups.language[g] >= st.languages.size() || st.languages[st.groups.language[g]].parent == 0))
+                ok = false;
+        for (const Culture& cu : st.cultures)
+            if (cu.language >= st.languages.size() || cu.religion >= st.religions.size()) ok = false;
+        CHECK(ok, "every group speaks a real (not proto) language; every culture has a language and a religion");
+        PopStats ps = population_stats(sim);
+        CHECK(ps.events_by_type[EV_CULTURE_SPLIT] >= 3, "2,000 years: %zu cultures split from their parents",
+              ps.events_by_type[EV_CULTURE_SPLIT]);
+        NameBook nb(sim);
+        const std::string n0 = nb.culture(0), l0 = nb.language(st.cultures[0].language), f0 = nb.family(st.cultures[0].language);
+        CHECK(n0.size() >= 2 && l0.size() >= 2 && f0.size() >= 3, "names: the %s speak %s (%s family)", n0.c_str(),
+              l0.c_str(), f0.c_str());
+        size_t changes = 0;
+        for (const SoundChange& sc : st.sound_changes) changes += sc.year > kStartYear + 100;
+        CHECK(changes > 50, "languages keep changing: %zu sound changes after the start", changes);
     }
 
     std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");
