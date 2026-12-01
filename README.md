@@ -112,4 +112,10 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
 
   ![Ways of life in 4183 BCE (Earth-like setting): farmers in yellow, herders orange, foragers brown, fishers blue; dots are settlements](docs/images/app_phase4_ways_of_life.png)
 
-- Next: Phase 5, culture, language and religion; and Phase 2, the chronicle browser.
+- Game Phase 5: culture, language and folk religion. Cultures drift and split into family trees;
+  languages descend from 71 proto-languages through regular sound changes, so sisters stay related;
+  cultures, languages, settlements and gods have names with meanings ("Sufekhido", "holy field").
+
+  ![Language families in 3490 BCE; the inspector shows a culture's ways, language, words and god](docs/images/app_phase5_language_families.png)
+
+- Next: Phase 2, the chronicle browser; then Phase 6, raids, first figures and polities.

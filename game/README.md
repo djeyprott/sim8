@@ -15,6 +15,9 @@ random climate, forager population and migration, farming, herding and settlemen
 | `src/sim/population.cpp` | Forager groups: capacity, growth, famine, drift, folk migrations, daughter cultures, the start of 10,000 BCE |
 | `src/sim/farming.*` | Species roles, crop and herd envelopes, farm and herd capacity |
 | `src/sim/climate.*` | The global climate: palette of real states, Earth's path, ice equilibrium |
+| `src/sim/culture.cpp` | Culture traits, drift, splits, assimilation; language splits and switching; folk religion |
+| `src/sim/language.*` | Sound systems, the sound-change catalogue, words through a language's lineage |
+| `src/sim/names.*` | Names with meanings for cultures, languages, families, settlements and gods |
 | `src/sim/events.*` | The event log with causes (the seed of the Phase 2 chronicle) |
 | `src/sim/stats.*` | Totals by continent for reports |
 | `src/app/*` | `sim8`: GLFW + OpenGL + Dear ImGui docking app with map modes, inspector, time controls, profiler |

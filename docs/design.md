@@ -1295,6 +1295,14 @@ Modelled **explicitly as an institution** and described matter-of-factly:
 
 **Done when:** language family trees form, place names evolve believably, and families spread with farming.
 
+**Status (Dec 2026): done**, except hybrid cultures, writing and naming customs (later phases).
+
+- **Culture:** the 11 trait axes are stored per culture, with a deviation vector per group. Every 5 years groups drift by chance, towards their way of life (herders martial and mobile, farmers rooted, foragers egalitarian), towards neighbours of the same culture, and slightly towards other cultures sharing their cell. Every 25 years each culture re-centres on its people. A connected part that has drifted past a distance of 0.9 from the culture's average splits off as a daughter culture. Small minorities (under a fifth of a cell, where another culture holds half) assimilate. Typical runs see about 3 splits a century, faster once farming spreads.
+- **Language:** a language is a lineage, not a stored vocabulary. In 10,000 BCE there is one proto-language per macro-region (71 families), each with a seeded sound system, and every starting culture speaks a daughter. A word is the proto root run through each sound change picked up along the line, from a catalogue of 30 rules (p > f, final vowels lost, voicing between vowels, k > ch before i...). So sister languages are systematically related, and words can be read as spoken in any year. Languages split with their cultures and pick up a new sound change every few centuries. Minorities switch to the language most people around them speak, a culture adopts whatever most of its people speak, and dead languages go in the chronicle.
+- **Names:** cultures, languages, families, settlements and gods are built from meaningful concepts, with the meaning shown (a settlement *Sufekhido*, "holy field"). A settlement's name changes with the language of whoever lives there, as long as that language descends from the one it was named in.
+- **Folk religion:** each culture has one, with a chief god shaped by its way of life: animal spirits, sea father, river mother, earth mother, sky father or sun father. It splits with the culture and changes when the culture takes up farming or herding.
+- **Results:** about 1,100 languages are spoken by 3000 BCE, and the five largest families hold 43% of people in the median run. Families stay fairly regional, because many foragers take up farming from neighbours rather than being replaced. All 71 families survive into the 3000s BCE.
+
 ### Phase 6 — Raids, first figures and polities
 
 - Raids and feuds.
