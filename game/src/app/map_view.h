@@ -5,6 +5,7 @@
 // spread to pixels and uploaded when the data changes (roughly once a
 // simulated year), so drawing costs nothing per frame.
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "sim/climate.h"
@@ -28,6 +29,20 @@ struct MapData {             // the per-cell values a map mode may need (a snaps
     std::vector<uint8_t> livelihood;         // way of life of most people per cell (255 = nobody)
     std::vector<int8_t> staple;              // main crop (or herd animal) per cell, -1 none
 };
+
+// What a map mode's colours mean, for the legend.
+struct LegendEntry {
+    float r, g, b;
+    std::string label;      // for a gradient: the value at this stop ("" = unlabelled stop)
+};
+struct Legend {
+    std::string title;
+    std::vector<LegendEntry> gradient;   // colour bar, evenly spaced stops (empty if none)
+    std::vector<LegendEntry> swatches;   // categories
+    std::string note;
+};
+// Crops needs the current map data, to list the crops and herds actually present.
+Legend map_legend(MapMode mode, const MapData& d, const World& world);
 
 class MapView {
 public:

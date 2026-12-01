@@ -87,22 +87,54 @@ Rgb ramp(const Rgb* stops, int n, float t) {
     return lerp(stops[i], stops[i + 1], t - i);
 }
 const Rgb kSea = {0.16f, 0.22f, 0.30f};
+// Colour scales, shared by the map and its legend.
+const Rgb land_stops[] = {{0.36f, 0.55f, 0.32f}, {0.62f, 0.66f, 0.40f}, {0.62f, 0.52f, 0.38f},
+                          {0.55f, 0.50f, 0.48f}, {0.78f, 0.76f, 0.74f}};
+const Rgb temp_stops[] = {{0.19f, 0.21f, 0.58f}, {0.35f, 0.62f, 0.85f}, {0.95f, 0.95f, 0.80f},
+                          {0.96f, 0.60f, 0.30f}, {0.70f, 0.10f, 0.15f}};
+const Rgb wet_stops[] = {{0.80f, 0.68f, 0.45f}, {0.90f, 0.88f, 0.60f}, {0.45f, 0.75f, 0.45f},
+                         {0.15f, 0.55f, 0.45f}, {0.10f, 0.30f, 0.60f}};
+const Rgb div_stops[] = {{0.13f, 0.40f, 0.67f}, {0.93f, 0.93f, 0.93f}, {0.70f, 0.09f, 0.17f}};
+const Rgb rain_stops[] = {{0.55f, 0.35f, 0.12f}, {0.93f, 0.93f, 0.90f}, {0.10f, 0.50f, 0.35f}};
+const Rgb pop_stops[] = {{0.20f, 0.18f, 0.35f}, {0.40f, 0.25f, 0.50f}, {0.80f, 0.35f, 0.40f},
+                         {0.98f, 0.65f, 0.30f}, {1.00f, 0.95f, 0.60f}};
+const Rgb fert_stops[] = {{0.85f, 0.80f, 0.65f}, {0.70f, 0.80f, 0.40f}, {0.10f, 0.45f, 0.15f}};
+const Rgb lv_col[] = {{0.55f, 0.45f, 0.30f}, {0.30f, 0.58f, 0.66f}, {0.90f, 0.78f, 0.25f}, {0.88f, 0.45f, 0.22f}};
+const Rgb kNobody = {0.32f, 0.32f, 0.30f};
+const Rgb kOtherLife = {0.42f, 0.40f, 0.36f};
+// Fixed, distinct colours for the crops and herds people live on; anything else gets a hashed colour.
+struct KeyColour { const char* key; Rgb c; };
+const KeyColour kCropColours[] = {
+    {"wheat", {0.93f, 0.76f, 0.22f}},        {"barley", {0.80f, 0.62f, 0.30f}},
+    {"millet", {0.98f, 0.90f, 0.45f}},       {"rice", {0.55f, 0.85f, 0.45f}},
+    {"african rice", {0.30f, 0.70f, 0.35f}}, {"maize", {0.98f, 0.55f, 0.10f}},
+    {"sorghum", {0.75f, 0.35f, 0.15f}},      {"pearl millet", {0.90f, 0.45f, 0.40f}},
+    {"potato", {0.70f, 0.55f, 0.85f}},       {"manioc", {0.95f, 0.40f, 0.65f}},
+    {"yams", {0.85f, 0.25f, 0.45f}},         {"taro & banana", {0.30f, 0.80f, 0.75f}},
+    {"sunflower", {1.00f, 0.95f, 0.20f}},    {"aurochs", {0.55f, 0.30f, 0.20f}},
+    {"zebu", {0.70f, 0.42f, 0.30f}},         {"goat", {0.60f, 0.60f, 0.65f}},
+    {"sheep", {0.92f, 0.92f, 0.88f}},        {"horse", {0.45f, 0.25f, 0.55f}},
+    {"bactrian camel", {0.80f, 0.70f, 0.50f}}, {"dromedary", {0.90f, 0.80f, 0.55f}},
+    {"llama & alpaca", {0.95f, 0.70f, 0.85f}}, {"yak", {0.25f, 0.25f, 0.35f}},
+    {"reindeer", {0.55f, 0.75f, 0.95f}},
+};
+const World* g_colour_world = nullptr;   // set by render/legend, for key lookups
+Rgb crop_colour(int staple) {
+    if (g_colour_world && staple >= 0 && size_t(staple) < g_colour_world->species_keys.size()) {
+        const std::string& key = g_colour_world->species_keys[size_t(staple)];
+        for (const KeyColour& k : kCropColours)
+            if (key == k.key) return k.c;
+    }
+    uint64_t h = mix64(uint64_t(staple) * 0x9E3779B97F4A7C15ull + 3u);
+    return {0.30f + 0.65f * ((h & 255) / 255.0f), 0.30f + 0.65f * (((h >> 8) & 255) / 255.0f),
+            0.30f + 0.65f * (((h >> 16) & 255) / 255.0f)};
+}
 }  // namespace
 
 void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba) const {
     const World& w = world_;
+    g_colour_world = &world_;
     std::vector<Rgb> col(w.n);
-    static const Rgb land_stops[] = {{0.36f, 0.55f, 0.32f}, {0.62f, 0.66f, 0.40f}, {0.62f, 0.52f, 0.38f},
-                                     {0.55f, 0.50f, 0.48f}, {0.78f, 0.76f, 0.74f}};
-    static const Rgb temp_stops[] = {{0.19f, 0.21f, 0.58f}, {0.35f, 0.62f, 0.85f}, {0.95f, 0.95f, 0.80f},
-                                     {0.96f, 0.60f, 0.30f}, {0.70f, 0.10f, 0.15f}};
-    static const Rgb wet_stops[] = {{0.80f, 0.68f, 0.45f}, {0.90f, 0.88f, 0.60f}, {0.45f, 0.75f, 0.45f},
-                                    {0.15f, 0.55f, 0.45f}, {0.10f, 0.30f, 0.60f}};
-    static const Rgb div_stops[] = {{0.13f, 0.40f, 0.67f}, {0.93f, 0.93f, 0.93f}, {0.70f, 0.09f, 0.17f}};
-    static const Rgb rain_stops[] = {{0.55f, 0.35f, 0.12f}, {0.93f, 0.93f, 0.90f}, {0.10f, 0.50f, 0.35f}};
-    static const Rgb pop_stops[] = {{0.20f, 0.18f, 0.35f}, {0.40f, 0.25f, 0.50f}, {0.80f, 0.35f, 0.40f},
-                                    {0.98f, 0.65f, 0.30f}, {1.00f, 0.95f, 0.60f}};
-    static const Rgb fert_stops[] = {{0.85f, 0.80f, 0.65f}, {0.70f, 0.80f, 0.40f}, {0.10f, 0.45f, 0.15f}};
     for (uint32_t c = 0; c < w.n; ++c) {
         bool land = d.land[c] >= 0.5f;
         bool iced = d.ice[c] >= 0.5f;
@@ -139,7 +171,7 @@ void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba)
             case MapMode::Population: {
                 float area = w.area[c] * std::max(d.land[c], 0.05f);
                 float dens = c < d.pop.size() ? d.pop[c] / area : 0.0f;
-                col[c] = dens <= 0 ? Rgb{0.30f, 0.30f, 0.30f}
+                col[c] = dens <= 0 ? kNobody
                                    : ramp(pop_stops, 5, (std::log10(dens) + 3.0f) / 3.0f);   // 0.001 .. 1 per km2
                 break;
             }
@@ -150,28 +182,24 @@ void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba)
                 break;
             }
             case MapMode::Livelihood: {
-                static const Rgb lv_col[] = {{0.55f, 0.45f, 0.30f}, {0.30f, 0.58f, 0.66f}, {0.90f, 0.78f, 0.25f},
-                                             {0.88f, 0.45f, 0.22f}};
                 uint8_t lv = c < d.livelihood.size() ? d.livelihood[c] : 255;
-                col[c] = lv < 4 ? lv_col[lv] : Rgb{0.32f, 0.32f, 0.30f};
+                col[c] = lv < 4 ? lv_col[lv] : kNobody;
                 break;
             }
             case MapMode::Crops: {
                 int8_t st = c < d.staple.size() ? d.staple[c] : -1;
                 uint8_t lv = c < d.livelihood.size() ? d.livelihood[c] : 255;
                 if (st < 0 || (lv != 2 && lv != 3)) {
-                    col[c] = lv < 4 ? Rgb{0.42f, 0.40f, 0.36f} : Rgb{0.32f, 0.32f, 0.30f};
+                    col[c] = lv < 4 ? kOtherLife : kNobody;
                 } else {
-                    uint64_t h = mix64(uint64_t(st) * 0x9E3779B97F4A7C15ull + 3u);
-                    col[c] = {0.30f + 0.65f * ((h & 255) / 255.0f), 0.30f + 0.65f * (((h >> 8) & 255) / 255.0f),
-                              0.30f + 0.65f * (((h >> 16) & 255) / 255.0f)};
+                    col[c] = crop_colour(st);
                 }
                 break;
             }
             case MapMode::Cultures: {
                 uint32_t k = c < d.top_culture.size() ? d.top_culture[c] : 0xFFFFFFFFu;
                 if (k == 0xFFFFFFFFu) {
-                    col[c] = {0.32f, 0.32f, 0.30f};
+                    col[c] = kNobody;
                 } else {
                     uint64_t h = mix64(uint64_t(k) * 2654435761u + 7u);
                     col[c] = {0.25f + 0.7f * ((h & 255) / 255.0f), 0.25f + 0.7f * (((h >> 8) & 255) / 255.0f),
@@ -199,6 +227,110 @@ void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba)
         rgba[4 * i + 2] = uint8_t(std::clamp(x.b, 0.0f, 1.0f) * 255);
         rgba[4 * i + 3] = 255;
     }
+}
+
+Legend map_legend(MapMode mode, const MapData& d, const World& w) {
+    Legend L;
+    g_colour_world = &w;
+    auto grad = [&](const Rgb* stops, int n, std::initializer_list<const char*> labels) {
+        int i = 0;
+        for (const char* l : labels) {
+            if (i >= n) break;
+            L.gradient.push_back({stops[i].r, stops[i].g, stops[i].b, l});
+            ++i;
+        }
+    };
+    auto sw = [&](Rgb c, std::string label) { L.swatches.push_back({c.r, c.g, c.b, std::move(label)}); };
+    const char* pale = "Paler land is under ice.";
+    switch (mode) {
+        case MapMode::Terrain:
+            L.title = "Height above today's sea level";
+            grad(land_stops, 5, {"0 m", "1100", "2250", "3400", "4500+"});
+            sw({0.96f, 0.97f, 1.0f}, "ice sheet");
+            sw({0.35f, 0.55f, 0.75f}, "shallow sea");
+            sw({0.08f, 0.15f, 0.35f}, "deep sea");
+            sw({0.30f, 0.45f, 0.60f}, "lake or inland sea");
+            break;
+        case MapMode::Population:
+            L.title = "People per km\xc2\xb2 of land (log scale)";
+            grad(pop_stops, 5, {"0.001", "0.006", "0.03", "0.2", "1+"});
+            sw(kNobody, "nobody");
+            L.note = pale;
+            break;
+        case MapMode::Cultures:
+            L.title = "Cultures";
+            L.note = "Each colour is one culture (the largest in the cell).";
+            sw(kNobody, "nobody");
+            break;
+        case MapMode::Livelihood:
+            L.title = "Way of life of most people in the cell";
+            sw(lv_col[0], "foragers");
+            sw(lv_col[1], "fishers and foragers (coasts, rivers)");
+            sw(lv_col[2], "farmers");
+            sw(lv_col[3], "herders");
+            sw(kNobody, "nobody");
+            L.note = pale;
+            break;
+        case MapMode::Crops: {
+            L.title = "Main crop or herd (farmers and herders)";
+            // The crops and herds on the map now, most widespread first.
+            std::vector<std::pair<int, int>> count;   // (cells, staple)
+            for (size_t c = 0; c < d.staple.size() && c < d.livelihood.size(); ++c) {
+                int8_t st = d.staple[c];
+                if (st < 0 || (d.livelihood[c] != 2 && d.livelihood[c] != 3)) continue;
+                auto it = std::find_if(count.begin(), count.end(), [&](auto& p) { return p.second == st; });
+                if (it == count.end()) count.push_back({1, st});
+                else ++it->first;
+            }
+            std::sort(count.begin(), count.end(), [](auto& a, auto& b) { return a.first > b.first || (a.first == b.first && a.second < b.second); });
+            const size_t shown = std::min<size_t>(count.size(), 14);
+            for (size_t i = 0; i < shown; ++i) {
+                const int st = count[i].second;
+                std::string name = st < int(w.species_names.size()) && !w.species_names[size_t(st)].empty()
+                                       ? w.species_names[size_t(st)]
+                                       : st < int(w.species_keys.size()) ? w.species_keys[size_t(st)] : "?";
+                sw(crop_colour(st), name);
+            }
+            if (count.size() > shown) L.note = std::to_string(count.size() - shown) + " more not listed.";
+            if (count.empty()) L.note = "Nobody farms or herds yet.";
+            sw(kOtherLife, "foragers and fishers");
+            sw(kNobody, "nobody");
+            break;
+        }
+        case MapMode::Food:
+            L.title = "Wild food: foragers it could feed per km\xc2\xb2 (log)";
+            grad(fert_stops, 3, {"0.001", "0.03", "1"});
+            sw(kNobody, "none (ice, bare rock)");
+            break;
+        case MapMode::Temperature:
+            L.title = "Mean annual temperature";
+            grad(temp_stops, 5, {"-30 C", "-15", "0", "15", "30+"});
+            break;
+        case MapMode::Precipitation:
+            L.title = "Annual rainfall (log scale)";
+            grad(wet_stops, 5, {"10 mm", "45", "200", "900", "4000+"});
+            break;
+        case MapMode::TempAnomaly:
+            L.title = "Temperature against the climate's normal";
+            grad(div_stops, 3, {"-3 C", "0", "+3 C"});
+            L.note = "Regional drift, weather, droughts, eruptions.";
+            break;
+        case MapMode::RainAnomaly:
+            L.title = "Rainfall against the climate's normal";
+            grad(rain_stops, 3, {"-36%", "0", "+57%"});
+            L.note = "Megadroughts and wet eras show up here.";
+            break;
+        case MapMode::Fertility:
+            L.title = "Soil fertility";
+            grad(fert_stops, 3, {"poor", "average", "rich"});
+            break;
+        case MapMode::Regions:
+            L.title = "Regions";
+            L.note = "Each colour is one baked region (the units of climate drift).";
+            break;
+        default: break;
+    }
+    return L;
 }
 
 }  // namespace sim8

@@ -259,6 +259,7 @@ int main(int argc, char** argv) {
     bool show_type[EV_TYPE_COUNT];
     std::fill(std::begin(show_type), std::end(show_type), true);
     bool show_settlements = true;
+    bool show_legend = true;
     float view_zoom = 1.0f, view_x = 0.0f, view_y = 0.0f;   // map view: zoom, and the map pixel at the top-left
     bool view_reset = true;   // start centred
     float earth_likeness = 0.5f;
@@ -319,9 +320,10 @@ int main(int argc, char** argv) {
             ImGui::Begin("Map");
             {
                 const float right = ImGui::GetWindowContentRegionMax().x;
-                for (int m = 0; m <= int(MapMode::Count) + 1; ++m) {
+                for (int m = 0; m <= int(MapMode::Count) + 2; ++m) {
                     const char* label = m < int(MapMode::Count) ? map_mode_name(MapMode(m))
-                                        : m == int(MapMode::Count) ? "Navigable rivers" : "Settlements";
+                                        : m == int(MapMode::Count) ? "Navigable rivers"
+                                        : m == int(MapMode::Count) + 1 ? "Settlements" : "Legend";
                     float wdt = ImGui::CalcTextSize(label).x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().ItemSpacing.x;
                     if (m) {
                         ImGui::SameLine();
@@ -330,7 +332,8 @@ int main(int argc, char** argv) {
                     if (m < int(MapMode::Count)) {
                         if (ImGui::RadioButton(label, mode == MapMode(m))) mode = MapMode(m);
                     } else {
-                        ImGui::Checkbox(label, m == int(MapMode::Count) ? &show_rivers : &show_settlements);
+                        ImGui::Checkbox(label, m == int(MapMode::Count) ? &show_rivers
+                                               : m == int(MapMode::Count) + 1 ? &show_settlements : &show_legend);
                     }
                 }
                 ImGui::SameLine();
@@ -482,6 +485,56 @@ int main(int argc, char** argv) {
                         dl->AddLine(ImVec2(xs[i], sy(ay)), ImVec2(xs[i] + (bx - ax) * scale, sy(by)),
                                     IM_COL32(255, 230, 60, 255), 2.0f);
                     mark(e.cell2, IM_COL32(255, 120, 60, 255));
+                }
+            }
+            // Legend: what this map mode's colours mean, in the bottom-left corner.
+            if (show_legend) {
+                const Legend L = map_legend(mode, snap->map, *world);
+                const float pad = 8.0f, line = ImGui::GetTextLineHeightWithSpacing(), sq = ImGui::GetTextLineHeight() - 2;
+                float wdt = ImGui::CalcTextSize(L.title.c_str()).x;
+                const float bar_w = 240.0f, bar_h = 12.0f;
+                if (!L.gradient.empty()) wdt = std::max(wdt, bar_w);
+                for (const auto& e : L.swatches) wdt = std::max(wdt, sq + 6 + ImGui::CalcTextSize(e.label.c_str()).x);
+                if (!L.note.empty()) wdt = std::max(wdt, ImGui::CalcTextSize(L.note.c_str()).x);
+                float hgt = line;
+                if (!L.gradient.empty()) hgt += bar_h + 4 + line;
+                hgt += line * float(L.swatches.size());
+                if (!L.note.empty()) hgt += line;
+                ImVec2 p0(origin.x + 10, corner.y - 10 - hgt - 2 * pad);
+                ImVec2 p1(p0.x + wdt + 2 * pad, corner.y - 10);
+                if (p0.y > origin.y && p1.x < corner.x) {
+                    dl->AddRectFilled(p0, p1, IM_COL32(15, 18, 24, 215), 4.0f);
+                    float y = p0.y + pad, x = p0.x + pad;
+                    auto col = [](const LegendEntry& e) {
+                        return IM_COL32(int(e.r * 255), int(e.g * 255), int(e.b * 255), 255);
+                    };
+                    dl->AddText(ImVec2(x, y), IM_COL32(235, 235, 235, 255), L.title.c_str());
+                    y += line;
+                    if (!L.gradient.empty()) {
+                        const int n = int(L.gradient.size());
+                        for (int i = 0; i + 1 < n; ++i) {
+                            const float a = x + bar_w * i / (n - 1), b = x + bar_w * (i + 1) / (n - 1);
+                            const ImU32 ca = col(L.gradient[size_t(i)]), cb = col(L.gradient[size_t(i + 1)]);
+                            dl->AddRectFilledMultiColor(ImVec2(a, y), ImVec2(b, y + bar_h), ca, cb, cb, ca);
+                        }
+                        dl->AddRect(ImVec2(x, y), ImVec2(x + bar_w, y + bar_h), IM_COL32(0, 0, 0, 160));
+                        y += bar_h + 4;
+                        for (int i = 0; i < n; ++i) {
+                            const char* l = L.gradient[size_t(i)].label.c_str();
+                            const float tw = ImGui::CalcTextSize(l).x;
+                            float tx = x + bar_w * i / std::max(1, n - 1) - tw / 2;
+                            tx = std::clamp(tx, x, x + bar_w - tw);
+                            dl->AddText(ImVec2(tx, y), IM_COL32(210, 210, 210, 255), l);
+                        }
+                        y += line;
+                    }
+                    for (const auto& e : L.swatches) {
+                        dl->AddRectFilled(ImVec2(x, y + 1), ImVec2(x + sq, y + 1 + sq), col(e));
+                        dl->AddRect(ImVec2(x, y + 1), ImVec2(x + sq, y + 1 + sq), IM_COL32(0, 0, 0, 160));
+                        dl->AddText(ImVec2(x + sq + 6, y), IM_COL32(220, 220, 220, 255), e.label.c_str());
+                        y += line;
+                    }
+                    if (!L.note.empty()) dl->AddText(ImVec2(x, y), IM_COL32(170, 170, 170, 255), L.note.c_str());
                 }
             }
             dl->PopClipRect();
