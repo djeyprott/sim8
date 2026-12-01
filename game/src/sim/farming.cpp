@@ -18,10 +18,10 @@ struct Row {
 constexpr float kAny = 1e9f, kNo = -1e9f;
 const Row kRows[] = {
     // plants: staples
-    {"wheat", ROLE_STAPLE, 0, 24, 250, 1100, kNo, 1.00f, 700, false, false},
-    {"barley", ROLE_STAPLE, -2, 24, 200, 1100, kNo, 0.90f, 600, false, false},
+    {"wheat", ROLE_STAPLE, 0, 24, 320, 1100, kNo, 1.00f, 700, false, false},
+    {"barley", ROLE_STAPLE, -2, 24, 280, 1100, kNo, 0.90f, 600, false, false},
     {"rice", ROLE_STAPLE, 12, 30, 1000, 4000, kNo, 1.30f, 1500, true, false},
-    {"millet", ROLE_STAPLE, 0, 20, 300, 1100, kNo, 0.80f, 1200, false, false},
+    {"millet", ROLE_STAPLE, 0, 20, 320, 1100, kNo, 0.80f, 1200, false, false},
     {"maize", ROLE_STAPLE, 12, 30, 500, 2000, kNo, 1.00f, 1600, false, false},
     {"potato", ROLE_STAPLE, 2, 16, 400, 1600, 1500, 0.90f, 2000, false, false},
     {"manioc", ROLE_STAPLE, 20, 30, 1000, 3500, kNo, 0.90f, 2000, false, false},
@@ -112,8 +112,9 @@ const char* SpeciesTable::name(size_t bit) const { return bit < names_.size() ? 
 float SpeciesTable::fit(size_t b, float temp, float precip, float elev) const {
     const SpeciesInfo& s = info_[b];
     float f = soft(temp, s.tmin, s.tmax, 3.0f);
-    if (s.pmax < 1e8f) f *= soft(precip, s.pmin, s.pmax, 0.25f * std::max(200.0f, s.pmin));
-    else f *= soft(precip, s.pmin, 1e9f, 0.25f * std::max(200.0f, s.pmin));
+    // Too dry fails fast (a crop needs its rain every year); too wet fades more slowly.
+    if (precip < s.pmin) f *= std::max(0.0f, 1.0f - (s.pmin - precip) / (0.15f * std::max(200.0f, s.pmin)));
+    else if (s.pmax < 1e8f) f *= soft(precip, s.pmin, s.pmax, 0.25f * std::max(200.0f, s.pmin));
     if (s.elev_min > -1e8f) f *= soft(elev, s.elev_min, 1e9f, 800.0f);
     return f;
 }
@@ -134,7 +135,9 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
         if (f > best) { best = f; if (best_staple) *best_staple = b; }
         if (big_river) {   // floodplains are farmed whatever the rain, if it is warm enough
             const SpeciesInfo& s = sp[size_t(b)];
-            float fl = soft(temp, s.tmin, s.tmax, 3.0f) * s.yield * (s.irrigable ? 1.3f : 1.0f);
+            // Flood farming belongs to warm valleys (Nile, Mesopotamia, Indus); cold steppe rivers give little.
+            float fl = soft(temp, s.tmin, s.tmax, 3.0f) * s.yield * (s.irrigable ? 1.3f : 1.0f) *
+                       std::clamp((temp - 6.0f) / 8.0f, 0.0f, 1.0f);
             if (fl > flood) { flood = fl; if (best_staple && best <= 0) *best_staple = b; }
         }
     }
@@ -172,7 +175,8 @@ float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
     }
     if (best <= 0) return 0.0f;
     // Grass: dense forest and true desert make poor pasture.
-    const float forest = std::clamp((precip - 900.0f) / 900.0f, 0.0f, 0.8f);
+    // Open grassland is a dry-climate thing: above ~500 mm the land is mostly forest (cleared later by farmers).
+    const float forest = std::clamp((precip - 500.0f) / 600.0f, 0.0f, 0.85f);
     const float grass = std::clamp(precip / 350.0f, 0.15f, 1.0f);
     return w.area[c] * usable * (1.0f - forest) * grass * float(fp.herd_density) * best;
 }

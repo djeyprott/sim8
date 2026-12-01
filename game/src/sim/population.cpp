@@ -319,12 +319,13 @@ void Simulation::population_year() {
             herd_cap_[g] = hc;
             // Choose a way of life: the one this land feeds best, with some reluctance to change.
             const uint8_t cur = G.livelihood[g];
-            const float now = cur == LV_FARMING ? fc : cur == LV_HERDING ? (fc > 0 ? 0.0f : hc) : wild;
+            const float now = cur == LV_FARMING ? fc : cur == LV_HERDING ? hc : wild;
             uint8_t best = cell_aquatic_[c];
             float bv = wild;
             if (fc > bv) { best = LV_FARMING; bv = fc; }
-            // Specialised herding (pastoralism) only where no crop grows; elsewhere herds are part of mixed farming.
-            if (fc <= 0 && hc > bv) { best = LV_HERDING; bv = hc; }
+            // Herders take the land where herds feed more people than fields (dry grassland, cold steppe);
+            // elsewhere herds are part of mixed farming.
+            if (hc > bv) { best = LV_HERDING; bv = hc; }
             uint8_t next = cur;
             if (now <= 0 || (best != cur && bv > 1.25f * now)) next = best;
             if (next == LV_FORAGING || next == LV_AQUATIC) next = cell_aquatic_[c];
@@ -566,7 +567,7 @@ void Simulation::population_year() {
             }
             if (!squeezed && stress > P.migration_stress && p > 100.0f) {
                 Rng rng(state_.seed, SYS_MIGRATION, g, yr);
-                const double lv_factor = lv == LV_FARMING ? P.farm_mobility : lv == LV_HERDING ? 1.0 : 1.0;
+                const double lv_factor = lv == LV_FARMING ? P.farm_mobility : lv == LV_HERDING ? 0.5 : 1.0;
                 if (rng.uniform() < P.migration_chance * lv_factor * (stress - P.migration_stress) / (1.0 - P.migration_stress)) {
                     float frac = float(0.25 + 0.25 * rng.uniform());
                     int steps = 2 + int(rng.below(5));
