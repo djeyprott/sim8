@@ -64,7 +64,8 @@ jobs:
           climate should be (0 = free: it may warm, stall or slide back into an ice age;
           1 = Earth's broad course with different timing), or replay Earth's real climate.
 
-          sim8.exe           the app: map modes (population, cultures, food, climate...), time
+          sim8.exe           the app: map modes (population, cultures, ways of life, climate...);
+                             mouse wheel zooms, drag pans, the map wraps east-west, Home resets; time
                              controls, cell inspector, events with their causes, profiler.
                              Looks for world_f77.s8w next to itself, or pass a path.
           sim8_headless.exe  runs without a window: --world FILE --years N --threads N --seed S

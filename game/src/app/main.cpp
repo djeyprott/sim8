@@ -259,6 +259,8 @@ int main(int argc, char** argv) {
     bool show_type[EV_TYPE_COUNT];
     std::fill(std::begin(show_type), std::end(show_type), true);
     bool show_settlements = true;
+    float view_zoom = 1.0f, view_x = 0.0f, view_y = 0.0f;   // map view: zoom, and the map pixel at the top-left
+    bool view_reset = true;   // start centred
     float earth_likeness = 0.5f;
     bool replay = false;
     int new_seed = 1;
@@ -331,18 +333,94 @@ int main(int argc, char** argv) {
                         ImGui::Checkbox(label, m == int(MapMode::Count) ? &show_rivers : &show_settlements);
                     }
                 }
+                ImGui::SameLine();
+                if (ImGui::GetCursorPosX() + 220 > right) ImGui::NewLine();
+                if (ImGui::SmallButton("Reset view")) view_reset = true;
+                ImGui::SameLine();
+                ImGui::TextDisabled("zoom %.1fx  (wheel to zoom, drag to pan, Home to reset)", view_zoom);
             }
+            // The view: zoom about the cursor, drag to pan, wrap east-west, clamp at the poles.
+            const float W = float(map->width()), H = float(map->height());
             ImVec2 avail = ImGui::GetContentRegionAvail();
-            float scale = std::min(avail.x / map->width(), avail.y / map->height());
-            ImVec2 size(map->width() * scale, map->height() * scale);
-            ImVec2 origin = ImGui::GetCursorScreenPos();
-            ImGui::Image((ImTextureID)(intptr_t)tex, size);
-            hover = -1;
-            if (ImGui::IsItemHovered()) {
-                ImVec2 mp = ImGui::GetMousePos();
-                hover = map->cell_at(int((mp.x - origin.x) / scale), int((mp.y - origin.y) / scale));
+            avail.x = std::max(avail.x, 50.0f);
+            avail.y = std::max(avail.y, 50.0f);
+            const ImVec2 origin = ImGui::GetCursorScreenPos();
+            ImGui::InvisibleButton("map_view", avail,
+                                   ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
+                                       ImGuiButtonFlags_MouseButtonMiddle);
+            const bool map_hovered = ImGui::IsItemHovered();
+            const float base_scale = std::min(avail.x / W, avail.y / H);
+            if (map_hovered) {
+                ImGuiIO& io = ImGui::GetIO();
+                const ImVec2 mp = io.MousePos;
+                if (io.MouseWheel != 0) {   // zoom about the point under the cursor
+                    const float old_scale = base_scale * view_zoom;
+                    const float mx = view_x + (mp.x - origin.x) / old_scale, my = view_y + (mp.y - origin.y) / old_scale;
+                    view_zoom = std::clamp(view_zoom * std::pow(1.2f, io.MouseWheel), 1.0f, 24.0f);
+                    const float ns = base_scale * view_zoom;
+                    view_x = mx - (mp.x - origin.x) / ns;
+                    view_y = my - (mp.y - origin.y) / ns;
+                }
+                if (ImGui::IsKeyPressed(ImGuiKey_Home)) view_reset = true;
             }
+            if (ImGui::IsItemActive()) {   // drag with any mouse button
+                const ImVec2 d = ImGui::GetIO().MouseDelta;
+                view_x -= d.x / (base_scale * view_zoom);
+                view_y -= d.y / (base_scale * view_zoom);
+            }
+            bool centre = false;
+            if (view_reset) {
+                view_zoom = 1.0f;
+                view_y = 0.0f;
+                view_reset = false;
+                centre = true;
+            }
+            const float scale = base_scale * view_zoom;
+            const float vw = avail.x / scale, vh = avail.y / scale;   // visible map pixels
+            if (centre) view_x = (W - vw) / 2;   // the whole world in the middle, wrapped copies at the sides
+            view_x = std::fmod(view_x, W);
+            if (view_x < 0) view_x += W;
+            if (vh >= H) view_y = (H - vh) / 2;   // the whole height fits: centre it
+            else view_y = std::clamp(view_y, 0.0f, H - vh);
+
             ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImVec2 corner(origin.x + avail.x, origin.y + avail.y);
+            dl->PushClipRect(origin, corner, true);
+            dl->AddRectFilled(origin, corner, IM_COL32(18, 22, 30, 255));
+            {
+                const float y0 = std::max(0.0f, view_y), y1 = std::min(H, view_y + vh);
+                // Draw the map in pieces split at the date line, so it wraps without relying on texture repeat
+                // (the ImGui backend's own sampler clamps).
+                float done = 0;
+                while (done < vw - 1e-3f) {
+                    const float start = std::fmod(view_x + done, W);
+                    const float len = std::min(W - start, vw - done);
+                    dl->AddImage((ImTextureID)(intptr_t)tex, ImVec2(origin.x + done * scale, origin.y + (y0 - view_y) * scale),
+                                 ImVec2(origin.x + (done + len) * scale, origin.y + (y1 - view_y) * scale),
+                                 ImVec2(start / W, y0 / H), ImVec2((start + len) / W, y1 / H));
+                    done += len;
+                }
+            }
+            // Screen positions of every visible copy of a map point.
+            auto screen_xs = [&](float mx, float* out, int max_out) {
+                float dx = std::fmod(mx - view_x, W);
+                if (dx < -0.5f * W) dx += W;
+                if (dx > W) dx -= W;
+                int k = 0;
+                for (float x = dx - W; x < vw + W && k < max_out; x += W)
+                    if (x > -40.0f / scale && x < vw + 40.0f / scale) out[k++] = origin.x + x * scale;
+                return k;
+            };
+            auto sy = [&](float my) { return origin.y + (my - view_y) * scale; };
+
+            hover = -1;
+            if (map_hovered) {
+                ImVec2 mp = ImGui::GetMousePos();
+                float mx = std::fmod(view_x + (mp.x - origin.x) / scale, W), my = view_y + (mp.y - origin.y) / scale;
+                if (mx < 0) mx += W;
+                if (my >= 0 && my < H) hover = map->cell_at(int(mx), int(my));
+            }
+            const float line_w = std::clamp(1.5f * scale, 1.0f, 4.0f);
             if (show_rivers) {
                 const World& w = *world;
                 for (size_t e = 0; e < w.eflg.size(); ++e) {
@@ -353,10 +431,13 @@ int main(int argc, char** argv) {
                     float ax, ay, bx, by;
                     map->map_xy(a, ax, ay);
                     map->map_xy(b, bx, by);
-                    if (std::fabs(ax - bx) > map->width() / 2) continue;
-                    dl->AddLine(ImVec2(origin.x + ax * scale, origin.y + ay * scale),
-                                ImVec2(origin.x + bx * scale, origin.y + by * scale), IM_COL32(40, 90, 200, 230),
-                                std::max(1.0f, 1.5f * scale));
+                    if (bx - ax > W / 2) bx -= W;   // the edge crosses the date line
+                    if (ax - bx > W / 2) bx += W;
+                    float xs[4];
+                    const int n = screen_xs(ax, xs, 4);
+                    for (int i = 0; i < n; ++i)
+                        dl->AddLine(ImVec2(xs[i], sy(ay)), ImVec2(xs[i] + (bx - ax) * scale, sy(by)),
+                                    IM_COL32(40, 90, 200, 230), line_w);
                 }
             }
             if (show_settlements) {
@@ -364,10 +445,15 @@ int main(int argc, char** argv) {
                     if (!st.alive) continue;
                     float x, y;
                     map->map_xy(st.cell, x, y);
-                    float r = std::max(1.5f, 1.2f * std::log10(std::max(st.pop, 10.0f)) - 1.5f) * std::max(scale, 0.6f);
-                    ImVec2 p(origin.x + x * scale, origin.y + y * scale);
-                    dl->AddCircleFilled(p, r + 1.0f, IM_COL32(0, 0, 0, 200));
-                    dl->AddCircleFilled(p, r, IM_COL32(255, 245, 220, 255));
+                    float r = std::max(1.5f, 1.2f * std::log10(std::max(st.pop, 10.0f)) - 1.5f) *
+                              std::clamp(scale, 0.6f, 3.0f);
+                    float xs[4];
+                    const int n = screen_xs(x, xs, 4);
+                    for (int i = 0; i < n; ++i) {
+                        ImVec2 p(xs[i], sy(y));
+                        dl->AddCircleFilled(p, r + 1.0f, IM_COL32(0, 0, 0, 200));
+                        dl->AddCircleFilled(p, r, IM_COL32(255, 245, 220, 255));
+                    }
                 }
             }
             if (selected_event >= 0 && size_t(selected_event) < snap->events.size()) {
@@ -376,21 +462,29 @@ int main(int argc, char** argv) {
                     if (c >= world->n) return;
                     float x, y;
                     map->map_xy(c, x, y);
-                    ImVec2 p(origin.x + x * scale, origin.y + y * scale);
-                    dl->AddCircle(p, 9.0f, IM_COL32(0, 0, 0, 255), 0, 4.0f);
-                    dl->AddCircle(p, 9.0f, colr, 0, 2.0f);
+                    float xs[4];
+                    const int n = screen_xs(x, xs, 4);
+                    for (int i = 0; i < n; ++i) {
+                        dl->AddCircle(ImVec2(xs[i], sy(y)), 9.0f, IM_COL32(0, 0, 0, 255), 0, 4.0f);
+                        dl->AddCircle(ImVec2(xs[i], sy(y)), 9.0f, colr, 0, 2.0f);
+                    }
                 };
                 mark(e.cell, IM_COL32(255, 230, 60, 255));
                 if (e.type == EV_MIGRATION) {
                     float ax, ay, bx, by;
                     map->map_xy(e.cell, ax, ay);
                     map->map_xy(e.cell2, bx, by);
-                    if (std::fabs(ax - bx) < map->width() / 2)
-                        dl->AddLine(ImVec2(origin.x + ax * scale, origin.y + ay * scale),
-                                    ImVec2(origin.x + bx * scale, origin.y + by * scale), IM_COL32(255, 230, 60, 255), 2.0f);
+                    if (bx - ax > W / 2) bx -= W;
+                    if (ax - bx > W / 2) bx += W;
+                    float xs[4];
+                    const int n = screen_xs(ax, xs, 4);
+                    for (int i = 0; i < n; ++i)
+                        dl->AddLine(ImVec2(xs[i], sy(ay)), ImVec2(xs[i] + (bx - ax) * scale, sy(by)),
+                                    IM_COL32(255, 230, 60, 255), 2.0f);
                     mark(e.cell2, IM_COL32(255, 120, 60, 255));
                 }
             }
+            dl->PopClipRect();
             ImGui::End();
 
             // --- Time
