@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <algorithm>
 #include <map>
 #include <string>
 
@@ -13,6 +15,7 @@
 #include "core/jobs.h"
 #include "core/rng.h"
 #include "sim/simulation.h"
+#include "sim/chronicle.h"
 #include "sim/names.h"
 #include "sim/stats.h"
 
@@ -307,6 +310,17 @@ int main(int argc, char** argv) {
         for (const Event& e : sim.state().events)
             if (e.type == EV_DOMESTICATION && sim.species()[e.culture2].role == ROLE_STAPLE) staple_first = true;
         CHECK(staple_first, "a staple crop has been domesticated");
+        {   // a culture's first farming traces back to a domestication
+            size_t chained = 0, total = 0;
+            const auto& ev = sim.state().events;
+            for (const Event& e : ev)
+                if (e.type == EV_FARMING_BEGINS) {
+                    ++total;
+                    chained += e.cause && e.cause <= ev.size() && ev[e.cause - 1].type == EV_DOMESTICATION;
+                }
+            CHECK(total > 0 && chained == total, "every culture's first farming is caused by a domestication (%zu of %zu)",
+                  chained, total);
+        }
         bool farmers_have_crops = true;
         const Groups& g = sim.state().groups;
         for (size_t i = 0; i < g.slots(); ++i)
@@ -361,6 +375,72 @@ int main(int argc, char** argv) {
         size_t changes = 0;
         for (const SoundChange& sc : st.sound_changes) changes += sc.year > kStartYear + 100;
         CHECK(changes > 50, "languages keep changing: %zu sound changes after the start", changes);
+
+        // --- the chronicle (Phase 2): causes, consequences, timelines, statistics
+        const std::vector<Event>& ev = st.events;
+        size_t multi = 0, bad_links = 0;
+        for (size_t i = 0; i < ev.size(); ++i) {
+            const std::vector<CauseLink> cs = causes_of(ev[i], st.cause_pool);
+            if (cs.size() > 1) ++multi;
+            for (size_t k = 0; k < cs.size(); ++k) {
+                if (cs[k].event == 0 || cs[k].event > i || cs[k].weight <= 0) ++bad_links;   // a cause comes first
+                if (k && cs[k].weight > cs[k - 1].weight) ++bad_links;                     // strongest first
+            }
+            if (!cs.empty() && cs[0].event != ev[i].cause) ++bad_links;                      // the main one leads
+        }
+        CHECK(bad_links == 0 && multi > 0, "causes: %zu events with several weighted causes, %zu bad links", multi, bad_links);
+        ChronicleIndex ix;
+        ix.build(ev, st.cause_pool, st.languages);
+        size_t missing = 0, checked = 0;
+        for (size_t i = 0; i < ev.size(); ++i)
+            for (const CauseLink& c : causes_of(ev[i], st.cause_pool)) {
+                const std::vector<uint32_t> cons = ix.consequences(c.event - 1);
+                missing += std::find(cons.begin(), cons.end(), uint32_t(i)) == cons.end();
+                ++checked;
+            }
+        CHECK(missing == 0 && checked > 20, "consequences: every cause lists the event it led to (%zu checked)", checked);
+        size_t split_ok = 0, split_bad = 0;
+        for (size_t i = 0; i < ev.size(); ++i)
+            if (ev[i].type == EV_CULTURE_SPLIT) {
+                const auto& a = ix.events_of({ET_CULTURE, ev[i].culture});
+                const auto& b = ix.events_of({ET_CULTURE, ev[i].culture2});
+                const bool in_a = std::find(a.begin(), a.end(), uint32_t(i)) != a.end();
+                const bool in_b = std::find(b.begin(), b.end(), uint32_t(i)) != b.end();
+                (in_a && in_b && std::is_sorted(a.begin(), a.end()) ? split_ok : split_bad)++;
+            }
+        CHECK(split_ok > 0 && split_bad == 0, "timelines: a split is in both cultures' histories, in order (%zu)", split_ok);
+        size_t fam_dupes = 0;
+        for (size_t i = 0; i < ev.size(); ++i)
+            if (ev[i].type == EV_FAMINE)
+                for (size_t j = i + 1; j < ev.size() && ev[j].year <= ev[i].year + 4; ++j)
+                    fam_dupes += ev[j].type == EV_FAMINE && ev[j].culture == ev[i].culture && ev[j].cause == ev[i].cause &&
+                                 ev[j].year <= ev[i].year + 4 && ev[j].year >= ev[i].year;
+        CHECK(fam_dupes == 0, "one people's hunger in one crisis is one famine (%zu doubled)", fam_dupes);
+        bool rows_ok = st.stats.size() >= 199 && st.stats.size() <= 201;
+        for (size_t k = 1; k < st.stats.size(); ++k) rows_ok = rows_ok && st.stats[k].year - st.stats[k - 1].year == 10;
+        const float pop_now = ps.world, pop_row = st.stats.empty() ? 0.0f : st.stats.back().pop;
+        CHECK(rows_ok && std::fabs(pop_row - pop_now) < 0.1f * pop_now,
+              "statistics: a row every 10 years (%zu rows; last %.2f M people, now %.2f M)", st.stats.size(), pop_row / 1e6,
+              pop_now / 1e6);
+        size_t ent_rows = 0, ent_bad = 0;
+        for (const EntityStat& es : st.entity_stats) {
+            ++ent_rows;
+            if ((es.year - kStartYear) % 100 != 0 || es.value <= 0) ++ent_bad;
+            if (es.type == ET_CULTURE && es.id >= st.cultures.size()) ++ent_bad;
+        }
+        CHECK(ent_rows > 1000 && ent_bad == 0, "per-entity history every century: %zu rows", ent_rows);
+        {
+            std::string pc = "sim8_test_chronicle.sav";
+            sim.save(pc);
+            Simulation back(w, 41, 2, earth);
+            back.load(pc);
+            const SimState& b2 = back.state();
+            const bool same = b2.events.size() == ev.size() && b2.cause_pool.size() == st.cause_pool.size() &&
+                              b2.stats.size() == st.stats.size() && b2.entity_stats.size() == st.entity_stats.size() &&
+                              std::memcmp(b2.events.data(), ev.data(), ev.size() * sizeof(Event)) == 0;
+            CHECK(same, "the chronicle saves and loads whole (%zu events, %zu cause links)", ev.size(), st.cause_pool.size());
+            std::remove(pc.c_str());
+        }
     }
 
     std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");

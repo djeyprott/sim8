@@ -7,8 +7,8 @@ resources; procedural peoples, languages, religions, states and historical figur
 - **Design:** [docs/design.md](docs/design.md): every system, decision and the build plan.
 - **Baking tools:** [bake/](bake/): Python tools that turn real-world data into the
   game's binary world file (`.s8w`).
-- **Game:** [game/](game/): C++ with Dear ImGui. Phases 0, 1 and 3 are done: engine, map viewer,
-  climate with all its noise layers, and forager peoples spreading over the changing map. Windows builds are in the
+- **Game:** [game/](game/): C++ with Dear ImGui. Phases 0 to 5 are done: engine, map viewer,
+  random climate, foragers, farming, cultures and languages, and the chronicle with its legends browser. Windows builds are in the
   [`game-latest` release](https://github.com/djeyprott/sim8/releases/tag/game-latest).
 
 ## Baking a world
@@ -118,4 +118,11 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
 
   ![Language families in 3490 BCE; the inspector shows a culture's ways, language, words and god](docs/images/app_phase5_language_families.png)
 
-- Next: Phase 2, the chronicle browser; then Phase 6, raids, first figures and polities.
+- Game Phase 2: the chronicle. Events keep all their causes with weights (a migration can be "two eruptions
+  and a famine"), consequences and timelines are indexed, and statistics are kept every decade and per entity
+  every century. The Chronicle window is a legends browser: searchable lists, pages for cultures, settlements,
+  languages, families and religions, event pages with causes, consequences and a "Why?" tree, all linked.
+
+  ![The Chronicle: a settlement's founding, traced back through its people's first farming to the first rice](docs/images/app_phase2_chronicle.png)
+
+- Next: Phase 6, raids, first figures and polities.

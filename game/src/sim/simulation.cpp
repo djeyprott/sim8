@@ -7,6 +7,7 @@
 #include "core/binio.h"
 #include "core/hash.h"
 #include "core/rng.h"
+#include "sim/stats.h"
 
 namespace sim8 {
 
@@ -31,6 +32,7 @@ Simulation::Simulation(const World& world, uint64_t seed, int threads, ClimatePa
     scheduler_.add("climate", 12, 0, [this] { climate_year(); });
     scheduler_.add("population", 12, 0, [this] { population_year(); });
     scheduler_.add("culture", 60, 0, [this] { culture_step(); });   // every 5 years
+    scheduler_.add("statistics", 120, 0, [this] { stats_step(); });  // every 10 years
     climate_year();      // the climate of the first year
     population_init();   // people at 10,000 BCE
 }
@@ -38,6 +40,47 @@ Simulation::Simulation(const World& world, uint64_t seed, int threads, ClimatePa
 uint32_t Simulation::log_event(const Event& e) {
     state_.events.push_back(e);
     return uint32_t(state_.events.size());
+}
+
+uint32_t Simulation::log_event(Event e, std::vector<CauseLink> causes) {
+    causes.erase(std::remove_if(causes.begin(), causes.end(), [](const CauseLink& c) { return c.event == 0; }), causes.end());
+    std::stable_sort(causes.begin(), causes.end(), [](const CauseLink& a, const CauseLink& b) { return a.weight > b.weight; });
+    e.cause = causes.empty() ? 0 : causes[0].event;
+    e.more = 0;
+    if (causes.size() > 1) {   // all of them, with their weights, go in the pool (the main one first)
+        const size_t k = std::min<size_t>(causes.size(), 15);
+        e.more = uint32_t(state_.cause_pool.size()) << 4 | uint32_t(k);
+        state_.cause_pool.insert(state_.cause_pool.end(), causes.begin(), causes.begin() + ptrdiff_t(k));
+    }
+    return log_event(e);
+}
+
+void Simulation::stats_step() {
+    StatRow r;
+    r.year = int32_t(year());
+    const Groups& G = state_.groups;
+    for (size_t g = 0; g < G.slots(); ++g) {
+        const float p = G.pop[g];
+        if (p <= 0) continue;
+        r.pop += p;
+        const uint32_t c = G.cell[g];
+        r.continent[continent_of(world_.lat[c], world_.lon[c])] += p;
+        r.livelihood[G.livelihood[g] & 3] += p;
+    }
+    for (const Culture& cu : state_.cultures) r.cultures += cu.pop > 0;
+    for (const Language& l : state_.languages) r.languages += l.speakers > 0;
+    for (const Settlement& st : state_.settlements) r.settlements += float(st.alive);
+    r.sea_level = state_.global.sea_level;
+    r.glacial = state_.global.glacial;
+    r.monsoon = state_.global.monsoon;
+    state_.stats.push_back(r);
+    if ((year() - kStartYear) % 100 != 0) return;
+    for (size_t i = 0; i < state_.cultures.size(); ++i)
+        if (state_.cultures[i].pop >= 200) state_.entity_stats.push_back({1, uint32_t(i), r.year, state_.cultures[i].pop});
+    for (size_t i = 0; i < state_.settlements.size(); ++i)
+        if (state_.settlements[i].alive) state_.entity_stats.push_back({3, uint32_t(i), r.year, state_.settlements[i].pop});
+    for (size_t i = 0; i < state_.languages.size(); ++i)
+        if (state_.languages[i].speakers >= 100) state_.entity_stats.push_back({2, uint32_t(i), r.year, state_.languages[i].speakers});
 }
 
 void Simulation::climate_init() {
@@ -374,6 +417,12 @@ uint64_t Simulation::hash() const {
     h.vec(state_.sound_changes);
     h.vec(state_.religions);
     h.vec(state_.events);
+    h.vec(state_.cause_pool);
+    h.vec(state_.dom_events);
+    h.vec(state_.stats);
+    h.vec(state_.entity_stats);
+    h.vec(g.stress_ev);
+    h.vec(g.stress_amt);
     if (hash_extra) hash_extra(h);
     return h.h;
 }
@@ -423,6 +472,12 @@ void Simulation::save(const std::string& path) const {
     w.put("SNDC", state_.sound_changes);
     w.put("RELG", state_.religions);
     w.put("EVNT", state_.events);
+    w.put("CPOL", state_.cause_pool);
+    w.put("DEVT", state_.dom_events);
+    w.put("STAT", state_.stats);
+    w.put("ESTA", state_.entity_stats);
+    w.put("GSEV", g.stress_ev);
+    w.put("GSAM", g.stress_amt);
     w.write(path, kSaveMagic, kSaveVersion);
 }
 
@@ -473,6 +528,12 @@ void Simulation::load(const std::string& path) {
     s.sound_changes = r.get<SoundChange>("SNDC");
     s.religions = r.get<Religion>("RELG");
     s.events = r.get<Event>("EVNT");
+    s.cause_pool = r.get<CauseLink>("CPOL");
+    s.dom_events = r.get<uint32_t>("DEVT");
+    s.stats = r.get<StatRow>("STAT");
+    s.entity_stats = r.get<EntityStat>("ESTA");
+    s.groups.stress_ev = r.get<uint32_t>("GSEV");
+    s.groups.stress_amt = r.get<float>("GSAM");
     std::vector<double> settings = r.get<double>("CSET");
     if (settings.size() >= 2) {   // the game's climate settings travel with the save
         climate_.earth_likeness = settings[0];

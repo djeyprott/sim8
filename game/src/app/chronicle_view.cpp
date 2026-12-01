@@ -1,0 +1,630 @@
+#include "app/chronicle_view.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+
+#include "imgui.h"
+#include "sim/language.h"
+
+namespace sim8 {
+
+namespace {
+
+bool contains_ci(const std::string& hay, const std::string& needle) {
+    if (needle.empty()) return true;
+    auto it = std::search(hay.begin(), hay.end(), needle.begin(), needle.end(),
+                          [](char a, char b) { return std::tolower(uint8_t(a)) == std::tolower(uint8_t(b)); });
+    return it != hay.end();
+}
+
+std::string people(float n) {
+    char b[32];
+    if (n >= 1e6f) std::snprintf(b, sizeof b, "%.1fM", n / 1e6f);
+    else if (n >= 1e4f) std::snprintf(b, sizeof b, "%.0fk", n / 1e3f);
+    else std::snprintf(b, sizeof b, "%.0f", n);
+    return b;
+}
+
+constexpr const char* kListKinds[] = {"Cultures", "Settlements", "Languages", "Families", "Religions"};
+constexpr uint8_t kListTypes[] = {ET_CULTURE, ET_SETTLEMENT, ET_LANGUAGE, ET_FAMILY, ET_RELIGION};
+
+}  // namespace
+
+void ChronicleView::go(const Page& p) {
+    if (has_page_ && cur_ == p) return;
+    if (has_page_) back_.push_back(cur_);
+    if (back_.size() > 200) back_.erase(back_.begin());
+    fwd_.clear();
+    cur_ = p;
+    has_page_ = true;
+}
+
+void ChronicleView::open_event(uint32_t index) {
+    Page p;
+    p.is_event = true;
+    p.event = index;
+    go(p);
+}
+
+void ChronicleView::open_entity(EntityRef e) {
+    if (!e.valid()) return;
+    Page p;
+    p.entity = e;
+    go(p);
+}
+
+void ChronicleView::ensure_index(const ChronicleInputs& in) {
+    // The index is a pass over the whole log: rebuild when the data changes, at most every 2 seconds.
+    const double t = ImGui::GetTime();
+    const bool changed = in.events.data() != index_data_ || in.version != index_version_;
+    if (!changed) return;
+    if (index_time_ >= 0 && t - index_time_ < 2.0 && index_.built_for() > 0 && in.events.size() >= index_.built_for() &&
+        in.events.data() == index_data_)
+        return;
+    index_.build(in.events, in.pool, in.languages);
+    index_data_ = in.events.data();
+    index_version_ = in.version;
+    index_time_ = t;
+}
+
+std::string ChronicleView::entity_name(const ChronicleInputs& in, EntityRef e) const {
+    switch (e.type) {
+        case ET_CULTURE:
+            return e.id < in.cultures.size() ? "the " + in.names.culture(e.id) : "?";
+        case ET_LANGUAGE: return e.id < in.languages.size() ? in.names.language(e.id) : "?";
+        case ET_FAMILY: return e.id < in.languages.size() ? in.names.family(e.id) + " family" : "?";
+        case ET_SETTLEMENT: {
+            if (e.id >= in.settlements.size()) return "?";
+            const Settlement& s = in.settlements[e.id];
+            const uint32_t speaker = s.culture < in.cultures.size() ? in.cultures[s.culture].language : 0xFFFFFFFFu;
+            return in.names.settlement(e.id, speaker);
+        }
+        case ET_RELIGION: return e.id < in.religions.size() ? "the faith of " + in.names.god(e.id) : "?";
+        case ET_SPECIES: return species_name(in.world, e.id);
+        default: return "?";
+    }
+}
+
+bool ChronicleView::entity_link(const ChronicleInputs& in, EntityRef e, const char* text) {
+    const std::string label = text ? std::string(text) : entity_name(in, e);
+    ImGui::PushID(int(e.type) * 0x1000000 + int(e.id & 0xFFFFFF));
+    const bool clicked = ImGui::TextLink(label.c_str());
+    ImGui::PopID();
+    if (clicked) open_entity(e);
+    return clicked;
+}
+
+bool ChronicleView::event_link(const ChronicleInputs& in, uint32_t i, bool with_year) {
+    if (i >= in.events.size()) {
+        ImGui::TextDisabled("(event not yet in view)");
+        return false;
+    }
+    const Event& e = in.events[i];
+    std::string label = with_year ? format_year(e.year) + "  " : std::string();
+    label += describe_event(e, in.world, &in.names);
+    ImGui::PushID(int(i) + 0x40000000);
+    const bool clicked = ImGui::TextLink(label.c_str());
+    ImGui::PopID();
+    if (clicked) open_event(i);
+    return clicked;
+}
+
+void ChronicleView::draw(const ChronicleInputs& in) {
+    ensure_index(in);
+    // Navigation bar.
+    ImGui::BeginDisabled(back_.empty());
+    if (ImGui::ArrowButton("##back", ImGuiDir_Left) && !back_.empty()) {
+        fwd_.push_back(cur_);
+        cur_ = back_.back();
+        back_.pop_back();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(fwd_.empty());
+    if (ImGui::ArrowButton("##fwd", ImGuiDir_Right) && !fwd_.empty()) {
+        back_.push_back(cur_);
+        cur_ = fwd_.back();
+        fwd_.pop_back();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::TextDisabled("%zu events, %zu cultures, %zu languages, %zu settlements", in.events.size(), in.cultures.size(),
+                        in.languages.size(), in.settlements.size());
+
+    const float list_w = std::max(220.0f, ImGui::GetContentRegionAvail().x * 0.3f);
+    ImGui::BeginChild("chron_list", ImVec2(list_w, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX);
+    draw_list(in);
+    ImGui::EndChild();
+    ImGui::SameLine();
+    ImGui::BeginChild("chron_page", ImVec2(0, 0), ImGuiChildFlags_Borders);
+    if (!has_page_) {
+        ImGui::TextWrapped("Pick a culture, settlement, language, family or religion on the left, or an event in the "
+                           "Events window. Every name on a page is a link; the arrows go back and forward.");
+    } else if (cur_.is_event) {
+        draw_event(in, cur_.event);
+    } else {
+        draw_entity(in, cur_.entity);
+    }
+    ImGui::EndChild();
+}
+
+void ChronicleView::draw_list(const ChronicleInputs& in) {
+    ImGui::SetNextItemWidth(-1);
+    ImGui::Combo("##kind", &list_kind_, kListKinds, 5);
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##search", "search names", search_, sizeof search_);
+    const double t = ImGui::GetTime();
+    const bool stale = in.version != list_version_ && (list_time_ < 0 || t - list_time_ > 3.0);
+    if (list_built_kind_ != list_kind_ || list_query_ != search_ || stale) {
+        list_.clear();
+        list_query_ = search_;
+        list_built_kind_ = list_kind_;
+        list_version_ = in.version;
+        list_time_ = t;
+        const uint8_t type = kListTypes[list_kind_];
+        auto add = [&](uint32_t id, float size, const std::string& extra) {
+            std::string label = entity_name(in, {type, id});
+            if (!contains_ci(label, list_query_) && !contains_ci(extra, list_query_)) return;
+            list_.push_back({{type, id}, label, size});
+        };
+        switch (type) {
+            case ET_CULTURE:
+                for (uint32_t c = 0; c < in.cultures.size(); ++c)
+                    add(c, (in.cultures[c].flags & CF_ENDED) ? -in.cultures[c].peak : in.cultures[c].pop, in.names.culture_meaning(c));
+                break;
+            case ET_SETTLEMENT:
+                for (uint32_t s = 0; s < in.settlements.size(); ++s)
+                    add(s, in.settlements[s].alive ? in.settlements[s].pop : -in.settlements[s].peak, in.names.settlement_meaning(s));
+                break;
+            case ET_LANGUAGE:
+                for (uint32_t l = 0; l < in.languages.size(); ++l)
+                    add(l, in.languages[l].peak < 0 ? in.languages[l].peak : in.languages[l].speakers, "");
+                break;
+            case ET_FAMILY: {
+                std::vector<float> total(in.languages.size(), 0.0f);
+                for (const Language& l : in.languages)
+                    if (l.family < total.size() && l.peak >= 0) total[l.family] += l.speakers;
+                for (uint32_t l = 0; l < in.languages.size(); ++l)
+                    if (in.languages[l].parent == 0) add(l, total[l], "");
+                break;
+            }
+            case ET_RELIGION: {
+                std::vector<float> followers(in.religions.size(), 0.0f);
+                for (const Culture& c : in.cultures)
+                    if (!(c.flags & CF_ENDED) && c.religion < followers.size()) followers[c.religion] += c.pop;
+                for (uint32_t r = 0; r < in.religions.size(); ++r) add(r, followers[r], in.names.god_meaning(r));
+                break;
+            }
+        }
+        // Living ones first, biggest first; then the gone, by their peak.
+        std::sort(list_.begin(), list_.end(), [](const ListItem& a, const ListItem& b) {
+            const bool la = a.size > 0, lb = b.size > 0;
+            if (la != lb) return la;
+            return std::fabs(a.size) > std::fabs(b.size);
+        });
+    }
+    ImGui::TextDisabled("%zu found (gone ones greyed)", list_.size());
+    ImGui::BeginChild("items");
+    ImGuiListClipper clip;
+    clip.Begin(int(list_.size()));
+    while (clip.Step())
+        for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) {
+            const ListItem& it = list_[size_t(r)];
+            const bool gone = it.size <= 0;
+            if (gone) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::PushID(r);
+            const bool sel = has_page_ && !cur_.is_event && cur_.entity == it.ref;
+            const std::string line = it.label + "  " + (it.size != 0 ? people(std::fabs(it.size)) : std::string());
+            if (ImGui::Selectable(line.c_str(), sel)) open_entity(it.ref);
+            ImGui::PopID();
+            if (gone) ImGui::PopStyleColor();
+        }
+    ImGui::EndChild();
+}
+
+void ChronicleView::why_tree(const ChronicleInputs& in, uint32_t i, int depth, float weight) {
+    if (i >= in.events.size()) return;
+    const Event& e = in.events[i];
+    const std::vector<CauseLink> causes = causes_of(e, in.pool);
+    char head[64];
+    if (weight < 0.999f) std::snprintf(head, sizeof head, "%3.0f%%  ", weight * 100.0f);
+    else head[0] = 0;
+    std::string label = std::string(head) + format_year(e.year) + "  " + describe_event(e, in.world, &in.names);
+    ImGui::PushID(int(i));
+    ImGuiTreeNodeFlags fl = ImGuiTreeNodeFlags_SpanAvailWidth;
+    if (causes.empty() || depth >= 10) fl |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+    else if (depth < 2) fl |= ImGuiTreeNodeFlags_DefaultOpen;
+    const bool open = ImGui::TreeNodeEx("##n", fl, "%s", label.c_str());
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) open_event(i);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Double-click to open this event");
+    if (open && !(fl & ImGuiTreeNodeFlags_NoTreePushOnOpen)) {
+        for (const CauseLink& c : causes)
+            if (c.event) why_tree(in, c.event - 1, depth + 1, c.weight);
+        ImGui::TreePop();
+    }
+    ImGui::PopID();
+}
+
+void ChronicleView::draw_event(const ChronicleInputs& in, uint32_t i) {
+    if (i >= in.events.size()) {
+        ImGui::TextDisabled("This event is not in the chronicle yet (it refreshes every half second).");
+        return;
+    }
+    const Event& e = in.events[i];
+    ImGui::TextDisabled("Event #%u  ·  %s", i, event_type_name(e.type));
+    ImGui::PushTextWrapPos(0);
+    ImGui::Text("%s", format_year(e.year).c_str());
+    ImGui::TextUnformatted(describe_event(e, in.world, &in.names).c_str());
+    ImGui::PopTextWrapPos();
+    if (e.cell < in.world.n || e.cell2 < in.world.n) {
+        if (ImGui::SmallButton("Show on map")) {
+            map_request_.cell = int32_t(e.cell < in.world.n ? e.cell : e.cell2);
+            map_request_.event = int32_t(i);
+        }
+    }
+    Participant ps[4];
+    const int np = participants(e, ps, 4);
+    if (np) {
+        ImGui::SeparatorText("Who");
+        for (int k = 0; k < np; ++k) {
+            ImGui::BulletText("%s:", ps[k].role);
+            ImGui::SameLine();
+            entity_link(in, ps[k].who);
+        }
+    }
+    ImGui::SeparatorText("Caused by");
+    const std::vector<CauseLink> causes = causes_of(e, in.pool);
+    if (causes.empty()) ImGui::TextDisabled("Nothing recorded: it came about on its own.");
+    for (const CauseLink& c : causes) {
+        ImGui::Bullet();
+        if (causes.size() > 1) {
+            ImGui::Text("%3.0f%%", c.weight * 100.0f);
+            ImGui::SameLine();
+        }
+        event_link(in, c.event - 1);
+    }
+    ImGui::SeparatorText("Led to");
+    const std::vector<uint32_t> cons = index_.consequences(i);
+    if (cons.empty()) ImGui::TextDisabled("Nothing recorded (yet).");
+    for (size_t k = 0; k < cons.size() && k < 300; ++k) {
+        ImGui::Bullet();
+        event_link(in, cons[k]);
+    }
+    if (cons.size() > 300) ImGui::TextDisabled("... and %zu more", cons.size() - 300);
+    if (!causes.empty()) {
+        ImGui::SeparatorText("Why? (each cause, and its causes in turn)");
+        why_tree(in, i, 0, 1.0f);
+    }
+}
+
+void ChronicleView::draw_entity(const ChronicleInputs& in, EntityRef e) {
+    switch (e.type) {
+        case ET_CULTURE: draw_culture(in, e.id); break;
+        case ET_LANGUAGE: draw_language(in, e.id); break;
+        case ET_FAMILY: draw_family(in, e.id); break;
+        case ET_SETTLEMENT: draw_settlement(in, e.id); break;
+        case ET_RELIGION: draw_religion(in, e.id); break;
+        case ET_SPECIES:
+            ImGui::Text("%s", species_name(in.world, e.id));
+            ImGui::TextDisabled("domesticated species");
+            draw_timeline(in, e);
+            break;
+        default: break;
+    }
+}
+
+void ChronicleView::draw_culture(const ChronicleInputs& in, uint32_t c) {
+    if (c >= in.cultures.size()) return;
+    const Culture& cu = in.cultures[c];
+    const bool ended = cu.flags & CF_ENDED;
+    ImGui::Text("The %s", in.names.culture(c).c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("\"%s\" · culture", in.names.culture_meaning(c).c_str());
+    const std::string then = in.names.culture(c, cu.founded);
+    if (then != in.names.culture(c)) ImGui::TextDisabled("Called the %s when they began", then.c_str());
+    ImGui::Text("Since %s", format_year(cu.founded).c_str());
+    if (cu.cause) {
+        ImGui::SameLine();
+        ImGui::TextUnformatted("·");
+        ImGui::SameLine();
+        event_link(in, cu.cause - 1, false);
+    }
+    if (ended) {
+        ImGui::Text("Gone; at their height %s people.", people(std::fabs(cu.peak)).c_str());
+        if (cu.absorbed_by) {
+            ImGui::SameLine();
+            ImGui::TextUnformatted("Their last people joined");
+            ImGui::SameLine();
+            entity_link(in, {ET_CULTURE, cu.absorbed_by - 1});
+        }
+    } else {
+        ImGui::Text("%s people (at most %s)", people(cu.pop).c_str(), people(cu.peak).c_str());
+    }
+    if (cu.origin_cell < in.world.n && ImGui::SmallButton("Show homeland on map")) map_request_.cell = int32_t(cu.origin_cell);
+
+    ImGui::SeparatorText("Lineage");
+    if (cu.parent) {
+        ImGui::TextUnformatted("Branch of");
+        ImGui::SameLine();
+        entity_link(in, {ET_CULTURE, cu.parent - 1});
+    } else {
+        ImGui::TextDisabled("One of the first peoples.");
+    }
+    std::vector<uint32_t> daughters;
+    for (uint32_t d = 0; d < in.cultures.size(); ++d)
+        if (in.cultures[d].parent == c + 1) daughters.push_back(d);
+    if (!daughters.empty()) {
+        ImGui::Text("%zu daughter cultures:", daughters.size());
+        ImGui::Indent();
+        for (size_t k = 0; k < daughters.size() && k < 60; ++k) {
+            entity_link(in, {ET_CULTURE, daughters[k]});
+            ImGui::SameLine();
+            ImGui::TextDisabled("(%s)", format_year(in.cultures[daughters[k]].founded).c_str());
+        }
+        if (daughters.size() > 60) ImGui::TextDisabled("... and %zu more", daughters.size() - 60);
+        ImGui::Unindent();
+    }
+
+    ImGui::SeparatorText("Ways");
+    if (size_t(c + 1) * kTraits <= in.culture_traits.size()) {
+        const float* t = &in.culture_traits[size_t(c) * kTraits];
+        for (int k = 0; k < kTraits; ++k) {
+            if (std::fabs(t[k]) < 0.15f) continue;
+            ImGui::BulletText("%s%s", std::fabs(t[k]) > 0.5f ? "very " : "", trait_name(k, t[k] > 0));
+        }
+    }
+    if (cu.first_farming) {
+        ImGui::TextUnformatted("First farmed or herded:");
+        ImGui::SameLine();
+        event_link(in, cu.first_farming - 1);
+    }
+    ImGui::TextUnformatted("Speaks");
+    ImGui::SameLine();
+    entity_link(in, {ET_LANGUAGE, cu.language});
+    if (cu.language < in.languages.size()) {
+        ImGui::SameLine();
+        ImGui::TextUnformatted("of the");
+        ImGui::SameLine();
+        entity_link(in, {ET_FAMILY, in.languages[cu.language].family});
+    }
+    if (cu.religion < in.religions.size()) {
+        ImGui::TextUnformatted("Worships");
+        ImGui::SameLine();
+        entity_link(in, {ET_RELIGION, cu.religion}, in.names.god(cu.religion).c_str());
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", religion_kind_name(in.religions[cu.religion].kind));
+    }
+    std::vector<uint32_t> towns;
+    for (uint32_t s = 0; s < in.settlements.size(); ++s)
+        if (in.settlements[s].culture == c) towns.push_back(s);
+    if (!towns.empty()) {
+        ImGui::SeparatorText("Settlements they founded");
+        std::sort(towns.begin(), towns.end(), [&](uint32_t a, uint32_t b) { return in.settlements[a].peak > in.settlements[b].peak; });
+        for (size_t k = 0; k < towns.size() && k < 40; ++k) {
+            entity_link(in, {ET_SETTLEMENT, towns[k]});
+            ImGui::SameLine();
+            const Settlement& s = in.settlements[towns[k]];
+            ImGui::TextDisabled(s.alive ? "%s people" : "abandoned (at most %s)", people(s.alive ? s.pop : s.peak).c_str());
+        }
+    }
+    draw_population(in, {ET_CULTURE, c}, "people");
+    draw_timeline(in, {ET_CULTURE, c});
+}
+
+void ChronicleView::draw_language(const ChronicleInputs& in, uint32_t l) {
+    if (l >= in.languages.size()) return;
+    const Language& la = in.languages[l];
+    const bool dead = la.peak < 0;
+    ImGui::Text("%s", in.names.language(l).c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("· language");
+    ImGui::TextUnformatted("Of the");
+    ImGui::SameLine();
+    entity_link(in, {ET_FAMILY, la.family});
+    ImGui::Text("Since %s.  %s", format_year(la.founded).c_str(),
+                dead ? ("Dead; at most " + people(-la.peak) + " speakers.").c_str()
+                     : (people(la.speakers) + " speakers (at most " + people(la.peak) + ")").c_str());
+    if (la.culture < in.cultures.size()) {
+        ImGui::TextUnformatted("First spoken by");
+        ImGui::SameLine();
+        entity_link(in, {ET_CULTURE, la.culture});
+    }
+    ImGui::SeparatorText("Lineage");
+    if (la.parent) {
+        ImGui::TextUnformatted("Descends from");
+        ImGui::SameLine();
+        entity_link(in, {ET_LANGUAGE, la.parent - 1});
+    } else {
+        ImGui::TextDisabled("A proto-language: the root of its family.");
+    }
+    std::vector<uint32_t> daughters;
+    for (uint32_t d = 0; d < in.languages.size(); ++d)
+        if (in.languages[d].parent == l + 1) daughters.push_back(d);
+    if (!daughters.empty()) {
+        ImGui::Text("%zu daughter languages:", daughters.size());
+        ImGui::Indent();
+        for (size_t k = 0; k < daughters.size() && k < 60; ++k) {
+            entity_link(in, {ET_LANGUAGE, daughters[k]});
+            ImGui::SameLine();
+            ImGui::TextDisabled("(%s)", format_year(in.languages[daughters[k]].founded).c_str());
+        }
+        ImGui::Unindent();
+    }
+
+    ImGui::SeparatorText("Words, then and now");
+    const uint16_t sample[] = {C_WATER, C_SUN, C_FIRE, C_MOTHER, C_RIVER, C_STONE, C_RED, C_GOD};
+    if (ImGui::BeginTable("words", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableSetupColumn("meaning");
+        ImGui::TableSetupColumn(("in " + format_year(la.founded)).c_str());
+        ImGui::TableSetupColumn("now");
+        ImGui::TableHeadersRow();
+        for (uint16_t w : sample) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(concept_gloss(w));
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(spell(in.names.lexicon().word(l, w, la.founded)).c_str());
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(spell(in.names.lexicon().word(l, w)).c_str());
+        }
+        ImGui::EndTable();
+    }
+
+    ImGui::SeparatorText("Sound changes in this language");
+    int shown = 0;
+    for (const SoundChange& sc : in.changes)
+        if (sc.language == l) {
+            ImGui::BulletText("%s  %s", format_year(sc.year).c_str(), sound_change_name(sc.rule));
+            ++shown;
+        }
+    if (!shown) ImGui::TextDisabled("None of its own yet.");
+    const size_t inherited = in.names.lexicon().rules(l).size() - size_t(shown);
+    if (inherited) ImGui::TextDisabled("(and %zu inherited from its ancestors)", inherited);
+    draw_population(in, {ET_LANGUAGE, l}, "speakers");
+    draw_timeline(in, {ET_LANGUAGE, l});
+}
+
+void ChronicleView::draw_family(const ChronicleInputs& in, uint32_t f) {
+    if (f >= in.languages.size()) return;
+    ImGui::Text("%s", in.names.family(f).c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("· language family");
+    ImGui::TextUnformatted("Root:");
+    ImGui::SameLine();
+    entity_link(in, {ET_LANGUAGE, f});
+    std::vector<uint32_t> members;
+    float speakers = 0;
+    int living = 0;
+    for (uint32_t l = 0; l < in.languages.size(); ++l)
+        if (in.languages[l].family == f) {
+            members.push_back(l);
+            if (in.languages[l].peak >= 0 && in.languages[l].speakers > 0) {
+                speakers += in.languages[l].speakers;
+                ++living;
+            }
+        }
+    ImGui::Text("%zu languages ever, %d spoken now by %s people", members.size(), living, people(speakers).c_str());
+    ImGui::SeparatorText("Languages, most speakers first");
+    std::sort(members.begin(), members.end(), [&](uint32_t a, uint32_t b) {
+        return in.languages[a].speakers > in.languages[b].speakers;
+    });
+    for (size_t k = 0; k < members.size() && k < 80; ++k) {
+        const Language& la = in.languages[members[k]];
+        entity_link(in, {ET_LANGUAGE, members[k]});
+        ImGui::SameLine();
+        if (la.peak < 0) ImGui::TextDisabled("dead");
+        else ImGui::TextDisabled("%s", people(la.speakers).c_str());
+    }
+    if (members.size() > 80) ImGui::TextDisabled("... and %zu more", members.size() - 80);
+    draw_timeline(in, {ET_FAMILY, f});
+}
+
+void ChronicleView::draw_settlement(const ChronicleInputs& in, uint32_t s) {
+    if (s >= in.settlements.size()) return;
+    const Settlement& st = in.settlements[s];
+    ImGui::Text("%s", in.names.settlement(s).c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("\"%s\" · settlement", in.names.settlement_meaning(s).c_str());
+    const uint32_t speaker = st.culture < in.cultures.size() ? in.cultures[st.culture].language : 0xFFFFFFFFu;
+    const std::string now = in.names.settlement(s, speaker);
+    if (now != in.names.settlement(s)) ImGui::Text("Now said \"%s\"", now.c_str());
+    ImGui::Text("Founded %s", format_year(st.founded).c_str());
+    ImGui::SameLine();
+    ImGui::TextUnformatted("by");
+    ImGui::SameLine();
+    entity_link(in, {ET_CULTURE, st.culture});
+    ImGui::Text(st.alive ? "About %s people (at most %s)" : "Abandoned; at most %s people%s", people(st.alive ? st.pop : st.peak).c_str(),
+                st.alive ? people(st.peak).c_str() : "");
+    ImGui::TextUnformatted("Named in");
+    ImGui::SameLine();
+    entity_link(in, {ET_LANGUAGE, st.name_language});
+    ImGui::SameLine();
+    ImGui::TextDisabled("in %s", format_year(st.name_year).c_str());
+    if (st.cell < in.world.n && ImGui::SmallButton("Show on map")) map_request_.cell = int32_t(st.cell);
+    draw_population(in, {ET_SETTLEMENT, s}, "people");
+    draw_timeline(in, {ET_SETTLEMENT, s});
+}
+
+void ChronicleView::draw_religion(const ChronicleInputs& in, uint32_t r) {
+    if (r >= in.religions.size()) return;
+    const Religion& re = in.religions[r];
+    ImGui::Text("%s", in.names.god(r).c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("\"%s\" · %s · folk religion", in.names.god_meaning(r).c_str(), religion_kind_name(re.kind));
+    ImGui::Text("Since %s, among", format_year(re.founded).c_str());
+    ImGui::SameLine();
+    entity_link(in, {ET_CULTURE, re.culture});
+    if (re.parent) {
+        ImGui::TextUnformatted("Grew out of the faith of");
+        ImGui::SameLine();
+        entity_link(in, {ET_RELIGION, re.parent - 1}, in.names.god(re.parent - 1).c_str());
+    }
+    ImGui::SeparatorText("Worshipped by");
+    int n = 0;
+    for (uint32_t c = 0; c < in.cultures.size(); ++c)
+        if (in.cultures[c].religion == r && !(in.cultures[c].flags & CF_ENDED)) {
+            entity_link(in, {ET_CULTURE, c});
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", people(in.cultures[c].pop).c_str());
+            if (++n >= 60) break;
+        }
+    if (!n) ImGui::TextDisabled("No one now.");
+    std::vector<uint32_t> daughters;
+    for (uint32_t d = 0; d < in.religions.size(); ++d)
+        if (in.religions[d].parent == r + 1) daughters.push_back(d);
+    if (!daughters.empty()) {
+        ImGui::SeparatorText("Faiths that grew from it");
+        for (size_t k = 0; k < daughters.size() && k < 60; ++k)
+            entity_link(in, {ET_RELIGION, daughters[k]}, in.names.god(daughters[k]).c_str());
+    }
+}
+
+void ChronicleView::draw_population(const ChronicleInputs& in, EntityRef e, const char* what) {
+    Page p;
+    p.entity = e;
+    if (!(series_page_ == p) || series_version_ != in.version) {
+        series_page_ = p;
+        series_version_ = in.version;
+        series_.clear();
+        series_max_ = 0;
+        int32_t last = INT32_MIN;
+        for (const EntityStat& s : in.entity_stats) {
+            if (s.type != e.type || s.id != e.id) continue;
+            if (series_.empty()) series_y0_ = s.year;
+            // Fill gaps (years it was below the recording threshold) with zero.
+            if (last != INT32_MIN)
+                for (int32_t y = last + 100; y < s.year; y += 100) series_.push_back(0.0f);
+            series_.push_back(s.value);
+            series_max_ = std::max(series_max_, s.value);
+            last = s.year;
+        }
+        series_y1_ = last;
+    }
+    if (series_.size() < 2) return;
+    ImGui::SeparatorText("Over time");
+    char overlay[128];
+    std::snprintf(overlay, sizeof overlay, "%s, %s .. %s (at most %s)", what, format_year(series_y0_).c_str(),
+                  format_year(series_y1_).c_str(), people(series_max_).c_str());
+    ImGui::PlotLines("##pop", series_.data(), int(series_.size()), 0, overlay, 0.0f, series_max_ * 1.1f,
+                     ImVec2(-1, 90));
+}
+
+void ChronicleView::draw_timeline(const ChronicleInputs& in, EntityRef e) {
+    const std::vector<uint32_t>& evs = index_.events_of(e);
+    ImGui::SeparatorText("Timeline");
+    if (evs.empty()) {
+        ImGui::TextDisabled("Nothing recorded.");
+        return;
+    }
+    ImGui::TextDisabled("%zu events", evs.size());
+    ImGui::BeginChild("timeline", ImVec2(0, std::min(400.0f, 22.0f * float(evs.size()) + 10.0f)), ImGuiChildFlags_Borders);
+    ImGuiListClipper clip;
+    clip.Begin(int(evs.size()));
+    while (clip.Step())
+        for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) event_link(in, evs[size_t(r)]);
+    ImGui::EndChild();
+}
+
+}  // namespace sim8

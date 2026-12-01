@@ -59,6 +59,7 @@ int main(int argc, char** argv) {
             sim.load(load_path);
             std::printf("loaded %s at %s\n", load_path.c_str(), format_year(sim.year()).c_str());
         }
+        const size_t events_before = sim.state().events.size();
         auto t1 = std::chrono::steady_clock::now();
         auto print_stats = [&] {
             PopStats p = population_stats(sim);
@@ -95,6 +96,17 @@ int main(int argc, char** argv) {
         std::printf("ran %d years on %d threads in %.2f s (%.1f ms per year); now %s, sea level %+.1f m\n", years,
                     threads, run_s, years ? 1000.0 * run_s / years : 0.0, format_year(sim.year()).c_str(),
                     sim.state().sea_level);
+        {   // the chronicle's growth over this run, by kind
+            const auto& ev = sim.state().events;
+            size_t by[EV_TYPE_COUNT] = {};
+            for (size_t i = events_before; i < ev.size(); ++i)
+                if (ev[i].type < EV_TYPE_COUNT) ++by[ev[i].type];
+            std::printf("events this run: %zu (%.0f per century; log now %zu, cause pool %zu)\n", ev.size() - events_before,
+                        years ? 100.0 * double(ev.size() - events_before) / years : 0.0, ev.size(),
+                        sim.state().cause_pool.size());
+            for (int t = 1; t < EV_TYPE_COUNT; ++t)
+                if (by[t]) std::printf("  %-22s %zu\n", event_type_name(uint16_t(t)), by[t]);
+        }
         for (auto& s : sim.scheduler().systems())
             std::printf("  %-12s runs %6llu  avg %7.3f ms  total %8.1f ms\n", s.name.c_str(),
                         (unsigned long long)s.runs, s.runs ? s.total_ms / s.runs : 0.0, s.total_ms);

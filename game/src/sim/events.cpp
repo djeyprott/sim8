@@ -51,14 +51,15 @@ const char* species_name(const World& w, uint32_t bit) {
 std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
     char b[320];
     // "the Akhtu" with names, "culture 12" without.
-    auto cul = [&](uint32_t c) { return nb ? "the " + nb->culture(c) : "culture " + std::to_string(c); };
+    const int32_t when = e.year;   // names as they were said then
+    auto cul = [&](uint32_t c) { return nb ? "the " + nb->culture(c, when) : "culture " + std::to_string(c); };
     auto Cul = [&](uint32_t c) {
         std::string s = cul(c);
         if (!s.empty()) s[0] = char(std::toupper(static_cast<unsigned char>(s[0])));
         return s;
     };
-    auto lang = [&](uint32_t l) { return nb ? nb->language(l) : "language " + std::to_string(l); };
-    auto town = [&](uint32_t s) { return nb ? nb->settlement(s) + " (\"" + nb->settlement_meaning(s) + "\")"
+    auto lang = [&](uint32_t l) { return nb ? nb->language(l, when) : "language " + std::to_string(l); };
+    auto town = [&](uint32_t s) { return nb ? nb->settlement(s, 0xFFFFFFFFu, when) + " (\"" + nb->settlement_meaning(s) + "\")"
                                             : "settlement " + std::to_string(s); };
     const std::string at = where(w, e.cell);
     switch (e.type) {
@@ -71,7 +72,7 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             std::snprintf(b, sizeof b, "Eruption at %s: the next summers are %.1f C colder", at.c_str(), e.amount);
             break;
         case EV_FAMINE:
-            std::snprintf(b, sizeof b, "Famine at %s: %.0f of %s died (%.0f%%)", at.c_str(), e.amount, cul(e.culture).c_str(),
+            std::snprintf(b, sizeof b, "Famine around %s: %.0f of %s died (up to %.0f%% of a band)", at.c_str(), e.amount, cul(e.culture).c_str(),
                           e.amount2 * 100);
             break;
         case EV_MIGRATION:

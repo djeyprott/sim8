@@ -1,0 +1,121 @@
+#include "sim/chronicle.h"
+
+#include <algorithm>
+
+namespace sim8 {
+
+const char* entity_type_name(uint8_t t) {
+    switch (t) {
+        case ET_CULTURE: return "culture";
+        case ET_LANGUAGE: return "language";
+        case ET_SETTLEMENT: return "settlement";
+        case ET_RELIGION: return "religion";
+        case ET_FAMILY: return "language family";
+        case ET_SPECIES: return "species";
+        default: return "?";
+    }
+}
+
+int participants(const Event& e, Participant* out, int max) {
+    int n = 0;
+    auto add = [&](uint8_t type, uint32_t id, const char* role) {
+        if (n < max) out[n++] = {{type, id}, role};
+    };
+    switch (e.type) {
+        case EV_FAMINE: add(ET_CULTURE, e.culture, "the hungry"); break;
+        case EV_MIGRATION:
+            add(ET_CULTURE, e.culture, "left");
+            add(ET_CULTURE, e.culture2, "new people");
+            break;
+        case EV_ISLAND_SETTLED: add(ET_CULTURE, e.culture, "settlers"); break;
+        case EV_DOMESTICATION:
+            add(ET_CULTURE, e.culture, "domesticators");
+            add(ET_SPECIES, e.culture2, "species");
+            break;
+        case EV_FARMING_BEGINS:
+        case EV_HERDING_BEGINS:
+            add(ET_CULTURE, e.culture, "people");
+            add(ET_SPECIES, e.culture2, e.type == EV_FARMING_BEGINS ? "crop" : "herd");
+            break;
+        case EV_SETTLEMENT_FOUNDED:
+        case EV_SETTLEMENT_ABANDONED:
+            add(ET_SETTLEMENT, e.culture2, "settlement");
+            add(ET_CULTURE, e.culture, "people");
+            break;
+        case EV_CULTURE_SPLIT:
+            add(ET_CULTURE, e.culture, "parent");
+            add(ET_CULTURE, e.culture2, "new culture");
+            break;
+        case EV_CULTURE_ENDS:
+            add(ET_CULTURE, e.culture, "ended");
+            if (e.culture2) add(ET_CULTURE, e.culture2 - 1, "absorbed them");
+            break;
+        case EV_LANGUAGE_SWITCH:
+            add(ET_CULTURE, e.culture, "people");
+            add(ET_LANGUAGE, e.culture2, "adopted");
+            add(ET_LANGUAGE, e.cell2, "given up");
+            break;
+        case EV_LANGUAGE_DIED:
+            add(ET_LANGUAGE, e.culture2, "language");
+            add(ET_CULTURE, e.culture, "first speakers");
+            break;
+        default: break;
+    }
+    return n;
+}
+
+std::vector<CauseLink> causes_of(const Event& e, const std::vector<CauseLink>& pool) {
+    std::vector<CauseLink> out;
+    const uint32_t off = e.more >> 4, cnt = e.more & 15u;
+    if (cnt) {   // several causes: all in the pool, strongest first, with their weights
+        for (uint32_t k = 0; k < cnt && off + k < pool.size(); ++k) out.push_back(pool[off + k]);
+    } else if (e.cause) {
+        out.push_back({e.cause, 1.0f});
+    }
+    return out;
+}
+
+void ChronicleIndex::build(const std::vector<Event>& events, const std::vector<CauseLink>& pool,
+                           const std::vector<Language>& languages) {
+    const size_t n = events.size();
+    built_for_ = n;
+    cons_start_.assign(n + 1, 0);
+    for (size_t i = 0; i < n; ++i)
+        for (const CauseLink& c : causes_of(events[i], pool))
+            if (c.event && c.event <= n) ++cons_start_[c.event];   // counts at [cause index + 1]
+    for (size_t i = 0; i < n; ++i) cons_start_[i + 1] += cons_start_[i];
+    cons_.assign(cons_start_[n], 0);
+    std::vector<uint32_t> fill(cons_start_.begin(), cons_start_.end() - 1);
+    for (size_t i = 0; i < n; ++i)
+        for (const CauseLink& c : causes_of(events[i], pool))
+            if (c.event && c.event <= n) cons_[fill[c.event - 1]++] = uint32_t(i);
+    for (auto& v : by_type_) v.clear();
+    Participant ps[4];
+    for (size_t i = 0; i < n; ++i) {
+        const int k = participants(events[i], ps, 4);
+        for (int j = 0; j < k; ++j) {
+            auto& v = by_type_[ps[j].who.type];
+            if (v.size() <= ps[j].who.id) v.resize(size_t(ps[j].who.id) + 1);
+            v[ps[j].who.id].push_back(uint32_t(i));
+            if (ps[j].who.type == ET_LANGUAGE && ps[j].who.id < languages.size()) {
+                auto& f = by_type_[ET_FAMILY];
+                const uint32_t fam = languages[ps[j].who.id].family;
+                if (f.size() <= fam) f.resize(size_t(fam) + 1);
+                f[fam].push_back(uint32_t(i));
+            }
+        }
+    }
+}
+
+std::vector<uint32_t> ChronicleIndex::consequences(uint32_t i) const {
+    if (i + 1 >= cons_start_.size()) return {};
+    return std::vector<uint32_t>(cons_.begin() + cons_start_[i], cons_.begin() + cons_start_[i + 1]);
+}
+
+const std::vector<uint32_t>& ChronicleIndex::events_of(EntityRef e) const {
+    if (e.type > ET_SPECIES) return empty_;
+    const auto& v = by_type_[e.type];
+    return e.id < v.size() ? v[e.id] : empty_;
+}
+
+}  // namespace sim8

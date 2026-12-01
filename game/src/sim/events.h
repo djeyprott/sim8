@@ -41,8 +41,14 @@ struct Event {
     uint32_t cell = 0, cell2 = 0;
     uint32_t culture = 0, culture2 = 0;
     float amount = 0, amount2 = 0;
-    uint32_t cause = 0;     // index + 1 of the causing event, 0 = none
-    uint32_t pad = 0;
+    uint32_t cause = 0;     // index + 1 of the main cause, 0 = none
+    uint32_t more = 0;      // further causes: (offset << 4) | count in the cause pool (count <= 15)
+};
+
+// A weighted link to a causing event (index + 1), kept in the simulation's cause pool.
+struct CauseLink {
+    uint32_t event = 0;
+    float weight = 0;
 };
 static_assert(sizeof(Event) == 40, "Event must stay 40 bytes with no padding");
 

@@ -24,7 +24,7 @@ find_package(Threads REQUIRED)
 add_library(sim8_core STATIC
   src/core/jobs.cpp
   src/world/world.cpp
-  src/sim/simulation.cpp src/sim/population.cpp src/sim/events.cpp src/sim/stats.cpp src/sim/climate.cpp src/sim/farming.cpp src/sim/language.cpp src/sim/culture.cpp src/sim/names.cpp)
+  src/sim/simulation.cpp src/sim/population.cpp src/sim/events.cpp src/sim/stats.cpp src/sim/climate.cpp src/sim/farming.cpp src/sim/language.cpp src/sim/culture.cpp src/sim/names.cpp src/sim/chronicle.cpp)
 target_include_directories(sim8_core PUBLIC src)
 target_link_libraries(sim8_core PUBLIC Threads::Threads)
 
@@ -69,7 +69,7 @@ if(SIM8_BUILD_APP)
   target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
   target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 
-  add_executable(sim8 WIN32 src/app/main.cpp src/app/map_view.cpp)
+  add_executable(sim8 WIN32 src/app/main.cpp src/app/map_view.cpp src/app/chronicle_view.cpp)
   target_link_libraries(sim8 PRIVATE sim8_core imgui)
   if(MSVC)
     set_target_properties(sim8 PROPERTIES LINK_FLAGS "/ENTRY:mainCRTStartup")

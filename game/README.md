@@ -1,7 +1,7 @@
 # sim8 game (C++)
 
-Phases 0, 3 and 4 of the build plan: the engine skeleton, the world-file loader, the
-random climate, forager population and migration, farming, herding and settlements, and the app.
+Phases 0 to 5 of the build plan: the engine skeleton, the world-file loader, the random climate,
+forager population and migration, farming, herding and settlements, cultures and languages, the chronicle, and the app.
 
 | Path | What it is |
 |---|---|
@@ -18,9 +18,10 @@ random climate, forager population and migration, farming, herding and settlemen
 | `src/sim/culture.cpp` | Culture traits, drift, splits, assimilation; language splits and switching; folk religion |
 | `src/sim/language.*` | Sound systems, the sound-change catalogue, words through a language's lineage |
 | `src/sim/names.*` | Names with meanings for cultures, languages, families, settlements and gods |
-| `src/sim/events.*` | The event log with causes (the seed of the Phase 2 chronicle) |
+| `src/sim/events.*` | Event records and their descriptions |
+| `src/sim/chronicle.*` | Participants, causes, the consequences and entity → events indices |
 | `src/sim/stats.*` | Totals by continent for reports |
-| `src/app/*` | `sim8`: GLFW + OpenGL + Dear ImGui docking app with map modes, inspector, time controls, profiler |
+| `src/app/*` | `sim8`: GLFW + OpenGL + Dear ImGui docking app with map modes, inspector, time controls, profiler, and the Chronicle (legends browser, `chronicle_view.*`) |
 | `src/tools/headless.cpp` | `sim8_headless`: runs without a window, prints population reports, timings and the state hash |
 | `src/tools/batch.cpp` | `sim8_batch`: many seeds side by side, checked against the calibration targets |
 | `tests/test_main.cpp` | `sim8_tests`: RNG, jobs, ids, loader, determinism across thread counts, save/load round trip |

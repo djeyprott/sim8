@@ -24,7 +24,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 5;
+constexpr uint32_t kSaveVersion = 6;
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -111,7 +111,7 @@ struct Oscillator {
     uint32_t pad = 0;
 };
 
-struct Culture {            // 44 bytes, no padding (saved and hashed raw)
+struct Culture {            // 48 bytes, no padding (saved and hashed raw)
     uint32_t parent = 0;    // id + 1, 0 = one of the starting cultures
     uint32_t origin_cell = 0;
     int32_t founded = 0;    // year
@@ -122,6 +122,7 @@ struct Culture {            // 44 bytes, no padding (saved and hashed raw)
     uint16_t name_a = 0, name_b = 0;   // what its name means (concepts; name_b = C_COUNT for none)
     float pop = 0, peak = 0;
     uint32_t absorbed_by = 0;          // index + 1 of the culture that last took in its people
+    uint32_t first_farming = 0;        // event + 1: its first farmers (or herders)
 };
 enum CultureFlags : uint32_t { CF_FARMED = 1, CF_HERDED = 2, CF_ENDED = 4 };
 
@@ -164,8 +165,28 @@ struct Groups {
     std::vector<uint32_t> language;      // the language it speaks (usually its culture's)
     std::vector<float> dev;              // kTraits per group: how far it has drifted from its culture
     std::vector<uint32_t> last_famine;   // event index + 1
+    // Attributed stress (design doc: "attributed accumulators"): the top 3 events behind each group's
+    // stress and how much each contributed; they decay with the stress itself.
+    std::vector<uint32_t> stress_ev;     // 3 per group, event index + 1
+    std::vector<float> stress_amt;       // 3 per group
     std::vector<uint32_t> free;          // free slots, used last-in first-out
     size_t slots() const { return pop.size(); }
+};
+
+// The statistics tier: a world row every 10 years (72 bytes, no padding).
+struct StatRow {
+    int32_t year = 0;
+    float pop = 0;
+    float continent[6] = {};
+    float livelihood[4] = {};
+    float cultures = 0, languages = 0, settlements = 0;
+    float sea_level = 0, glacial = 0, monsoon = 0;
+};
+// Per-entity history every 100 years (16 bytes): culture people, settlement size, language speakers.
+struct EntityStat {
+    uint32_t type = 0, id = 0;   // EntityType from chronicle.h
+    int32_t year = 0;
+    float value = 0;
 };
 
 struct SimState {
@@ -198,6 +219,10 @@ struct SimState {
     std::vector<Religion> religions;
 
     std::vector<Event> events;
+    std::vector<CauseLink> cause_pool;                // further causes of events (see Event::more)
+    std::vector<uint32_t> dom_events;                 // indices of domestication events
+    std::vector<StatRow> stats;
+    std::vector<EntityStat> entity_stats;
 };
 
 class Simulation {
@@ -250,6 +275,10 @@ private:
     void compute_capacity();
     float cell_capacity(uint32_t c, bool* aquatic) const;
     uint32_t log_event(const Event& e);       // returns index + 1
+    // With causes: the strongest becomes the main cause, up to 15 more go in the cause pool.
+    uint32_t log_event(Event e, std::vector<CauseLink> causes);
+    void stats_step();                         // every 10 years
+    void add_stress_cause(uint32_t g, uint32_t event, float amount);
     uint32_t new_group(uint32_t cell, uint32_t culture, float pop, uint8_t livelihood, uint64_t known,
                        uint32_t language, const float* dev = nullptr);
     // Culture, language and religion (culture.cpp)

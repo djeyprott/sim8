@@ -127,6 +127,12 @@ uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8
         g.last_famine.push_back(0);
         g.language.push_back(0);
         g.dev.resize(g.dev.size() + kTraits, 0.0f);
+        g.stress_ev.resize(g.stress_ev.size() + 3, 0);
+        g.stress_amt.resize(g.stress_amt.size() + 3, 0.0f);
+    }
+    for (int k = 0; k < 3; ++k) {
+        g.stress_ev[size_t(i) * 3 + k] = 0;
+        g.stress_amt[size_t(i) * 3 + k] = 0.0f;
     }
     g.cell[i] = cell;
     g.culture[i] = culture;
@@ -145,6 +151,18 @@ uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8
         cell_head_[cell] = i;
     }
     return i;
+}
+
+void Simulation::add_stress_cause(uint32_t g, uint32_t event, float amount) {
+    if (!event || amount <= 0) return;
+    uint32_t* ev = &state_.groups.stress_ev[size_t(g) * 3];
+    float* am = &state_.groups.stress_amt[size_t(g) * 3];
+    int weakest = 0;
+    for (int k = 0; k < 3; ++k) {
+        if (ev[k] == event) { am[k] += amount; return; }
+        if (am[k] < am[weakest]) weakest = k;
+    }
+    if (amount > am[weakest]) { ev[weakest] = event; am[weakest] = amount; }
 }
 
 void Simulation::mark_landmass(uint32_t start) {
@@ -389,7 +407,17 @@ void Simulation::population_year() {
         e.culture = G.culture[g];
         e.culture2 = uint32_t(std::max<int8_t>(G.staple[g], 0));
         e.amount = G.pop[g];
-        log_event(e);
+        // Its cause: the domestication of that crop or animal (by this culture if it did it, else the first).
+        uint32_t own = 0, first = 0;
+        for (uint32_t d : state_.dom_events) {
+            const Event& de = state_.events[d];
+            if (de.culture2 != e.culture2) continue;
+            if (!first) first = d + 1;
+            if (de.culture == e.culture) own = d + 1;
+        }
+        e.cause = own ? own : first;
+        const uint32_t idx = log_event(e);
+        if (!cu.first_farming) cu.first_farming = idx;
     }
 
     // Land in use per cell: farmers take the arable land, herders the pasture, foragers what's left.
@@ -492,6 +520,14 @@ void Simulation::population_year() {
             }
             const float crowd = share > 0 ? std::max(0.0f, p / share - 1.0f) : 1.0f;
             G.stress[g] = 0.8f * G.stress[g] + 0.2f * std::clamp(6.0f * residual / p + crowd, 0.0f, 1.0f);
+            // Who is to blame: contributions decay with the stress; a shortfall under a drought or an eruption
+            // is put down to it (and later to the famine it causes).
+            for (int k = 0; k < 3; ++k) {
+                G.stress_amt[g * 3 + k] *= 0.8f;
+                if (G.stress_amt[g * 3 + k] < 0.005f) { G.stress_amt[g * 3 + k] = 0; G.stress_ev[g * 3 + k] = 0; }
+            }
+            if (residual > 0 && state_.climate_cause[c])
+                add_stress_cause(uint32_t(g), state_.climate_cause[c], 0.2f * std::clamp(6.0f * residual / p, 0.0f, 1.0f));
             // only famines worth a chronicle line
             if (famine >= 30.0f && famine >= 0.15f * p) famines.chunks[ci].push_back({uint32_t(g), famine, famine / p});
             p = std::max(0.0f, p + growth - famine);
@@ -611,7 +647,26 @@ void Simulation::population_year() {
         e.amount = f.deaths;
         e.amount2 = f.share;
         e.cause = state_.climate_cause[e.cell];
-        G.last_famine[f.group] = log_event(e);
+        // One people's hunger in one crisis is one famine: join a famine of the same people from the last
+        // few years (same cause) rather than logging each band's.
+        uint32_t idx = 0xFFFFFFFFu;
+        for (size_t k = state_.events.size(); k-- > 0;) {
+            Event& o = state_.events[k];
+            if (o.year < e.year - 4) break;
+            if (o.type == EV_FAMINE && o.culture == e.culture && o.cause == e.cause) {
+                o.amount += e.amount;
+                o.amount2 = std::max(o.amount2, e.amount2);
+                idx = uint32_t(k);
+                break;
+            }
+        }
+        if (idx == 0xFFFFFFFFu) idx = log_event(e);
+        G.last_famine[f.group] = idx;
+        // The hardship that was the drought's is now the famine's (which the drought caused).
+        bool moved = false;
+        for (int k = 0; k < 3; ++k)
+            if (G.stress_ev[size_t(f.group) * 3 + k] == e.cause && e.cause) { G.stress_ev[size_t(f.group) * 3 + k] = idx; moved = true; }
+        if (!moved) add_stress_cause(f.group, idx, 0.2f * std::min(1.0f, 6.0f * f.share));
     });
     moves.apply([&](const Move& mv) {
         const uint32_t culture = G.culture[mv.group];
@@ -645,8 +700,18 @@ void Simulation::population_year() {
             return;
         }
         // A folk migration founds a daughter culture, which keeps what its parent knew.
-        uint32_t lf = G.last_famine[mv.group];
-        uint32_t cause = lf && state_.events[lf - 1].year >= yr - 10 ? lf : state_.climate_cause[G.cell[mv.group]];
+        // Its causes: whatever built up the group's stress, weighted.
+        std::vector<CauseLink> causes;
+        for (int k = 0; k < 3; ++k) {
+            const uint32_t ce = G.stress_ev[size_t(mv.group) * 3 + k];
+            const float ca = G.stress_amt[size_t(mv.group) * 3 + k];
+            if (ce && ca >= 0.02f) causes.push_back({ce, ca});
+        }
+        if (causes.empty()) {
+            uint32_t lf = G.last_famine[mv.group];
+            uint32_t fallback = lf && state_.events[lf - 1].year >= yr - 10 ? lf : state_.climate_cause[G.cell[mv.group]];
+            if (fallback) causes.push_back({fallback, 1.0f});
+        }
         Event e;
         e.year = int32_t(yr);
         e.type = EV_MIGRATION;
@@ -655,9 +720,8 @@ void Simulation::population_year() {
         e.culture = culture;
         e.culture2 = uint32_t(state_.cultures.size());
         e.amount = mv.amount;
-        e.cause = cause;
         e.flags = lv;
-        uint32_t ev = log_event(e);
+        uint32_t ev = log_event(e, causes);
         float t[kTraits];
         for (int k = 0; k < kTraits; ++k)
             t[k] = std::clamp(state_.culture_traits[size_t(culture) * kTraits + k] + G.dev[size_t(mv.group) * kTraits + k], -1.0f, 1.0f);
@@ -679,6 +743,8 @@ void Simulation::population_year() {
                 for (int k = 0; k < kTraits; ++k)
                     G.dev[size_t(keep) * kTraits + k] = wk * G.dev[size_t(keep) * kTraits + k] + (1 - wk) * G.dev[size_t(drop) * kTraits + k];
                 if (G.pop[drop] > G.pop[keep]) G.language[keep] = G.language[drop];
+                for (int k = 0; k < 3; ++k)
+                    add_stress_cause(keep, G.stress_ev[size_t(drop) * 3 + k], G.stress_amt[size_t(drop) * 3 + k]);
                 G.pop[keep] += G.pop[drop];
                 G.known[keep] |= G.known[drop];
                 G.pop[drop] = 0;   // freed below
@@ -744,7 +810,7 @@ void Simulation::domestication_year(const std::vector<float>& best) {
         e.culture2 = bit;
         e.flags = (state_.world_domesticated >> bit & 1) ? 0 : 1;
         state_.world_domesticated |= 1ull << bit;
-        log_event(e);
+        state_.dom_events.push_back(log_event(e) - 1);
     }
 }
 
@@ -795,6 +861,12 @@ void Simulation::settlements_year(const std::vector<float>& settled, const std::
             e.culture = top[c];
             e.culture2 = uint32_t(state_.settlements.size() - 1);
             e.amount = largest;
+            // Its cause: farming came to its people (or to the people they came from).
+            for (uint32_t k = top[c]; k < state_.cultures.size();) {
+                if (state_.cultures[k].first_farming) { e.cause = state_.cultures[k].first_farming; break; }
+                if (!state_.cultures[k].parent) break;
+                k = state_.cultures[k].parent - 1;
+            }
             log_event(e);
         }
     }

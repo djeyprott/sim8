@@ -1250,6 +1250,16 @@ Modelled **explicitly as an institution** and described matter-of-factly:
 
 **Done when:** test events with cause chains can be browsed and traced.
 
+**Status (Dec 2026): done**, except compaction and archiving to disk (Phase 11, once the volume needs it).
+
+- **Store:** events are 40-byte records in an append-only log. Each has a main cause; when there are several, all of them go into a shared cause pool with their weights, strongest first, and the event keeps an offset and count. Participants are derived from the event type, so nothing extra is stored.
+- **Attributed stress:** each group carries its top 3 stress contributors (drought, famine, eruption…), decaying with the stress itself. A folk migration's causes are those contributors, so "Why did they leave?" can answer "two eruptions and a famine". The cause chain runs settlement → the culture's first farming → the domestication it came from.
+- **Indices:** consequences (the reverse of causes) and entity → events, built on demand in one pass. A language family gathers its languages' events.
+- **Statistics tier:** a world row every 10 years (people by continent and way of life, counts of cultures, languages and settlements, the climate dials) and a value per culture, settlement and language every century.
+- **Volume:** one people's hunger in one crisis is one famine; bands' famines merge into it. That cut the log from about 4,700 to about 800 events a century around 5000 BCE.
+- **Legends browser:** the app's Chronicle window lists cultures, settlements, languages, families and religions, searchable and sorted by size. Entity pages show names (as at founding and now), lineage both ways, ways of life, the language's words then and now and its sound changes, a population chart and a timeline. Event pages show who took part, causes above with weights, consequences below and a "Why?" tree; "Show on map" centres and marks it. Every name is a link, with back and forward. Double-clicking the map opens what is there. The chronicle reaches the app at most twice a second, so the app doesn't copy megabytes every frame.
+- **Tests:** causes always point back in time, strongest first; every cause lists its consequence; a split is in both cultures' timelines; every first farming traces to a domestication; statistics rows every 10 years; the chronicle saves and loads whole.
+
 ### Phase 3 — Foragers: population and migration
 
 - Population groups, foraging livelihoods, carrying capacity, growth and decline, food stores, stress.
@@ -1260,7 +1270,7 @@ Modelled **explicitly as an institution** and described matter-of-factly:
 
 **Done when:** humans spread plausibly across the changing map, and population totals land in the target range.
 
-**Status (Nov 2026): done** (Phase 2, the chronicle core, is still to come; a minimal event log with causes was built here because population needed it).
+**Status (Nov 2026): done** (a minimal event log with causes was built here because population needed it; Phase 2 later grew it into the full chronicle).
 
 - **Capacity:** plant productivity from this year's temperature and rainfall (Miami model), plus coastal and river bonuses, on ice-free land. Calibrated densities: about 0.05 people/km² inland at the very highest productivity, plus up to 0.15 on coasts and 0.10 along the largest rivers.
 - **Growth and famine:** near-full growth (1.2% a year at most) until food gets tight; each group's harvest varies by about 15% from year to year (luck), so stores (about a month of food for foragers) and famines matter. Stress builds from repeated shortfalls and crowding.

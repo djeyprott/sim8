@@ -202,6 +202,8 @@ void Simulation::culture_init() {
     Groups& G = state_.groups;
     G.language.assign(G.slots(), 0);
     G.dev.assign(G.slots() * kTraits, 0.0f);
+    G.stress_ev.assign(G.slots() * 3, 0);
+    G.stress_amt.assign(G.slots() * 3, 0.0f);
     for (size_t g = 0; g < G.slots(); ++g)
         if (G.pop[g] > 0) G.language[g] = state_.cultures[G.culture[g]].language;
 }

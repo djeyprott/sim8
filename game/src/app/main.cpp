@@ -19,6 +19,7 @@
 #include <thread>
 #include <vector>
 
+#include "app/chronicle_view.h"
 #include "app/map_view.h"
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
@@ -38,11 +39,19 @@ namespace {
 
 struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; int8_t staple; uint64_t known; uint32_t language; };
 
+// The chronicle grows to megabytes; it is shared between snapshots and refreshed at most twice a second.
+struct ChronicleData {
+    std::vector<Event> events;
+    std::vector<CauseLink> pool;
+    std::vector<EntityStat> entity_stats;
+    uint64_t version = 0;
+};
+
 struct Snapshot {
     MapData map;
     PopStats stats;
     std::vector<GroupRow> groups;
-    std::vector<Event> events;
+    std::shared_ptr<const ChronicleData> chron;
     std::vector<Settlement> settlements;
     std::vector<Culture> culture_list;
     std::vector<float> culture_traits;
@@ -129,7 +138,12 @@ private:
         }
         try {
             if (!save.empty()) { sim_.save(save); set_message("Saved " + save); }
-            if (!load.empty()) { sim_.load(load); set_message("Loaded " + load); publish(0); }
+            if (!load.empty()) {
+                sim_.load(load);
+                set_message("Loaded " + load);
+                last_chronicle_ = {};   // a fresh chronicle
+                publish(0);
+            }
         } catch (const std::exception& e) {
             set_message(std::string("Error: ") + e.what());
         }
@@ -176,7 +190,26 @@ private:
         s->changes = st.sound_changes;
         s->religions = st.religions;
         s->seed = st.seed;
-        s->events = st.events;
+        {
+            std::shared_ptr<const ChronicleData> prev;
+            {
+                std::lock_guard<std::mutex> l(snap_mu_);
+                if (snap_) prev = snap_->chron;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (prev && playing && now - last_chronicle_ < std::chrono::milliseconds(500) &&
+                prev->events.size() <= st.events.size()) {
+                s->chron = prev;
+            } else {
+                auto c = std::make_shared<ChronicleData>();
+                c->events = st.events;
+                c->pool = st.cause_pool;
+                c->entity_stats = st.entity_stats;
+                c->version = prev ? prev->version + 1 : 1;
+                s->chron = std::move(c);
+                last_chronicle_ = now;
+            }
+        }
         s->cultures = st.cultures.size();
         s->global = st.global;
         s->hist_glacial = st.hist_glacial;
@@ -196,7 +229,7 @@ private:
 
     uint32_t world_n_;
     Simulation sim_;
-    std::chrono::steady_clock::time_point last_publish_{};
+    std::chrono::steady_clock::time_point last_publish_{}, last_chronicle_{};
     std::thread thread_;
     std::atomic<bool> quit_{false};
     std::mutex snap_mu_, cmd_mu_;
@@ -220,6 +253,7 @@ void default_layout(ImGuiID dockspace) {
     ImGuiID left_bottom = ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.22f, nullptr, &left);
     bottom = ImGui::DockBuilderSplitNode(main, ImGuiDir_Down, 0.26f, nullptr, &main);
     ImGui::DockBuilderDockWindow("Map", main);
+    ImGui::DockBuilderDockWindow("Chronicle", main);
     ImGui::DockBuilderDockWindow("Inspector", left);
     ImGui::DockBuilderDockWindow("New game", left_bottom);
     ImGui::DockBuilderDockWindow("Time", bottom);
@@ -229,6 +263,7 @@ void default_layout(ImGuiID dockspace) {
     ImGui::DockBuilderDockWindow("World", bottom);
     ImGui::DockBuilderFinish(dockspace);
     if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(bottom)) node->SelectedTabId = ImHashStr("Time");
+    if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(main)) node->SelectedTabId = ImHashStr("Map");
 }
 
 }  // namespace
@@ -282,6 +317,8 @@ int main(int argc, char** argv) {
     float earth_likeness = 0.5f;
     bool replay = false;
     int new_seed = 1;
+    ChronicleView chronicle;
+    MapRequest map_request;
 
     auto new_runner = [&] {
         ClimateParams cp;
@@ -292,6 +329,7 @@ int main(int argc, char** argv) {
         runner->start();
         selected_event = -1;
         drawn_version = 0;
+        chronicle = ChronicleView();
     };
     auto start_world = [&] {
         new_runner();
@@ -359,7 +397,7 @@ int main(int argc, char** argv) {
                 if (ImGui::GetCursorPosX() + 220 > right) ImGui::NewLine();
                 if (ImGui::SmallButton("Reset view")) view_reset = true;
                 ImGui::SameLine();
-                ImGui::TextDisabled("zoom %.1fx  (wheel to zoom, drag to pan, Home to reset)", view_zoom);
+                ImGui::TextDisabled("zoom %.1fx  (wheel to zoom, drag to pan, Home to reset, double-click for the Chronicle)", view_zoom);
             }
             // The view: zoom about the cursor, drag to pan, wrap east-west, clamp at the poles.
             const float W = float(map->width()), H = float(map->height());
@@ -397,9 +435,18 @@ int main(int argc, char** argv) {
                 view_reset = false;
                 centre = true;
             }
+            if (map_request.cell >= 0) view_zoom = std::max(view_zoom, 4.0f);
             const float scale = base_scale * view_zoom;
             const float vw = avail.x / scale, vh = avail.y / scale;   // visible map pixels
             if (centre) view_x = (W - vw) / 2;   // the whole world in the middle, wrapped copies at the sides
+            if (map_request.cell >= 0 && uint32_t(map_request.cell) < world->n) {   // from the chronicle
+                float cx, cy;
+                map->map_xy(uint32_t(map_request.cell), cx, cy);
+                view_x = cx - vw / 2;
+                view_y = cy - vh / 2;
+                if (map_request.event >= 0) selected_event = map_request.event;
+                map_request = {};
+            }
             view_x = std::fmod(view_x, W);
             if (view_x < 0) view_x += W;
             if (vh >= H) view_y = (H - vh) / 2;   // the whole height fits: centre it
@@ -441,6 +488,26 @@ int main(int argc, char** argv) {
                 float mx = std::fmod(view_x + (mp.x - origin.x) / scale, W), my = view_y + (mp.y - origin.y) / scale;
                 if (mx < 0) mx += W;
                 if (my >= 0 && my < H) hover = map->cell_at(int(mx), int(my));
+            }
+            // Double-click: open what is here in the Chronicle (a settlement if there is one, else its main people).
+            if (hover >= 0 && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                EntityRef pick;
+                float best = 0;
+                for (const Settlement& st : snap->settlements)
+                    if (st.alive && st.cell == uint32_t(hover) && st.pop > best) {
+                        best = st.pop;
+                        pick = {ET_SETTLEMENT, uint32_t(&st - snap->settlements.data())};
+                    }
+                if (!pick.valid())
+                    for (const GroupRow& gr : snap->groups)
+                        if (gr.cell == uint32_t(hover) && gr.pop > best) {
+                            best = gr.pop;
+                            pick = {ET_CULTURE, gr.culture};
+                        }
+                if (pick.valid()) {
+                    chronicle.open_entity(pick);
+                    ImGui::SetWindowFocus("Chronicle");
+                }
             }
             const float line_w = std::clamp(1.5f * scale, 1.0f, 4.0f);
             if (show_rivers) {
@@ -487,8 +554,8 @@ int main(int argc, char** argv) {
                     }
                 }
             }
-            if (selected_event >= 0 && size_t(selected_event) < snap->events.size()) {
-                const Event& e = snap->events[size_t(selected_event)];
+            if (selected_event >= 0 && size_t(selected_event) < snap->chron->events.size()) {
+                const Event& e = snap->chron->events[size_t(selected_event)];
                 auto mark = [&](uint32_t c, ImU32 colr) {
                     if (c >= world->n) return;
                     float x, y;
@@ -795,34 +862,38 @@ int main(int argc, char** argv) {
                     ImGui::Checkbox(event_type_name(uint16_t(t)), &show_type[t]);
                 }
                 ImGui::SameLine();
-                ImGui::TextDisabled("%zu events", snap->events.size());
+                ImGui::TextDisabled("%zu events", snap->chron->events.size());
                 std::vector<int32_t> shown;
-                for (size_t i = snap->events.size(); i-- > 0 && shown.size() < 2000;)
-                    if (snap->events[i].type < EV_TYPE_COUNT && show_type[snap->events[i].type]) shown.push_back(int32_t(i));
+                for (size_t i = snap->chron->events.size(); i-- > 0 && shown.size() < 2000;)
+                    if (snap->chron->events[i].type < EV_TYPE_COUNT && show_type[snap->chron->events[i].type]) shown.push_back(int32_t(i));
                 float list_w = ImGui::GetContentRegionAvail().x * 0.6f;
                 ImGui::BeginChild("list", ImVec2(list_w, 0), ImGuiChildFlags_Borders);
                 ImGuiListClipper clip;
                 clip.Begin(int(shown.size()));
                 while (clip.Step())
                     for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) {
-                        const Event& e = snap->events[size_t(shown[size_t(r)])];
+                        const Event& e = snap->chron->events[size_t(shown[size_t(r)])];
                         std::string line = format_year(e.year) + "  " + describe_event(e, *world, &names);
                         ImGui::PushID(shown[size_t(r)]);
-                        if (ImGui::Selectable(line.c_str(), selected_event == shown[size_t(r)])) selected_event = shown[size_t(r)];
+                        if (ImGui::Selectable(line.c_str(), selected_event == shown[size_t(r)])) {
+                            selected_event = shown[size_t(r)];
+                            chronicle.open_event(uint32_t(selected_event));
+                        }
+                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click: mark it on the map and open it in the Chronicle");
                         ImGui::PopID();
                     }
                 ImGui::EndChild();
                 ImGui::SameLine();
                 ImGui::BeginChild("why", ImVec2(0, 0), ImGuiChildFlags_Borders);
-                if (selected_event >= 0 && size_t(selected_event) < snap->events.size()) {
+                if (selected_event >= 0 && size_t(selected_event) < snap->chron->events.size()) {
                     ImGui::TextDisabled("Why? (each line caused the one above)");
-                    const Event* e = &snap->events[size_t(selected_event)];
+                    const Event* e = &snap->chron->events[size_t(selected_event)];
                     float indent = 0;
                     for (int depth = 0; e && depth < 12; ++depth) {
                         if (depth) { ImGui::Indent(12.0f); indent += 12.0f; }
                         ImGui::TextWrapped("%s  %s: %s", format_year(e->year).c_str(), event_type_name(e->type),
                                            describe_event(*e, *world, &names).c_str());
-                        e = e->cause && e->cause <= snap->events.size() ? &snap->events[e->cause - 1] : nullptr;
+                        e = e->cause && e->cause <= snap->chron->events.size() ? &snap->chron->events[e->cause - 1] : nullptr;
                     }
                     if (indent > 0) ImGui::Unindent(indent);
                 } else {
@@ -831,10 +902,30 @@ int main(int argc, char** argv) {
                 ImGui::EndChild();
             }
             ImGui::End();
+
+            // --- Chronicle (legends browser)
+            if (ImGui::Begin("Chronicle", nullptr, ImGuiWindowFlags_NoFocusOnAppearing)) {
+                const ChronicleData& cd = *snap->chron;
+                const ChronicleInputs in{*world, names, cd.events, cd.pool, snap->culture_list, snap->culture_traits,
+                                         snap->languages, snap->changes, snap->settlements, snap->religions,
+                                         cd.entity_stats, int32_t(snap->map.year), cd.version};
+                chronicle.draw(in);
+            }
+            ImGui::End();
+            {
+                const MapRequest r = chronicle.take_map_request();
+                if (r.cell >= 0) {
+                    map_request = r;
+                    ImGui::SetWindowFocus("Map");
+                }
+            }
         }
 
         static int frame = 0;
-        if (first_run && ++frame == 3) ImGui::SetWindowFocus("Time");   // open on the time controls
+        if (first_run && ++frame == 3) {
+            ImGui::SetWindowFocus("Map");
+            ImGui::SetWindowFocus("Time");   // open on the map and the time controls
+        }   // open on the time controls
         ImGui::Render();
         int fw, fh;
         glfwGetFramebufferSize(window, &fw, &fh);

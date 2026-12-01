@@ -14,10 +14,10 @@ NameBook::NameBook(const Simulation& sim)
     : NameBook(sim.world(), sim.state().seed, sim.state().cultures, sim.state().languages, sim.state().sound_changes,
                sim.state().settlements, sim.state().religions) {}
 
-std::string NameBook::culture(uint32_t c) const {
+std::string NameBook::culture(uint32_t c, int32_t year) const {
     if (c >= cultures_.size()) return "?";
     const Culture& cu = cultures_[c];
-    return lex_.name(cu.language, cu.name_a, cu.name_b);
+    return lex_.name(cu.language, cu.name_a, cu.name_b, year);
 }
 
 std::string NameBook::culture_meaning(uint32_t c) const {
@@ -25,13 +25,13 @@ std::string NameBook::culture_meaning(uint32_t c) const {
     return lex_.meaning(cultures_[c].name_a, cultures_[c].name_b);
 }
 
-std::string NameBook::language(uint32_t l) const {
+std::string NameBook::language(uint32_t l, int32_t year) const {
     if (l >= languages_.size()) return "?";
     const Language& lg = languages_[l];
     if (lg.parent == 0) return "Proto-" + family(l);
     if (lg.culture >= cultures_.size()) return "?";
     const Culture& cu = cultures_[lg.culture];
-    return lex_.name(l, cu.name_a, cu.name_b);
+    return lex_.name(l, cu.name_a, cu.name_b, year);
 }
 
 std::string NameBook::family(uint32_t l) const {
@@ -52,11 +52,11 @@ bool NameBook::descends(uint32_t l, uint32_t ancestor) const {
     return false;
 }
 
-std::string NameBook::settlement(uint32_t s, uint32_t speaker) const {
+std::string NameBook::settlement(uint32_t s, uint32_t speaker, int32_t year) const {
     if (s >= settlements_.size()) return "?";
     const Settlement& st = settlements_[s];
     const uint32_t l = speaker < languages_.size() && descends(speaker, st.name_language) ? speaker : st.name_language;
-    return lex_.name(l, st.name_a, st.name_b);
+    return lex_.name(l, st.name_a, st.name_b, year);
 }
 
 std::string NameBook::settlement_meaning(uint32_t s) const {
@@ -75,13 +75,13 @@ void NameBook::god_concepts(uint32_t r, uint16_t& a, uint16_t& b) const {
     }
 }
 
-std::string NameBook::god(uint32_t r) const {
+std::string NameBook::god(uint32_t r, int32_t year) const {
     if (r >= religions_.size()) return "?";
     uint16_t a, b;
     god_concepts(r, a, b);
     const uint32_t c = religions_[r].culture;
     const uint32_t l = c < cultures_.size() ? cultures_[c].language : 0;
-    return lex_.name(l, a, b);
+    return lex_.name(l, a, b, year);
 }
 
 std::string NameBook::god_meaning(uint32_t r) const {
