@@ -18,7 +18,7 @@ struct PopStats {
     size_t groups = 0;
     size_t cultures_alive = 0;
     size_t cultures_total = 0;
-    size_t events_by_type[16] = {};
+    size_t events_by_type[EV_TYPE_COUNT] = {};
     double by_livelihood[4] = {};
     double farmers_by_continent[CT_COUNT] = {};
     size_t settlements_alive = 0;

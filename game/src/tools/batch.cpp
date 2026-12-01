@@ -89,6 +89,10 @@ int main(int argc, char** argv) {
     std::vector<double> top5_share(seeds, 0.0), families(seeds, 0.0), languages(seeds, 0.0), splits(seeds, 0.0);
     std::vector<double> stay_empty_pop(seeds, 0.0);
     std::vector<double> ms_per_year(seeds, 0.0);
+    // Phase 6: polities and their rulers.
+    std::vector<double> first_state(seeds, 1e9), first_state_circ(seeds, -1), states_fallen(seeds, 0), violent(seeds, 0),
+        reign(seeds, 0), crises(seeds, 0), ruled_share(seeds, 0), largest_lat(seeds, 0), largest_lon(seeds, 0);
+    std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     std::atomic<int> next{0}, done{0};
     std::mutex print_mu;
     auto worker = [&] {
@@ -131,6 +135,40 @@ int main(int argc, char** argv) {
                 families[k] = double(sorted.size());
                 for (const Language& l : L) languages[k] += l.speakers > 0;
                 splits[k] = double(rows[k].back().stats.events_by_type[EV_CULTURE_SPLIT]) * 100.0 / std::max(1, years);
+            }
+            {   // polities
+                const SimState& st = sim.state();
+                std::vector<double> reigns;
+                int deaths = 0, killed = 0, succ = 0, cris = 0;
+                for (const Event& e : st.events) {
+                    if (e.type == EV_POLITY_LEVEL && e.amount == 3 && e.amount2 < 3 && e.year < first_state[k]) {
+                        first_state[k] = e.year;
+                        const Polity& p = st.polities[e.culture2];
+                        first_state_circ[k] = p.capital < st.circumscription.size() ? st.circumscription[p.capital] : -1;
+                        const int32_t r = world.rgid[p.capital_cell];
+                        first_state_macro[k] = r >= 0 ? world.rgmr[r] : -1;
+                    }
+                    if (e.type == EV_RULER_DIED) { ++deaths; killed += e.flags != 0; reigns.push_back(e.amount2); }
+                    if (e.type == EV_RULER && e.flags != 4) ++succ;
+                    if (e.type == EV_SUCCESSION_CRISIS) ++cris;
+                }
+                violent[k] = deaths ? double(killed) / deaths : 0;
+                reign[k] = quantile(reigns, 0.5);
+                crises[k] = succ ? double(cris) / succ : 0;
+                double ruled = 0, best = 0;
+                for (const Polity& p : st.polities) {
+                    if ((p.flags & PF_ENDED) && p.peak_level >= 2) states_fallen[k] += 1;
+                    if (p.flags & PF_ENDED) continue;
+                    ruled += p.pop;
+                    if (p.pop > best) {
+                        best = p.pop;
+                        const int32_t r = world.rgid[p.capital_cell];
+                        leader_macro[k] = r >= 0 ? world.rgmr[r] : -1;
+                        largest_lat[k] = world.lat[p.capital_cell];
+                        largest_lon[k] = world.lon[p.capital_cell];
+                    }
+                }
+                ruled_share[k] = ruled / std::max(1.0, rows[k].back().stats.world);
             }
             for (const Row& r : rows[k]) {
                 double share = r.stats.farmers_by_continent[CT_EUROPE] / std::max(1.0, r.stats.by_continent[CT_EUROPE]);
@@ -263,6 +301,30 @@ int main(int argc, char** argv) {
         check(quantile(top5_share, 0) >= 0.25,
               "a few language families spread: the largest 5 hold a quarter of the people or more", quantile(top5_share, 0.5));
     std::printf("       (%.0f language families still spoken, median)\n", quantile(families, 0.5));
+    if (years >= 7000) {   // Phase 6: the key checkpoint
+        std::printf("\n       first states (year, circumscription, largest polity at the end):\n");
+        for (int k = 0; k < seeds; ++k)
+            std::printf("         seed %llu: %s at circ %.2f; largest at %.0f,%.0f; %.0f%% of people ruled; %.0f kingdoms or states fallen\n",
+                        (unsigned long long)(first_seed + k), first_state[k] < 1e8 ? format_year(int64_t(first_state[k])).c_str() : "none",
+                        first_state_circ[k], largest_lat[k], largest_lon[k], 100 * ruled_share[k], states_fallen[k]);
+        check(quantile(first_state, 0.5) >= -4500 && quantile(first_state, 0.5) <= -2500,
+              "the first state forms around 3500-3000 BCE in the typical run (4500-2500)", quantile(first_state, 0.5));
+        check(quantile(first_state_circ, 0.5) >= 0.5, "first states rise in hemmed-in places (circumscription 0.5+)",
+              quantile(first_state_circ, 0.5));
+        check(quantile(states_fallen, 0) >= 1, "kingdoms and states fall as well as rise, in every run", quantile(states_fallen, 0));
+        std::vector<int> lm = leader_macro, fm = first_state_macro;
+        std::sort(lm.begin(), lm.end());
+        std::sort(fm.begin(), fm.end());
+        const double distinct = double(std::unique(lm.begin(), lm.end()) - lm.begin()) +
+                                double(std::unique(fm.begin(), fm.end()) - fm.begin());
+        if (seeds >= 3)
+            check(distinct >= 3, "variety: the first state and the largest polity are not always in the same places", distinct);
+        check(quantile(violent, 0.5) >= 0.05 && quantile(violent, 0.5) <= 0.4, "rulers who die violently: 5-40%",
+              quantile(violent, 0.5));
+        check(quantile(reign, 0.5) >= 10 && quantile(reign, 0.5) <= 30, "median reign 10-30 years", quantile(reign, 0.5));
+        check(quantile(crises, 0.5) >= 0.05 && quantile(crises, 0.5) <= 0.35, "succession crises: 5-35% of successions",
+              quantile(crises, 0.5));
+    }
     std::vector<uint64_t> h = hashes;
     std::sort(h.begin(), h.end());
     check(std::unique(h.begin(), h.end()) == h.end(), "every seed gives a different history", double(seeds));

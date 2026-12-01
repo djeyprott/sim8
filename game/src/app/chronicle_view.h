@@ -23,6 +23,9 @@ struct ChronicleInputs {
     const std::vector<SoundChange>& changes;
     const std::vector<Settlement>& settlements;
     const std::vector<Religion>& religions;
+    const std::vector<Polity>& polities;
+    const std::vector<Figure>& figures;
+    const std::vector<Organization>& orgs;
     const std::vector<EntityStat>& entity_stats;
     int32_t now;        // current year
     uint64_t version;   // changes whenever the chronicle data does
@@ -67,6 +70,9 @@ private:
     void draw_family(const ChronicleInputs& in, uint32_t f);
     void draw_settlement(const ChronicleInputs& in, uint32_t s);
     void draw_religion(const ChronicleInputs& in, uint32_t r);
+    void draw_polity(const ChronicleInputs& in, uint32_t p);
+    void draw_figure(const ChronicleInputs& in, uint32_t f);
+    void draw_org(const ChronicleInputs& in, uint32_t o);
     void draw_population(const ChronicleInputs& in, EntityRef e, const char* what);
     void draw_timeline(const ChronicleInputs& in, EntityRef e);
     void why_tree(const ChronicleInputs& in, uint32_t i, int depth, float weight);

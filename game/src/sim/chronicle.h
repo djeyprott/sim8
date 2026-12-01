@@ -11,7 +11,9 @@
 
 namespace sim8 {
 
-enum EntityType : uint8_t { ET_NONE, ET_CULTURE, ET_LANGUAGE, ET_SETTLEMENT, ET_RELIGION, ET_FAMILY, ET_SPECIES };
+enum EntityType : uint8_t {
+    ET_NONE, ET_CULTURE, ET_LANGUAGE, ET_SETTLEMENT, ET_RELIGION, ET_FAMILY, ET_SPECIES, ET_POLITY, ET_FIGURE, ET_ORG, ET_COUNT
+};
 const char* entity_type_name(uint8_t t);
 
 struct EntityRef {
@@ -47,7 +49,7 @@ public:
 private:
     size_t built_for_ = 0;
     std::vector<uint32_t> cons_start_, cons_;           // CSR: consequences per event
-    std::vector<std::vector<uint32_t>> by_type_[ET_SPECIES + 1];
+    std::vector<std::vector<uint32_t>> by_type_[ET_COUNT];
     std::vector<uint32_t> empty_;
 };
 

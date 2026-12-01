@@ -316,6 +316,8 @@ void Simulation::population_year() {
     herd_cap_.assign(slots, 0.0f);
     share_.assign(slots, 0.0f);
     known_next_ = G.known;
+    lv_next_ = G.livelihood;
+    staple_next_ = G.staple;
     const float stability = std::clamp((state_.global.glacial - 0.6f) / 0.3f, 0.0f, 1.0f);
 
     // --- Pass 1: what each group could do here, which way of life it picks, what it learns,
@@ -347,8 +349,9 @@ void Simulation::population_year() {
             uint8_t next = cur;
             if (now <= 0 || (best != cur && bv > 1.25f * now)) next = best;
             if (next == LV_FORAGING || next == LV_AQUATIC) next = cell_aquatic_[c];
-            G.livelihood[g] = next;
-            G.staple[g] = int8_t(next == LV_FARMING ? crop : next == LV_HERDING ? animal : -1);
+            // (committed after the pass: other groups in the cell read this year's starting way of life)
+            lv_next_[g] = next;
+            staple_next_[g] = int8_t(next == LV_FARMING ? crop : next == LV_HERDING ? animal : -1);
 
             // Learning from other groups in the same cell.
             // Only people who farm or herd can show others how.
@@ -379,6 +382,8 @@ void Simulation::population_year() {
             }
         }
     });
+    G.livelihood = lv_next_;
+    G.staple = staple_next_;
     G.known.swap(known_next_);
 
     // Domestication: progress per culture and species, at the pace of its best-placed group.
@@ -479,6 +484,7 @@ void Simulation::population_year() {
     famines.reset(chunks);
 
     // --- Pass 2: food, growth, famine, stress, and movement.
+    pop_start_ = G.pop;   // others are read as they were at the start of the pass
     jobs_.parallel_for(slots, kGroupChunk, [&](size_t b, size_t e, size_t ci) {
         uint32_t tgt[48];
         float wt[48];
@@ -537,7 +543,7 @@ void Simulation::population_year() {
             if ((lv == LV_FORAGING || lv == LV_AQUATIC) && cell_pfarm_[c] > 2.0f * cell_pfor_[c] && p > 0) {
                 uint32_t host = kNone;
                 for (uint32_t i = cell_head_[c]; i != kNone; i = group_next_[i])
-                    if (G.pop[i] > 0 && G.livelihood[i] == LV_FARMING && (host == kNone || G.pop[i] > G.pop[host])) host = i;
+                    if (pop_start_[i] > 0 && G.livelihood[i] == LV_FARMING && (host == kNone || pop_start_[i] > pop_start_[host])) host = i;
                 if (host != kNone) {
                     const float a = p * float(P.absorb_rate);
                     moves.chunks[ci].push_back({uint32_t(g), host, a, 2});

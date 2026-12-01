@@ -54,6 +54,9 @@ enum SystemId : uint32_t {
     SYS_LANGUAGE = 11,
     SYS_CULTURE = 12,
     SYS_RELIGION = 13,
+    SYS_RAID = 14,
+    SYS_POLITY = 15,
+    SYS_FIGURE = 16,
     SYS_TEST = 1000,
 };
 

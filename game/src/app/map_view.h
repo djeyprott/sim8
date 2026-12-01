@@ -14,7 +14,7 @@
 namespace sim8 {
 
 enum class MapMode {
-    Terrain, Population, Cultures, Languages, Families, Livelihood, Crops, Food, Temperature, Precipitation, TempAnomaly, RainAnomaly, Fertility, Regions, Count
+    Terrain, Population, Polities, Cultures, Languages, Families, Livelihood, Crops, Food, Temperature, Precipitation, TempAnomaly, RainAnomaly, Fertility, Regions, Count
 };
 const char* map_mode_name(MapMode m);
 
@@ -29,6 +29,10 @@ struct MapData {             // the per-cell values a map mode may need (a snaps
     std::vector<uint8_t> livelihood;         // way of life of most people per cell (255 = nobody)
     std::vector<int8_t> staple;              // main crop (or herd animal) per cell, -1 none
     std::vector<uint32_t> top_language, top_family;   // of the largest group (0xFFFFFFFF = nobody)
+    std::vector<uint32_t> owner;             // polity + 1 holding the cell (0 = no one)
+    std::vector<float> control;              // how firmly
+    std::vector<uint32_t> overlord;          // per polity: polity + 1 it pays tribute to
+    std::vector<float> polity_pop;           // per polity: people held (0 = gone)
 };
 
 // What a map mode's colours mean, for the legend.

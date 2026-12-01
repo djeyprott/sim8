@@ -1,0 +1,1286 @@
+// Polities, the first figures and the first organizations (design doc: "Polities",
+// "Figures", "Organizations"; Phase 6 of the build plan).
+//
+// A polity forms at a settlement when dense farming people live where they cannot
+// easily leave (circumscription), and more readily under raiders' pressure. It holds
+// the cells its control reaches: control falls off with travel cost from the capital,
+// and its reach grows with its tiers of rule and its legitimacy. It takes a share of
+// the farmers' and herders' food, keeps warriors, and rises (chiefdom, kingdom, state)
+// or declines. Rulers are figures with kin; when one dies, the polity's succession law
+// picks the heir, and crises, breakaways, coups, revolts, wars, tribute and collapse
+// follow from legitimacy, loyalty and strength. Everything is serial (there are few
+// polities), seeded per polity, figure and year.
+#include <algorithm>
+#include <cmath>
+#include <queue>
+
+#include "core/rng.h"
+#include "sim/simulation.h"
+
+namespace sim8 {
+
+const char* succession_law_name(uint8_t law) {
+    switch (law) {
+        case SL_ELDEST_SON: return "the eldest son inherits";
+        case SL_BROTHERS: return "brothers before sons";
+        case SL_ELECTED: return "chosen by the elders";
+        case SL_TANISTRY: return "the strongest kinsman";
+        case SL_APPOINTED: return "the ruler names an heir";
+        default: return "?";
+    }
+}
+
+const char* epithet_name(uint8_t e) {
+    static const char* k[] = {"", "the Great", "the Conqueror", "the Builder", "the Cruel", "the Unready", "the Pious",
+                              "the Old", "the Usurper", "the Young", "the Brief", "the Fair"};
+    return e < EP_COUNT ? k[e] : "";
+}
+
+const char* personality_name(int p, bool high) {
+    static const char* hi[] = {"ambitious", "pious", "bold", "greedy", "honourable", "compassionate", "cunning", "diligent"};
+    static const char* lo[] = {"content", "worldly", "cautious", "generous", "faithless", "callous", "guileless", "idle"};
+    return p >= 0 && p < kPersonality ? (high ? hi[p] : lo[p]) : "?";
+}
+
+const char* talent_name(int t) {
+    static const char* k[] = {"rule", "war", "persuasion", "learning"};
+    return t >= 0 && t < kTalents ? k[t] : "?";
+}
+
+const char* org_kind_name(uint8_t kind) {
+    static const char* k[] = {"ruling house", "warrior band", "priesthood"};
+    return kind < OK_COUNT ? k[kind] : "?";
+}
+
+namespace {
+
+constexpr float kLevelReach[4] = {0.0f, 0.45f, 0.8f, 1.3f};
+constexpr float kLevelPop[4] = {0.0f, 0.0f, 25000.0f, 100000.0f};   // people needed to rise to this level
+
+bool alive(const Figure& f) { return f.died == kAlive; }
+int age(const Figure& f, int32_t yr) { return yr - f.born; }
+
+// Personal names: what parents call their children.
+const uint16_t kManNames[] = {C_WOLF, C_BEAR, C_EAGLE, C_BOAR, C_LION, C_HORSE, C_OX, C_STONE, C_OAK, C_FIRE,
+                              C_THUNDER, C_STRONG, C_SWIFT, C_BRIGHT, C_SPEAR, C_SHIELD, C_SUN, C_ELK, C_HAND, C_WAR};
+const uint16_t kWomanNames[] = {C_MOON, C_STAR, C_DAWN, C_CRANE, C_DEER, C_SPRING, C_RAIN, C_BRIGHT, C_GOOD,
+                                C_HOLY, C_WHITE, C_GREEN, C_SEED, C_MILK, C_RIVER, C_HEART, C_PEACE, C_SWIFT};
+const uint16_t kSecond[] = {C_HEART, C_HAND, C_SON, C_DAUGHTER, C_BLOOD, C_FIRE, C_STONE, C_GOOD, C_HOLY, C_STRONG,
+                            C_BRIGHT, C_SPEAR, C_GOD, C_PEOPLE};
+
+}  // namespace
+
+// ------------------------------------------------------------------ helpers
+
+std::vector<uint32_t> Simulation::children_of(uint32_t f) const {
+    std::vector<uint32_t> out;
+    const auto& F = state_.figures;
+    for (uint32_t k = f + 1; k < F.size(); ++k)   // children are always created after their parents
+        if (F[k].father == f + 1 || F[k].mother == f + 1) out.push_back(k);
+    std::stable_sort(out.begin(), out.end(), [&](uint32_t a, uint32_t b) { return F[a].born < F[b].born; });
+    return out;
+}
+
+uint32_t Simulation::find_event(uint16_t type, uint32_t culture2) const {
+    const auto& ev = state_.events;
+    for (size_t k = ev.size(); k-- > 0;)
+        if (ev[k].type == type && ev[k].culture2 == culture2) return uint32_t(k) + 1;
+    return 0;
+}
+
+void Simulation::add_legitimacy_cause(uint32_t p, uint32_t event, float amount) {
+    Polity& po = state_.polities[p];
+    if (!event) return;
+    int slot = -1;
+    for (int k = 0; k < 3; ++k)
+        if (po.leg_ev[k] == event) slot = k;
+    if (slot < 0) {
+        slot = 0;
+        for (int k = 1; k < 3; ++k)
+            if (po.leg_amt[k] < po.leg_amt[slot]) slot = k;
+        if (po.leg_amt[slot] > amount) return;
+        po.leg_ev[slot] = event;
+        po.leg_amt[slot] = 0;
+    }
+    po.leg_amt[slot] += amount;
+}
+
+std::vector<CauseLink> Simulation::legitimacy_causes(uint32_t p) const {
+    const Polity& po = state_.polities[p];
+    std::vector<CauseLink> out;
+    for (int k = 0; k < 3; ++k)
+        if (po.leg_ev[k] && po.leg_amt[k] > 0.005f) out.push_back({po.leg_ev[k], po.leg_amt[k]});
+    return out;
+}
+
+uint32_t Simulation::new_figure(uint32_t culture, uint32_t polity1, int32_t born, uint8_t sex, uint32_t father1,
+                                uint32_t mother1, uint32_t house1) {
+    const uint32_t id = uint32_t(state_.figures.size());
+    Rng rng(state_.seed, SYS_FIGURE, id, 0);
+    Figure f;
+    f.culture = culture;
+    f.polity = polity1;
+    f.house = house1;
+    f.born = born;
+    f.sex = sex;
+    f.father = father1;
+    f.mother = mother1;
+    const Figure* fa = father1 ? &state_.figures[father1 - 1] : nullptr;
+    const Figure* mo = mother1 ? &state_.figures[mother1 - 1] : nullptr;
+    for (int k = 0; k < kPersonality; ++k) {
+        double base = 0;
+        if (fa && mo) base = 0.25 * (fa->pers[k] + mo->pers[k]);
+        else if (fa) base = 0.4 * fa->pers[k];
+        f.pers[k] = int8_t(std::clamp(base + 45.0 * rng.normal(), -100.0, 100.0));
+    }
+    for (int k = 0; k < kTalents; ++k)   // long-tailed: most near 40, a rare few past 200
+        f.talent[k] = uint8_t(std::clamp(40.0 * std::exp(0.5 * rng.normal()), 0.0, 255.0));
+    // Names: often a grandparent's.
+    const Figure* grand = nullptr;
+    if (fa && fa->father && rng.uniform() < 0.3 && state_.figures[fa->father - 1].sex == sex) grand = &state_.figures[fa->father - 1];
+    if (grand) {
+        f.name_a = grand->name_a;
+        f.name_b = grand->name_b;
+    } else {
+        if (sex == 0) f.name_a = kManNames[rng.below(uint32_t(std::size(kManNames)))];
+        else f.name_a = kWomanNames[rng.below(uint32_t(std::size(kWomanNames)))];
+        f.name_b = rng.uniform() < 0.55 ? kSecond[rng.below(uint32_t(std::size(kSecond)))] : uint16_t(C_COUNT);
+        if (f.name_b == f.name_a) f.name_b = C_COUNT;
+    }
+    state_.figures.push_back(f);
+    return id;
+}
+
+void Simulation::give_family(uint32_t f) {
+    // A spouse and a few children, so a new ruler's line can go on.
+    const int32_t yr = int32_t(year());
+    Rng rng(state_.seed, SYS_FIGURE, f, 7);
+    if (state_.figures[f].spouse || age(state_.figures[f], yr) < 18) return;
+    const Figure me = state_.figures[f];
+    const uint32_t sp = new_figure(me.culture, me.polity, me.born + int32_t(rng.below(6)), uint8_t(1 - me.sex), 0, 0, me.house);
+    state_.figures[f].spouse = sp + 1;
+    state_.figures[sp].spouse = f + 1;
+    const uint32_t mother = me.sex ? f : sp, father = me.sex ? sp : f;
+    const int kids = int(rng.below(4)) + (age(me, yr) > 30 ? 1 : 0);
+    const int span = std::max(1, std::min(20, age(me, yr) - 18));
+    for (int k = 0; k < kids; ++k)
+        new_figure(me.culture, me.polity, yr - int32_t(rng.below(uint32_t(span))), rng.uniform() < 0.5 ? 0 : 1, father + 1,
+                   mother + 1, me.house);
+}
+
+uint32_t Simulation::new_org(uint8_t kind, uint32_t p, uint32_t leader, uint32_t cause) {
+    const uint32_t id = uint32_t(state_.orgs.size());
+    Organization o;
+    o.polity = p + 1;
+    o.culture = state_.polities[p].culture;
+    o.leader = leader + 1;
+    o.founder = leader + 1;
+    o.founded = int32_t(year());
+    o.kind = kind;
+    const Figure& f = state_.figures[leader];
+    Rng rng(state_.seed, SYS_POLITY, uint64_t(id) * 7 + 3, 0);
+    switch (kind) {
+        case OK_ROYAL_HOUSE:
+            o.name_a = f.name_a;
+            o.name_b = f.name_b;
+            o.power = 0.5f;
+            o.loyalty = 1.0f;
+            break;
+        case OK_WARRIOR_BAND: {
+            static const uint16_t k[] = {C_WOLF, C_BEAR, C_EAGLE, C_LION, C_BOAR, C_SPEAR, C_SHIELD, C_THUNDER, C_RED, C_BLACK};
+            o.name_a = k[rng.below(10)];
+            o.name_b = rng.uniform() < 0.5 ? uint16_t(C_SPEAR) : uint16_t(C_SHIELD);
+            if (o.name_a == o.name_b) o.name_b = C_BLOOD;
+            o.power = 0.3f;
+            o.loyalty = 0.7f;
+            break;
+        }
+        default: {
+            const uint32_t cu = state_.polities[p].culture;
+            const uint32_t r = cu < state_.cultures.size() ? state_.cultures[cu].religion : 0;
+            o.name_a = r < state_.religions.size() ? state_.religions[r].god_a : uint16_t(C_HOLY);
+            o.name_b = C_PRIEST;
+            o.power = 0.25f;
+            o.loyalty = 0.7f;
+            break;
+        }
+    }
+    state_.orgs.push_back(o);
+    if (kind != OK_ROYAL_HOUSE) {
+        Event e;
+        e.year = int32_t(year());
+        e.type = EV_ORG_FOUNDED;
+        e.culture = p;
+        e.culture2 = id;
+        e.cell = leader;
+        e.cause = cause;
+        log_event(e);
+    }
+    return id;
+}
+
+void Simulation::set_ruler(uint32_t p, uint32_t f, uint8_t how, uint32_t cause) {
+    Polity& po = state_.polities[p];
+    const uint32_t prev = po.ruler;
+    if (prev && alive(state_.figures[prev - 1])) state_.figures[prev - 1].role = FR_FORMER_RULER;
+    state_.figures[f].polity = p + 1;
+    if (po.house) state_.figures[f].house = po.house;   // a ruler belongs to the ruling house
+    give_family(f);
+    for (uint32_t ch : children_of(f))
+        if (alive(state_.figures[ch]) && state_.figures[ch].role != FR_RULER) {
+            state_.figures[ch].polity = p + 1;
+            state_.figures[ch].house = state_.figures[f].house;
+        }
+    if (state_.figures[f].spouse && state_.figures[state_.figures[f].spouse - 1].role != FR_RULER)
+        state_.figures[state_.figures[f].spouse - 1].polity = p + 1;
+    Figure& fg = state_.figures[f];
+    fg.role = FR_RULER;
+    po.ruler = f + 1;
+    // A regnal number when an earlier ruler of this polity had the same name.
+    int same = 0;
+    for (const Figure& o : state_.figures)
+        if (&o != &fg && o.polity == p + 1 && (o.role == FR_RULER || o.role == FR_FORMER_RULER || o.regnal) &&
+            o.name_a == fg.name_a && o.name_b == fg.name_b)
+            ++same;
+    fg.regnal = uint8_t(same ? std::min(same + 1, 12) : 0);
+    const int32_t yr = int32_t(year());
+    if (age(fg, yr) < 16) fg.epithet = EP_YOUNG;
+    if (how == 3) fg.epithet = EP_USURPER;
+    Event e;
+    e.year = yr;
+    e.type = EV_RULER;
+    e.culture2 = p;
+    e.cell = f;
+    e.cell2 = prev;
+    e.amount = float(age(fg, yr));
+    e.flags = how;
+    e.cause = cause;
+    log_event(e);
+}
+
+void Simulation::figure_dies(uint32_t f, uint8_t how, uint32_t cause) {
+    Figure& fg = state_.figures[f];
+    if (!alive(fg)) return;
+    const int32_t yr = int32_t(year());
+    fg.died = yr;
+    if (fg.role == FR_RULER && fg.polity) {
+        const uint32_t p = fg.polity - 1;
+        int32_t since = fg.born;
+        const uint32_t ev = find_event(EV_RULER, p);
+        if (ev && state_.events[ev - 1].cell == f) since = state_.events[ev - 1].year;
+        // Epithets from the deeds of a life.
+        if (fg.epithet == EP_NONE || fg.epithet == EP_YOUNG) {
+            if (fg.victories >= 4) fg.epithet = EP_GREAT;
+            else if (fg.victories >= 2) fg.epithet = EP_CONQUEROR;
+            else if (fg.defeats >= 2 && !fg.victories) fg.epithet = EP_UNREADY;
+            else if (yr - since <= 1 && fg.epithet == EP_NONE) fg.epithet = EP_BRIEF;
+            else if (age(fg, yr) >= 80) fg.epithet = EP_OLD;
+            else if (fg.pers[P_PIETY] > 75 && fg.epithet == EP_NONE) fg.epithet = EP_PIOUS;
+            else if (fg.pers[P_COMPASSION] > 80 && fg.pers[P_HONOUR] > 40 && fg.epithet == EP_NONE) fg.epithet = EP_FAIR;
+        }
+        Event e;
+        e.year = yr;
+        e.type = EV_RULER_DIED;
+        e.culture2 = p;
+        e.cell = f;
+        e.amount = float(age(fg, yr));
+        e.amount2 = float(yr - since);
+        e.flags = how;
+        e.cause = cause;
+        fg.death_event = log_event(e);
+    }
+}
+
+float Simulation::measure_circumscription(uint32_t s) {
+    // Rings of neighbours out to 5 steps. Core = the settlement's cell and its neighbours;
+    // the surroundings = rings 3-5, seas and ice counting as empty. Hemmed in = the
+    // surroundings are far emptier than the core.
+    const World& w = world_;
+    const uint32_t c0 = state_.settlements[s].cell;
+    std::vector<uint32_t> frontier = {c0}, next, seen = {c0};
+    double core = 0, outer = 0;
+    int core_n = 0, outer_n = 0;
+    auto dens = [&](uint32_t c) {
+        return state_.land[c] < 0.5f || state_.ice[c] >= 0.5f ? 0.0 : double(cell_people_[c]) / w.area[c];
+    };
+    for (int ring = 0; ring <= 5; ++ring) {
+        for (uint32_t c : frontier) {
+            if (ring <= 1 && state_.land[c] >= 0.5f) {
+                core += dens(c);
+                ++core_n;
+            } else if (ring >= 3) {
+                outer += dens(c);
+                ++outer_n;
+            }
+        }
+        next.clear();
+        for (uint32_t c : frontier)
+            for (int k = 0; k < w.neighbour_count(c); ++k) {
+                const int32_t m = w.nbrs[6 * c + k];
+                if (m < 0 || std::find(seen.begin(), seen.end(), uint32_t(m)) != seen.end()) continue;
+                seen.push_back(uint32_t(m));
+                next.push_back(uint32_t(m));
+            }
+        frontier.swap(next);
+    }
+    if (core_n == 0 || core <= 0) return 0.0f;
+    return float(std::clamp(1.0 - (outer / std::max(outer_n, 1)) / (core / core_n), 0.0, 1.0));
+}
+
+uint32_t Simulation::new_polity(uint32_t culture, uint32_t settlement, uint32_t ruler, uint32_t parent1, uint8_t route,
+                                std::vector<CauseLink> causes, uint8_t level) {
+    const uint32_t id = uint32_t(state_.polities.size());
+    if (state_.figures[ruler].role == FR_RULER || state_.figures[ruler].died != kAlive)   // never one who rules elsewhere
+        ruler = new_figure(culture, 0, int32_t(year()) - 30, 0, 0, 0, 0);
+    Polity po;
+    po.parent = parent1;
+    po.culture = culture;
+    po.capital = settlement;
+    po.capital_cell = state_.settlements[settlement].cell;
+    po.name_settlement = settlement;
+    po.founded = int32_t(year());
+    po.level = po.peak_level = level;
+    po.legitimacy = route >= 2 ? 0.4f : 0.5f;
+    // The succession law follows the people's ways.
+    const float* t = &state_.culture_traits[size_t(culture) * kTraits];
+    Rng rng(state_.seed, SYS_POLITY, uint64_t(id) * 7 + 1, 0);
+    double w[SL_COUNT] = {1.0 + 1.5 * std::max(0.0f, t[T_ORDER]) + std::max(0.0f, t[T_HIERARCHY]),   // eldest son
+                          0.6 + std::max(0.0f, t[T_KINSHIP]),                                          // brothers first
+                          0.5 + 1.5 * std::max(0.0f, -t[T_HIERARCHY]),                                 // elected
+                          0.4 + std::max(0.0f, t[T_MARTIAL]) + 0.5f * std::max(0.0f, t[T_KINSHIP]),    // tanistry
+                          0.3 + 0.5 * std::max(0.0f, t[T_HIERARCHY])};                                  // appointed
+    double sum = 0;
+    for (double x : w) sum += x;
+    double u = rng.uniform() * sum;
+    po.law = 0;
+    for (int k = 0; k < SL_COUNT; ++k) {
+        if (u < w[k]) { po.law = uint8_t(k); break; }
+        u -= w[k];
+        po.law = uint8_t(k);
+    }
+    // A breakaway or successor carries off part of the old army and stores.
+    if (parent1 && !(state_.polities[parent1 - 1].flags & PF_ENDED) && route == 2) {
+        Polity& old = state_.polities[parent1 - 1];
+        po.army = 0.3f * old.army;
+        po.treasury = 0.2f * std::max(old.treasury, 0.0f);
+        old.army -= po.army;
+        old.treasury -= po.treasury;
+    } else if (parent1 && route == 3) {
+        po.army = 0.2f * state_.polities[parent1 - 1].army;
+    }
+    state_.polities.push_back(po);
+    state_.cell_owner[po.capital_cell] = id + 1;   // it holds its capital from the start
+    state_.cell_control[po.capital_cell] = 1.0f;
+    Figure& rf = state_.figures[ruler];
+    rf.polity = id + 1;
+    // The ruling house, and the founding.
+    const uint32_t house = new_org(OK_ROYAL_HOUSE, id, ruler, 0);
+    state_.polities[id].house = house + 1;
+    rf.house = house + 1;
+    if (rf.spouse && state_.figures[rf.spouse - 1].role != FR_RULER) state_.figures[rf.spouse - 1].polity = id + 1;
+    for (uint32_t ch : children_of(ruler))
+        if (state_.figures[ch].role != FR_RULER) {
+            state_.figures[ch].polity = id + 1;
+            state_.figures[ch].house = house + 1;
+        }
+    Event e;
+    e.year = int32_t(year());
+    e.type = EV_POLITY_FOUNDED;
+    e.culture = culture;
+    e.culture2 = id;
+    e.cell = po.capital_cell;
+    e.cell2 = ruler;
+    e.flags = route;
+    const uint32_t founding = log_event(e, causes);
+    state_.polities[id].cause = founding;
+    set_ruler(id, ruler, 4, founding);
+    return id;
+}
+
+void Simulation::end_polity(uint32_t p, uint32_t conqueror1, std::vector<CauseLink> causes) {
+    Polity& po = state_.polities[p];
+    if (po.flags & PF_ENDED) return;
+    po.flags |= PF_ENDED;
+    po.ended = int32_t(year());
+    Event e;
+    e.year = po.ended;
+    e.type = EV_POLITY_ENDS;
+    e.culture2 = p;
+    e.culture = conqueror1;
+    e.flags = conqueror1 ? 1 : 0;
+    const uint32_t ev = log_event(e, causes);
+    if (po.ruler && alive(state_.figures[po.ruler - 1])) state_.figures[po.ruler - 1].role = FR_FORMER_RULER;
+    for (Organization& o : state_.orgs)
+        if (o.polity == p + 1 && o.ended == kAlive) {
+            if (o.kind == OK_ROYAL_HOUSE) o.polity = 0;   // the family lives on without a throne
+            else o.ended = po.ended;
+        }
+    for (Figure& f : state_.figures)
+        if (alive(f) && f.polity == p + 1 && (f.role == FR_GOVERNOR || f.role == FR_WAR_LEADER || f.role == FR_HIGH_PRIEST))
+            f.role = FR_NONE;
+    for (Polity& o : state_.polities)
+        if (o.overlord == p + 1) o.overlord = 0;
+    // Successors: big towns it held may carry on as polities of their own.
+    const uint32_t capital = po.capital, ruling = po.culture;
+    const uint8_t level = po.level;
+    if (!conqueror1 && level >= 2) {
+        const int32_t yr = int32_t(year());
+        for (uint32_t s = 0; s < state_.settlements.size(); ++s) {
+            const Settlement& st = state_.settlements[s];
+            if (!st.alive || s == capital || st.cell >= state_.cell_owner.size() || state_.cell_owner[st.cell] != p + 1)
+                continue;
+            Rng rng(state_.seed, SYS_POLITY, uint64_t(s) * 31 + 5, uint64_t(yr - kStartYear));
+            if (st.pop < 1500 || rng.uniform() > 0.3) continue;
+            const uint32_t cu = cell_top_[st.cell] ? state_.groups.culture[cell_top_[st.cell] - 1] : ruling;
+            const bool gov_ok = state_.governors.size() > s && state_.governors[s] &&
+                                alive(state_.figures[state_.governors[s] - 1]) &&
+                                state_.figures[state_.governors[s] - 1].role != FR_RULER &&
+                                state_.figures[state_.governors[s] - 1].polity == p + 1;
+            const uint32_t leader = gov_ok ? state_.governors[s] - 1
+                                        : new_figure(cu, 0, yr - 25 - int32_t(rng.below(20)), 0, 0, 0, 0);
+            state_.figures[leader].role = FR_NONE;
+            if (state_.governors.size() > s) state_.governors[s] = 0;
+            new_polity(cu, s, leader, p + 1, 3, {{ev, 1.0f}}, uint8_t(std::max(1, level - 1)));
+        }
+    }
+    // Its land is free until someone else's control reaches it.
+    for (uint32_t c = 0; c < state_.cell_owner.size(); ++c)
+        if (state_.cell_owner[c] == p + 1) {
+            state_.cell_owner[c] = 0;
+            state_.cell_control[c] = 0;
+        }
+}
+
+// ------------------------------------------------------------------ the yearly round
+
+void Simulation::polity_init() {
+    const uint32_t n = world_.n;
+    state_.cell_owner.assign(n, 0);
+    state_.cell_control.assign(n, 0.0f);
+    state_.raid_pressure.assign(n, 0.0f);
+    state_.rule_years.assign(n, 0.0f);
+}
+
+void Simulation::polity_year() {
+    const int32_t yr = int32_t(year());
+    if (state_.governors.size() < state_.settlements.size()) state_.governors.resize(state_.settlements.size(), 0);
+    if (state_.circumscription.size() < state_.settlements.size()) state_.circumscription.resize(state_.settlements.size(), -1.0f);
+    territory_year();
+    economy_year(yr);
+    figures_year(yr);
+    wars_year(yr);
+    unrest_year(yr);
+    if ((yr - kStartYear) % 10 == 0) formation_year(yr);
+}
+
+// Control by travel cost from the capital (design doc: "Control: the core mechanic").
+void Simulation::territory_year() {
+    const World& w = world_;
+    const uint32_t n = w.n;
+    std::fill(state_.cell_owner.begin(), state_.cell_owner.end(), 0u);
+    std::fill(state_.cell_control.begin(), state_.cell_control.end(), 0.0f);
+    if (dist_.size() != n) dist_.assign(n, 1e30f);
+    auto land = [&](uint32_t c) { return state_.land[c] >= 0.5f && state_.ice[c] < 0.5f; };
+    auto cost = [&](uint32_t a, uint32_t b, int k) -> float {
+        float cst = 1.0f + std::fabs(float(std::max<int16_t>(w.elev[a], 0) - std::max<int16_t>(w.elev[b], 0))) / 800.0f +
+                    float(w.rugg[b]) / 1500.0f;
+        const uint8_t f = w.eflg[size_t(w.nedg[6 * a + k])];
+        if (f & 4) cst = std::min(cst, 1.5f);   // a pass
+        if (f & 2) cst *= 0.35f;                // along a navigable river
+        else if (f & 1) cst += 0.3f;            // across a large one
+        return cst;
+    };
+    using Item = std::pair<float, uint32_t>;
+    // Every capital belongs to its own polity, whoever else's control reaches it.
+    for (uint32_t p = 0; p < state_.polities.size(); ++p) {
+        const Polity& po = state_.polities[p];
+        if (po.flags & PF_ENDED) continue;
+        state_.cell_owner[po.capital_cell] = p + 1;
+        state_.cell_control[po.capital_cell] = 1.0f;
+    }
+    for (uint32_t p = 0; p < state_.polities.size(); ++p) {
+        Polity& po = state_.polities[p];
+        if (po.flags & PF_ENDED) continue;
+        const float reach = std::max(0.2f, po.reach);
+        const float dmax = reach * 1.9f;   // exp(-1.9) = 0.15, the edge of rule
+        const uint32_t fam = state_.cultures[po.culture].language < state_.languages.size()
+                                 ? state_.languages[state_.cultures[po.culture].language].family : 0;
+        std::priority_queue<Item, std::vector<Item>, std::greater<Item>> q;
+        q.push({0.0f, po.capital_cell});
+        dist_[po.capital_cell] = 0;
+        touched_.push_back(po.capital_cell);
+        while (!q.empty()) {
+            const auto [d, c] = q.top();
+            q.pop();
+            if (d > dist_[c]) continue;
+            // Control here: weaker over people of another tongue.
+            float ctl = std::exp(-d / reach);
+            if (cell_top_[c]) {
+                const uint32_t cu = state_.groups.culture[cell_top_[c] - 1];
+                if (cu != po.culture) {
+                    const uint32_t l = state_.cultures[cu].language;
+                    ctl *= l < state_.languages.size() && state_.languages[l].family == fam ? 0.9f : 0.75f;
+                }
+            }
+            if (ctl >= kHeldControl && ctl > state_.cell_control[c]) {
+                state_.cell_control[c] = ctl;
+                state_.cell_owner[c] = p + 1;
+            }
+            for (int k = 0; k < w.neighbour_count(c); ++k) {
+                const int32_t m = w.nbrs[6 * c + k];
+                if (m < 0 || !land(uint32_t(m))) continue;
+                const float nd = d + cost(c, uint32_t(m), k);
+                if (nd > dmax || nd >= dist_[m]) continue;
+                if (dist_[m] >= 1e29f) touched_.push_back(uint32_t(m));
+                dist_[m] = nd;
+                q.push({nd, uint32_t(m)});
+            }
+        }
+        for (uint32_t c : touched_) dist_[c] = 1e30f;
+        touched_.clear();
+    }
+    // What each holds.
+    for (Polity& po : state_.polities) {
+        po.pop = 0;
+        po.area = 0;
+        po.cells = 0;
+    }
+    for (uint32_t c = 0; c < n; ++c) {
+        const uint32_t o = state_.cell_owner[c];
+        if (!o) continue;
+        Polity& po = state_.polities[o - 1];
+        po.pop += cell_people_[c];
+        po.area += w.area[c] * state_.land[c];
+        po.cells += 1;
+    }
+    for (Polity& po : state_.polities) po.peak_pop = std::max(po.peak_pop, po.pop);
+    // Tradition of rule: grows where a polity holds the land firmly, fades slowly elsewhere.
+    if (state_.rule_years.size() != n) state_.rule_years.assign(n, 0.0f);
+    const float decay = float(pol_.tradition_decay);
+    for (uint32_t c = 0; c < n; ++c) {
+        const uint32_t o = state_.cell_owner[c];
+        if (o && state_.cell_control[c] >= kCoreControl) state_.rule_years[c] += state_.polities[o - 1].level >= 2 ? 2.0f : 1.0f;
+        else state_.rule_years[c] *= decay;
+    }
+}
+
+void Simulation::economy_year(int32_t yr) {
+    const World& w = world_;
+    const PolityParams& P = pol_;
+    const size_t np = state_.polities.size();
+    std::vector<float> income(np, 0.0f);
+    for (uint32_t c = 0; c < w.n; ++c) {
+        const uint32_t o = state_.cell_owner[c];
+        if (!o || cell_tilled_[c] <= 0) continue;
+        const float ctl = state_.cell_control[c];
+        const float tier = ctl >= kCoreControl ? 1.0f : ctl >= kProvinceControl ? 0.6f : 0.3f;
+        income[o - 1] += cell_tilled_[c] * float(P.income_rate) * tier;
+    }
+    // Hunger in the land this year costs a ruler (unless they feed the hungry).
+    std::vector<uint32_t> famine(np, 0);
+    for (size_t k = state_.events.size(); k-- > 0;) {
+        const Event& e = state_.events[k];
+        if (e.year != yr) break;
+        if (e.type == EV_FAMINE && e.cell < w.n && state_.cell_owner[e.cell] && e.amount >= 100) famine[state_.cell_owner[e.cell] - 1] = uint32_t(k) + 1;
+    }
+    // Tribute flows up.
+    std::vector<float> tribute_in(np, 0.0f);
+    for (uint32_t p = 0; p < np; ++p) {
+        const Polity& po = state_.polities[p];
+        if ((po.flags & PF_ENDED) || !po.overlord) continue;
+        tribute_in[po.overlord - 1] += income[p] * float(P.tribute_share);
+    }
+    for (uint32_t p = 0; p < np; ++p) {
+        Polity& po = state_.polities[p];
+        if (po.flags & PF_ENDED) continue;
+        const Figure* ruler = po.ruler ? &state_.figures[po.ruler - 1] : nullptr;
+        const float* t = &state_.culture_traits[size_t(po.culture) * kTraits];
+        float in = income[p] + tribute_in[p];
+        if (po.overlord) in -= income[p] * float(P.tribute_share);
+        const float target = income[p] * (0.35f + 0.25f * t[T_MARTIAL]) + tribute_in[p] * 0.3f;
+        po.army += 0.15f * (target - po.army);
+        po.army = std::max(po.army, 0.0f);
+        po.treasury += in - po.army - 0.1f * po.level * income[p];
+        po.treasury = std::min(po.treasury, 5.0f * std::max(income[p], 1.0f));
+        Rng rng(state_.seed, SYS_POLITY, uint64_t(p) * 7 + 2, uint64_t(yr - kStartYear));
+        if (po.treasury < -0.5f * std::max(income[p], 1.0f)) {   // fiscal collapse: unpaid warriors leave
+            Event e;
+            e.year = yr;
+            e.type = EV_FISCAL_CRISIS;
+            e.culture2 = p;
+            e.amount = po.army * 0.35f;
+            const uint32_t ev = log_event(e, legitimacy_causes(p));
+            po.army *= 0.65f;
+            po.treasury = 0;
+            po.legitimacy -= 0.06f;
+            add_legitimacy_cause(p, ev, 0.06f);
+        }
+        // Legitimacy drifts toward what the polity can sustain: hierarchy sticks where people cannot
+        // leave; a young dynasty's cohesion fades over the generations (Ibn Khaldun's asabiyya);
+        // prosperity, priests and a ruler's charm help. Shocks (famine, defeat, crises) knock it down.
+        const uint32_t cap = po.capital;
+        const float circ = cap < state_.circumscription.size() ? std::max(0.0f, state_.circumscription[cap]) : 0.3f;
+        const float cohesion = po.house ? std::exp(-float(yr - state_.orgs[po.house - 1].founded) / 180.0f) : 0.5f;
+        float leg_target = 0.3f + 0.25f * circ + 0.15f * cohesion;
+        if (po.level == 1) leg_target -= 0.4f * (1.0f - circ);   // in open land, followers drift off
+        if (ruler) leg_target += (float(ruler->talent[TL_CHARISMA]) / 255.0f - 0.15f) * 0.3f;
+        if (po.treasury > 2.0f * income[p] && income[p] > 0) leg_target += 0.08f;
+        else if (po.treasury < 0) leg_target -= 0.1f;
+        for (const Organization& o : state_.orgs)
+            if (o.polity == p + 1 && o.ended == kAlive && o.kind == OK_PRIESTHOOD) leg_target += 0.15f * o.power * o.loyalty;
+        float dl = 0.05f * (leg_target - po.legitimacy) + 0.015f * float(rng.normal());
+        if (famine[p]) {
+            if (ruler && ruler->pers[P_COMPASSION] > 20 && po.treasury > 0.5f * income[p]) {
+                po.treasury -= 0.5f * income[p];   // grain from the stores
+                dl += 0.01f;
+            } else {
+                dl -= 0.04f;
+                add_legitimacy_cause(p, famine[p], 0.04f);
+            }
+        }
+        po.legitimacy = std::clamp(po.legitimacy + dl, 0.0f, 1.0f);
+        for (int k = 0; k < 3; ++k) po.leg_amt[k] *= 0.9f;
+        // Rise and decline.
+        const int age_years = yr - po.founded;
+        const uint8_t old = po.level;
+        const float tradition = state_.rule_years[po.capital_cell];
+        if (po.level == 1 && po.pop >= kLevelPop[2] && age_years >= 25 && po.legitimacy >= 0.45f &&
+            tradition >= pol_.kingdom_tradition && rng.uniform() < 0.05)
+            po.level = 2;
+        else if (po.level == 2 && po.pop >= kLevelPop[3] && age_years >= 50 && po.legitimacy >= 0.55f &&
+                 tradition >= pol_.state_tradition && (circ >= 0.45f || po.pop >= 250000) && rng.uniform() < 0.03)
+            po.level = 3;
+        else if (po.level > 1 && (po.pop < 0.35f * kLevelPop[po.level] || (po.legitimacy < 0.15f && rng.uniform() < 0.1)))
+            po.level = uint8_t(po.level - 1);
+        if (po.level != old) {
+            Event e;
+            e.year = yr;
+            e.type = EV_POLITY_LEVEL;
+            e.culture2 = p;
+            e.amount = po.level;
+            e.amount2 = old;
+            std::vector<CauseLink> causes;
+            if (po.level < old) causes = legitimacy_causes(p);
+            log_event(e, causes);
+            po.peak_level = std::max(po.peak_level, po.level);
+            if (po.level > old && ruler && ruler->epithet == EP_NONE) state_.figures[po.ruler - 1].epithet = EP_BUILDER;
+            // A kingdom keeps warriors and priests as bodies of their own.
+            if (po.level >= 2) {
+                bool band = false, priests = false;
+                for (const Organization& o : state_.orgs)
+                    if (o.polity == p + 1 && o.ended == kAlive) {
+                        band |= o.kind == OK_WARRIOR_BAND;
+                        priests |= o.kind == OK_PRIESTHOOD;
+                    }
+                const uint32_t lev = state_.events.empty() ? 0 : uint32_t(state_.events.size());
+                if (!band) {
+                    const uint32_t lead = new_figure(po.culture, p + 1, yr - 25 - int32_t(rng.below(15)), 0, 0, 0, 0);
+                    state_.figures[lead].role = FR_WAR_LEADER;
+                    new_org(OK_WARRIOR_BAND, p, lead, lev);
+                }
+                if (!priests && t[T_RELIGIOSITY] > -0.4f) {
+                    const uint32_t lead = new_figure(po.culture, p + 1, yr - 30 - int32_t(rng.below(20)), 0, 0, 0, 0);
+                    state_.figures[lead].role = FR_HIGH_PRIEST;
+                    new_org(OK_PRIESTHOOD, p, lead, lev);
+                }
+            }
+        }
+        const float admin = po.ruler ? float(state_.figures[po.ruler - 1].talent[TL_ADMIN]) : 40.0f;
+        po.reach = kLevelReach[po.level] * (0.7f + 0.6f * po.legitimacy) * (0.85f + admin / 300.0f);
+        // Taxes weigh on the people (a little stress in the land it holds).
+    }
+}
+
+void Simulation::figures_year(int32_t yr) {
+    auto& F = state_.figures;
+    const size_t nf = F.size();
+    for (uint32_t f = 0; f < nf; ++f) {
+        if (!alive(F[f])) continue;
+        Rng rng(state_.seed, SYS_FIGURE, f, uint64_t(yr - kStartYear) + 1);
+        const int a = age(F[f], yr);
+        // Mortality: children die often, adults slowly more with age.
+        const double q = a < 5 ? 0.06 : a < 15 ? 0.012 : 0.008 + 0.0002 * std::exp(0.08 * a);
+        if (rng.uniform() < q) {
+            const bool ruler = F[f].role == FR_RULER;
+            const uint32_t p1 = F[f].polity;
+            figure_dies(f, 0, 0);
+            if (ruler && p1 && !(state_.polities[p1 - 1].flags & PF_ENDED)) succession(p1 - 1, F[f].death_event);
+            continue;
+        }
+        // Families: only the ruling kin are followed as figures.
+        Figure& fg = F[f];
+        const uint32_t p1 = fg.polity;
+        if (!p1 || (state_.polities[p1 - 1].flags & PF_ENDED)) continue;
+        const Polity& po = state_.polities[p1 - 1];
+        // Only the ruler and the ruler's children found families (the design's "close kin").
+        auto ruled = [&](uint32_t k) { return k && (F[k - 1].role == FR_RULER || F[k - 1].role == FR_FORMER_RULER); };
+        const bool close = fg.house && fg.house == po.house &&
+                           (fg.role == FR_RULER || ruled(fg.father) || ruled(fg.mother) || (fg.spouse && F[fg.spouse - 1].role == FR_RULER));
+        if (!close) continue;
+        // Marriage.
+        if (!fg.spouse && a >= 16 && a <= 45 && rng.uniform() < 0.3) {
+            // A match with a neighbouring ruling family, when one has someone to offer.
+            uint32_t match = 0;
+            if (rng.uniform() < 0.4) {
+                const uint32_t c = po.capital_cell;
+                for (uint32_t q = 0; q < state_.polities.size() && !match; ++q) {
+                    const Polity& o = state_.polities[q];
+                    if (q == p1 - 1 || (o.flags & PF_ENDED)) continue;
+                    const float dx = world_.pos[3 * c] - world_.pos[3 * o.capital_cell];
+                    const float dy = world_.pos[3 * c + 1] - world_.pos[3 * o.capital_cell + 1];
+                    const float dz = world_.pos[3 * c + 2] - world_.pos[3 * o.capital_cell + 2];
+                    if (dx * dx + dy * dy + dz * dz > 0.1f * 0.1f) continue;   // within ~640 km
+                    for (uint32_t k = 0; k < nf; ++k) {
+                        const Figure& m = F[k];
+                        if (alive(m) && !m.spouse && m.house && m.house == o.house && m.sex != fg.sex && age(m, yr) >= 15 &&
+                            age(m, yr) <= 35 && m.role != FR_RULER) {
+                            match = k + 1;
+                            break;
+                        }
+                    }
+                }
+            }
+            uint32_t spouse;
+            if (match) {
+                spouse = match - 1;
+            } else {
+                spouse = new_figure(fg.culture, p1, yr - std::max(15, a - 5 + int(rng.below(8))), uint8_t(1 - fg.sex), 0, 0, 0);
+            }
+            F[f].spouse = spouse + 1;
+            F[spouse].spouse = f + 1;
+            if (match) {
+                Event e;
+                e.year = yr;
+                e.type = EV_MARRIAGE;
+                e.cell = f;
+                e.cell2 = spouse;
+                e.culture = p1;
+                e.culture2 = F[spouse].polity;
+                log_event(e);
+            }
+            continue;
+        }
+        // Children (counted from the mother's side so each couple is asked once).
+        if (fg.sex == 1 && fg.spouse && a >= 16 && a <= 42 && alive(F[fg.spouse - 1]) && rng.uniform() < 0.22) {
+            const Figure& hu = F[fg.spouse - 1];
+            const bool matrilineal = state_.culture_traits[size_t(fg.culture) * kTraits + T_DESCENT] < -0.3f;
+            const uint32_t house = matrilineal ? fg.house : hu.house;
+            const uint32_t culture = matrilineal ? fg.culture : hu.culture;
+            new_figure(culture, matrilineal ? fg.polity : hu.polity, yr, rng.uniform() < 0.5 ? 0 : 1, fg.spouse, f + 1, house);
+        }
+    }
+    // Officers who died are replaced; organizations' power and loyalty move.
+    for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+        Organization& og = state_.orgs[o];
+        if (og.ended != kAlive || !og.polity || og.kind == OK_ROYAL_HOUSE) continue;
+        Polity& po = state_.polities[og.polity - 1];
+        if (po.flags & PF_ENDED) continue;
+        Rng rng(state_.seed, SYS_POLITY, uint64_t(o) * 7 + 4, uint64_t(yr - kStartYear));
+        if (!og.leader || !alive(F[og.leader - 1])) {
+            const uint32_t lead = new_figure(og.culture, og.polity, yr - 25 - int32_t(rng.below(20)), 0, 0, 0, 0);
+            F[lead].role = og.kind == OK_WARRIOR_BAND ? FR_WAR_LEADER : FR_HIGH_PRIEST;
+            og.leader = lead + 1;
+        }
+        const float* t = &state_.culture_traits[size_t(po.culture) * kTraits];
+        const Figure* ruler = po.ruler ? &F[po.ruler - 1] : nullptr;
+        const float cohesion = po.house ? std::exp(-float(yr - state_.orgs[po.house - 1].founded) / 180.0f) : 0.5f;
+        if (og.kind == OK_WARRIOR_BAND) {
+            og.power += 0.05f * ((0.3f + 0.25f * t[T_MARTIAL]) - og.power);
+            const float want = 0.2f + 0.45f * po.legitimacy + 0.2f * cohesion + (po.treasury > 0 ? 0.05f : -0.2f);
+            og.loyalty += 0.08f * (want - og.loyalty);
+        } else {
+            og.power += 0.05f * ((0.25f + 0.25f * t[T_RELIGIOSITY]) - og.power);
+            const float want = 0.25f + 0.5f * po.legitimacy + 0.15f * cohesion + (ruler ? 0.002f * ruler->pers[P_PIETY] : 0.0f);
+            og.loyalty += 0.08f * (want - og.loyalty);
+        }
+        og.power = std::clamp(og.power, 0.02f, 1.0f);
+        og.loyalty = std::clamp(og.loyalty, 0.0f, 1.0f);
+    }
+}
+
+void Simulation::succession(uint32_t p, uint32_t cause) {
+    Polity& po = state_.polities[p];
+    auto& F = state_.figures;
+    const int32_t yr = int32_t(year());
+    const uint32_t dead = po.ruler ? po.ruler - 1 : 0;
+    Rng rng(state_.seed, SYS_POLITY, uint64_t(p) * 7 + 5, uint64_t(yr - kStartYear));
+    const float* t = &state_.culture_traits[size_t(po.culture) * kTraits];
+    const bool women_inherit = t[T_GENDER] > 0.2f;
+    auto living = [&](const std::vector<uint32_t>& v, int min_age, int sex) {
+        std::vector<uint32_t> out;
+        for (uint32_t k : v)
+            if (alive(F[k]) && age(F[k], yr) >= min_age && (sex < 0 || F[k].sex == sex) && F[k].role != FR_RULER)
+                out.push_back(k);   // (not one who already rules elsewhere)
+        return out;
+    };
+    auto score = [&](uint32_t k) {
+        const Figure& f = F[k];
+        return float(f.talent[TL_WAR] + f.talent[TL_CHARISMA] + f.talent[TL_ADMIN]) + 0.3f * f.pers[P_BOLDNESS] +
+               float(std::min(age(f, yr), 40));
+    };
+    // The kin to choose from.
+    std::vector<uint32_t> sons, daughters, brothers;
+    if (po.ruler) {
+        sons = living(children_of(dead), 0, 0);
+        daughters = living(children_of(dead), 0, 1);
+        if (F[dead].father) {
+            for (uint32_t k : living(children_of(F[dead].father - 1), 16, 0))
+                if (k != dead) brothers.push_back(k);
+        }
+    }
+    // Further kin when the near ones fail: grandsons through sons, nephews through brothers.
+    std::vector<uint32_t> further;
+    if (po.ruler)
+        for (uint32_t k : children_of(dead))
+        for (uint32_t g : living(children_of(k), 0, 0)) further.push_back(g);
+    for (uint32_t b : brothers)
+        for (uint32_t g : living(children_of(b), 0, 0)) further.push_back(g);
+    if (sons.empty() && brothers.empty() && !(women_inherit && !daughters.empty())) sons = further;
+    std::vector<uint32_t> kin = sons;
+    kin.insert(kin.end(), brothers.begin(), brothers.end());
+    if (women_inherit) kin.insert(kin.end(), daughters.begin(), daughters.end());
+    std::vector<uint32_t> adult_kin;
+    for (uint32_t k : kin)
+        if (age(F[k], yr) >= 16) adult_kin.push_back(k);
+    uint32_t heir = UINT32_MAX;
+    uint8_t how = 0;
+    switch (po.law) {
+        case SL_ELDEST_SON:
+            if (!sons.empty()) heir = sons[0];
+            else if (women_inherit && !daughters.empty()) heir = daughters[0];
+            else if (!brothers.empty()) heir = brothers[0];
+            break;
+        case SL_BROTHERS:
+            if (!brothers.empty()) heir = brothers[0];
+            else if (!sons.empty()) heir = sons[0];
+            break;
+        case SL_ELECTED:
+        case SL_TANISTRY:
+        case SL_APPOINTED: {
+            const std::vector<uint32_t>& pool = adult_kin.empty() ? kin : adult_kin;
+            float best = -1e9f;
+            for (uint32_t k : pool)
+                if (score(k) > best) { best = score(k); heir = k; }
+            how = po.law == SL_ELECTED ? 1 : 0;
+            break;
+        }
+        default: break;
+    }
+    // A rival: the strongest other adult kinsman, or the war leader.
+    uint32_t rival = UINT32_MAX;
+    float rival_score = -1e9f;
+    for (uint32_t k : adult_kin)
+        if (k != heir && score(k) > rival_score) { rival_score = score(k); rival = k; }
+    uint32_t band = 0;
+    for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+        const Organization& og = state_.orgs[o];
+        if (og.polity == p + 1 && og.ended == kAlive && og.kind == OK_WARRIOR_BAND && og.leader && alive(F[og.leader - 1]) &&
+            F[og.leader - 1].role != FR_RULER) {
+            band = o + 1;
+            if (rival == UINT32_MAX || og.power > 0.4f) {
+                rival = og.leader - 1;
+                rival_score = score(rival) + 100.0f * og.power;
+            }
+        }
+    }
+    double crisis = heir == UINT32_MAX ? 0.35 : 0.0;
+    if (heir != UINT32_MAX) {
+        static const double base[SL_COUNT] = {0.03, 0.07, 0.04, 0.14, 0.05};
+        crisis = base[po.law] + 0.12 * (1.0 - po.legitimacy);
+        if (age(F[heir], yr) < 16) crisis += 0.2;
+        if (rival != UINT32_MAX && rival_score > 1.3f * score(heir)) crisis += 0.06;
+    }
+    if (rival == UINT32_MAX) crisis = 0;
+    if (heir == UINT32_MAX && rival == UINT32_MAX) {
+        // No one at all: a governor or a stranger takes over, or the polity falls apart.
+        if (po.level >= 2 || rng.uniform() < 0.7) {
+            const uint32_t nf = new_figure(po.culture, p + 1, yr - 30 - int32_t(rng.below(15)), 0, 0, 0, 0);
+            const uint32_t house = new_org(OK_ROYAL_HOUSE, p, nf, 0);
+            po.house = house + 1;
+            F[nf].house = house + 1;
+            po.legitimacy = std::max(0.1f, po.legitimacy - 0.2f);
+            set_ruler(p, nf, 1, cause);   // the elders choose someone new
+        } else {
+            end_polity(p, 0, {{cause, 1.0f}});
+        }
+        return;
+    }
+    if (rng.uniform() < crisis) {
+        Event e;
+        e.year = yr;
+        e.type = EV_SUCCESSION_CRISIS;
+        e.culture2 = p;
+        e.cell = heir != UINT32_MAX ? heir : rival;
+        e.cell2 = rival;
+        const uint32_t ev = log_event(e, {{cause, 1.0f}});
+        po.legitimacy = std::max(0.0f, po.legitimacy - 0.15f);
+        add_legitimacy_cause(p, ev, 0.15f);
+        const float sh = heir != UINT32_MAX ? score(heir) : 0.0f;
+        const bool rival_wins = heir == UINT32_MAX || rng.uniform() < rival_score / std::max(rival_score + sh, 1.0f);
+        const uint32_t winner = rival_wins ? rival : heir, loser = rival_wins ? heir : rival;
+        // The loser may die, or break away with part of the land.
+        if (loser != UINT32_MAX) {
+            if (po.level >= 2 && rng.uniform() < 0.35) {
+                // Find a province town to rule.
+                uint32_t best = UINT32_MAX;
+                float bp = 0;
+                for (uint32_t s = 0; s < state_.settlements.size(); ++s) {
+                    const Settlement& st = state_.settlements[s];
+                    if (st.alive && s != po.capital && state_.cell_owner[st.cell] == p + 1 && st.pop > bp) {
+                        bp = st.pop;
+                        best = s;
+                    }
+                }
+                if (best != UINT32_MAX) {
+                    Event b;
+                    b.year = yr;
+                    b.type = EV_BREAKAWAY;
+                    b.culture = p;
+                    b.cell = loser;
+                    b.cell2 = state_.settlements[best].cell;
+                    b.culture2 = uint32_t(state_.polities.size());
+                    const uint32_t bev = log_event(b, {{ev, 1.0f}});
+                    F[loser].role = FR_NONE;
+                    const uint32_t cu = po.culture;
+                    const uint8_t lvl = uint8_t(std::max(1, po.level - 1));
+                    new_polity(cu, best, loser, p + 1, 2, {{bev, 1.0f}}, lvl);
+                }
+            } else if (rng.uniform() < 0.4 && F[loser].role != FR_RULER) {
+                F[loser].died = yr;   // killed in the struggle (not a ruler: not logged on its own)
+            }
+        }
+        const bool outsider = F[winner].house != state_.polities[p].house;
+        if (outsider) {
+            const uint32_t house = new_org(OK_ROYAL_HOUSE, p, winner, ev);
+            Polity& pp = state_.polities[p];
+            pp.house = house + 1;
+            F[winner].house = house + 1;
+            if (band && state_.orgs[band - 1].leader == winner + 1) state_.orgs[band - 1].leader = 0;
+        }
+        set_ruler(p, winner, rival_wins ? 2 : 0, ev);
+        return;
+    }
+    if (heir == UINT32_MAX) {   // no heir by law: the rival takes it without a fight
+        if (F[rival].house != state_.polities[p].house) {
+            const uint32_t house = new_org(OK_ROYAL_HOUSE, p, rival, cause);
+            state_.polities[p].house = house + 1;
+            F[rival].house = house + 1;
+            if (band && state_.orgs[band - 1].leader == rival + 1) state_.orgs[band - 1].leader = 0;
+        }
+        set_ruler(p, rival, 1, cause);
+        return;
+    }
+    set_ruler(p, heir, how, cause);
+}
+
+void Simulation::wars_year(int32_t yr) {
+    const World& w = world_;
+    auto& F = state_.figures;
+    // Neighbouring pairs, from the borders.
+    std::vector<uint64_t> pairs;
+    const size_t edges = w.edges.size() / 2;
+    for (size_t e = 0; e < edges; ++e) {
+        const uint32_t a = state_.cell_owner[size_t(w.edges[2 * e])], b = state_.cell_owner[size_t(w.edges[2 * e + 1])];
+        if (!a || !b || a == b) continue;
+        pairs.push_back(uint64_t(std::min(a, b)) << 32 | std::max(a, b));
+    }
+    std::sort(pairs.begin(), pairs.end());
+    pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
+    for (uint64_t pr : pairs) {
+        for (int dir = 0; dir < 2; ++dir) {
+            const uint32_t a = (dir ? uint32_t(pr) : uint32_t(pr >> 32)) - 1, d = (dir ? uint32_t(pr >> 32) : uint32_t(pr)) - 1;
+            Polity& A = state_.polities[a];
+            Polity& D = state_.polities[d];
+            if ((A.flags & PF_ENDED) || (D.flags & PF_ENDED) || !A.ruler) continue;
+            if (D.overlord == a + 1 || A.overlord == d + 1) {
+                // A tributary may stop paying when its overlord looks weak.
+                if (A.overlord == d + 1) {
+                    Rng rng(state_.seed, SYS_POLITY, uint64_t(a) * 7 + 6, uint64_t(yr - kStartYear));
+                    if ((D.army < 1.1f * A.army || D.legitimacy < 0.25f) && rng.uniform() < 0.08) {
+                        Event e;
+                        e.year = yr;
+                        e.type = EV_TRIBUTE_ENDS;
+                        e.culture = a;
+                        e.culture2 = d;
+                        log_event(e, legitimacy_causes(d));
+                        A.overlord = 0;
+                    }
+                }
+                continue;
+            }
+            const Figure& ra = F[A.ruler - 1];
+            Rng rng(state_.seed, SYS_POLITY, (uint64_t(a) << 32 | d) * 3 + 1, uint64_t(yr - kStartYear));
+            double p = pol_.war_rate;
+            p *= std::clamp(1.0 + ra.pers[P_BOLDNESS] / 100.0 + 0.5 * ra.pers[P_AMBITION] / 100.0, 0.2, 2.5);
+            const double ratio = (A.army + 1.0) / (D.army + 1.0);
+            p *= std::clamp(ratio * ratio, 0.1, 4.0);
+            const Grudge* g = A.culture != D.culture ? grudge(A.culture, D.culture, false) : nullptr;
+            if (g) p *= 1.0 + std::min(3.0f, g->value);
+            if (A.legitimacy < 0.4f) p *= 1.5;   // a shaky ruler needs a victory
+            // Marriage ties keep the peace; a claim through a mother invites war.
+            const bool tied = ra.spouse && F[ra.spouse - 1].house && F[ra.spouse - 1].house == D.house;
+            const bool claim = ra.mother && F[ra.mother - 1].house && F[ra.mother - 1].house == D.house;
+            if (tied) p *= 0.3;
+            if (claim) p *= 3.0;
+            if (rng.uniform() >= p) continue;
+            // Battle.
+            const uint32_t dr = D.ruler ? D.ruler - 1 : UINT32_MAX;
+            const float sa = A.army * (1.0f + ra.talent[TL_WAR] / 200.0f) * float(std::exp(0.3 * rng.normal()));
+            const float sd = D.army * 1.3f * (1.0f + (dr != UINT32_MAX ? F[dr].talent[TL_WAR] : 40) / 200.0f) *
+                             float(std::exp(0.3 * rng.normal()));
+            const bool won = rng.uniform() < sa * sa / std::max(sa * sa + sd * sd, 1.0f);
+            const float dead = 0.12f * std::min(A.army, D.army) * float(0.5 + rng.uniform());
+            A.army *= won ? 0.9f : 0.7f;
+            D.army *= won ? 0.7f : 0.9f;
+            A.treasury -= 0.3f * A.army;
+            uint8_t outcome = 0;
+            if (won) {
+                const bool annex = sa > 2.5f * sd || (D.pop < 0.5f * A.pop && D.level <= A.level && rng.uniform() < 0.4) ||
+                                   (claim && rng.uniform() < 0.5);
+                outcome = annex ? 2 : 1;
+            }
+            // Fighting near the border.
+            uint32_t where = D.capital_cell;
+            for (size_t e = 0; e < edges; ++e) {
+                const uint32_t x = uint32_t(w.edges[2 * e]), y = uint32_t(w.edges[2 * e + 1]);
+                if ((state_.cell_owner[x] == a + 1 && state_.cell_owner[y] == d + 1) ||
+                    (state_.cell_owner[y] == a + 1 && state_.cell_owner[x] == d + 1)) {
+                    where = state_.cell_owner[x] == d + 1 ? x : y;
+                    break;
+                }
+            }
+            Event e;
+            e.year = yr;
+            e.type = EV_WAR;
+            e.culture = a;
+            e.culture2 = d;
+            e.cell = where;
+            e.amount = dead;
+            e.flags = outcome;
+            std::vector<CauseLink> causes;
+            if (g && g->feud) causes.push_back({g->feud, 0.5f});
+            for (const CauseLink& c : legitimacy_causes(d)) causes.push_back({c.event, 0.5f * c.weight});
+            if (A.legitimacy < 0.4f)
+                for (const CauseLink& c : legitimacy_causes(a)) causes.push_back({c.event, 0.3f * c.weight});
+            const uint32_t ev = log_event(e, causes);
+            if (won) {
+                state_.figures[A.ruler - 1].victories++;
+                if (dr != UINT32_MAX) F[dr].defeats++;
+                A.legitimacy = std::min(1.0f, A.legitimacy + 0.08f);
+                D.legitimacy = std::max(0.0f, D.legitimacy - 0.12f);
+                add_legitimacy_cause(d, ev, 0.12f);
+                if (outcome == 2) {
+                    end_polity(d, a + 1, {{ev, 1.0f}});
+                } else {
+                    D.overlord = a + 1;
+                }
+            } else {
+                state_.figures[A.ruler - 1].defeats++;
+                if (dr != UINT32_MAX) F[dr].victories++;
+                A.legitimacy = std::max(0.0f, A.legitimacy - 0.1f);
+                add_legitimacy_cause(a, ev, 0.1f);
+                D.legitimacy = std::min(1.0f, D.legitimacy + 0.05f);
+            }
+            // A ruler who leads from the front may fall.
+            const uint32_t lr = won ? dr : A.ruler - 1;
+            if (lr != UINT32_MAX && alive(F[lr]) && F[lr].pers[P_BOLDNESS] > 20 && rng.uniform() < 0.06) {
+                const uint32_t lp = F[lr].polity;
+                figure_dies(lr, 1, ev);
+                if (lp && !(state_.polities[lp - 1].flags & PF_ENDED) && state_.polities[lp - 1].ruler == lr + 1)
+                    succession(lp - 1, F[lr].death_event);
+            }
+            break;   // one war per pair per year
+        }
+    }
+}
+
+void Simulation::unrest_year(int32_t yr) {
+    auto& F = state_.figures;
+    const Groups& G = state_.groups;
+    for (uint32_t p = 0; p < state_.polities.size(); ++p) {
+        if ((state_.polities[p].flags & PF_ENDED) || state_.polities[p].founded == yr) continue;   // newborns hold nothing yet
+        Rng rng(state_.seed, SYS_POLITY, uint64_t(p) * 7 + 3, uint64_t(yr - kStartYear));
+        {
+            Polity& po = state_.polities[p];
+            // Collapse: no legitimacy left, no capital, or no people.
+            if (po.legitimacy <= 0.06f || po.pop < 1500 || !state_.settlements[po.capital].alive) {
+                if (!state_.settlements[po.capital].alive) {
+                    // Move the capital to the biggest town it still holds.
+                    uint32_t best = UINT32_MAX;
+                    float bp = 0;
+                    for (uint32_t s = 0; s < state_.settlements.size(); ++s) {
+                        const Settlement& st = state_.settlements[s];
+                        if (st.alive && state_.cell_owner[st.cell] == p + 1 && st.pop > bp) { bp = st.pop; best = s; }
+                    }
+                    if (best != UINT32_MAX && po.legitimacy > 0.06f && po.pop >= 1500) {
+                        po.capital = best;
+                        po.capital_cell = state_.settlements[best].cell;
+                        continue;
+                    }
+                }
+                end_polity(p, 0, legitimacy_causes(p));
+                continue;
+            }
+        }
+        // Murder at court: rivals strike at a ruler whose hold is weak.
+        {
+            Polity& po = state_.polities[p];
+            if (po.ruler && alive(F[po.ruler - 1]) && rng.uniform() < 0.002 + 0.015 * (1.0 - po.legitimacy) * (1.0 - po.legitimacy)) {
+                const uint32_t r = po.ruler - 1;
+                figure_dies(r, 2, 0);
+                const uint32_t ev = F[r].death_event;
+                add_legitimacy_cause(p, ev, 0.05f);
+                state_.polities[p].legitimacy = std::max(0.0f, state_.polities[p].legitimacy - 0.05f);
+                succession(p, ev);
+                if (state_.polities[p].flags & PF_ENDED) continue;
+            }
+        }
+        // Coups: a strong, disloyal organization with an ambitious leader.
+        for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+            Organization& og = state_.orgs[o];
+            Polity& po = state_.polities[p];
+            if (og.polity != p + 1 || og.ended != kAlive || og.kind == OK_ROYAL_HOUSE || !og.leader) continue;
+            const Figure& lead = F[og.leader - 1];
+            if (!alive(lead) || !po.ruler) continue;
+            const double chance = pol_.coup_rate * og.power * (1.0 - og.loyalty) * (1.0 - og.loyalty) * (1.0 - po.legitimacy) *
+                                  std::clamp(1.0 + lead.pers[P_AMBITION] / 100.0, 0.2, 2.0);
+            if (rng.uniform() >= chance) continue;
+            const uint32_t old = po.ruler - 1, nr = og.leader - 1;
+            Event e;
+            e.year = yr;
+            e.type = EV_COUP;
+            e.culture2 = p;
+            e.culture = o;
+            e.cell = nr;
+            e.cell2 = old;
+            const uint32_t ev = log_event(e, legitimacy_causes(p));
+            if (rng.uniform() < 0.6) figure_dies(old, 2, ev);
+            else F[old].role = FR_FORMER_RULER;
+            og.leader = 0;
+            const uint32_t house = new_org(OK_ROYAL_HOUSE, p, nr, ev);
+            state_.polities[p].house = house + 1;
+            F[nr].house = house + 1;
+            F[nr].epithet = EP_USURPER;
+            state_.polities[p].legitimacy = 0.35f;
+            set_ruler(p, nr, 3, ev);
+            break;
+        }
+        if (state_.polities[p].flags & PF_ENDED) continue;
+        // Governors in the provinces of kingdoms; some break away.
+        const Polity& po = state_.polities[p];
+        if (po.level >= 2) {
+            for (uint32_t s = 0; s < state_.settlements.size(); ++s) {
+                const Settlement& st = state_.settlements[s];
+                if (!st.alive || s == po.capital || state_.cell_owner[st.cell] != p + 1) continue;
+                const float ctl = state_.cell_control[st.cell];
+                if (ctl >= kCoreControl) continue;
+                if (!state_.governors[s] || !alive(F[state_.governors[s] - 1]) || F[state_.governors[s] - 1].polity != p + 1) {
+                    const uint32_t g = new_figure(po.culture, p + 1, yr - 30 - int32_t(rng.below(20)), 0, 0, 0, 0);
+                    F[g].role = FR_GOVERNOR;
+                    state_.governors[s] = g + 1;
+                }
+                const Figure& gov = F[state_.governors[s] - 1];
+                const double chance = pol_.breakaway_rate * std::clamp(1.0 + gov.pers[P_AMBITION] / 100.0 - gov.pers[P_HONOUR] / 200.0, 0.1, 2.0) *
+                                      (1.0 - po.legitimacy) * (1.0 - po.legitimacy) * (1.0 + 4.0 * (kCoreControl - ctl)) *
+                                      std::clamp(st.pop / 2000.0, 0.3, 3.0);
+                if (rng.uniform() >= chance) continue;
+                const uint32_t gf = state_.governors[s] - 1;
+                Event e;
+                e.year = yr;
+                e.type = EV_BREAKAWAY;
+                e.culture = p;
+                e.cell = gf;
+                e.cell2 = st.cell;
+                e.culture2 = uint32_t(state_.polities.size());
+                const uint32_t ev = log_event(e, legitimacy_causes(p));
+                F[gf].role = FR_NONE;
+                state_.governors[s] = 0;
+                const uint8_t lvl = uint8_t(std::max(1, state_.polities[p].level - 1));
+                const uint32_t cu = state_.polities[p].culture;
+                new_polity(cu, s, gf, p + 1, 2, {{ev, 1.0f}}, lvl);
+                Polity& pp = state_.polities[p];
+                pp.legitimacy = std::max(0.0f, pp.legitimacy - 0.08f);
+                add_legitimacy_cause(p, ev, 0.08f);
+                break;   // one a year
+            }
+        }
+        // Revolts: hungry, hard-pressed people in the land it holds.
+        {
+            Polity& pp = state_.polities[p];
+            uint32_t worst = UINT32_MAX;
+            float ws = 0.55f;
+            for (uint32_t c = 0; c < world_.n; ++c) {
+                if (state_.cell_owner[c] != p + 1 || !cell_top_[c]) continue;
+                const uint32_t g = cell_top_[c] - 1;
+                const float s = G.stress[g] + (G.culture[g] != pp.culture ? 0.1f : 0.0f);
+                if (s > ws) { ws = s; worst = c; }
+            }
+            if (worst != UINT32_MAX && rng.uniform() < 0.04 * (ws - 0.5) * 4.0 * (1.0 - pp.legitimacy)) {
+                const uint32_t g = cell_top_[worst] - 1;
+                const float rebels = G.pop[g] * 0.06f;
+                const float local = pp.army * state_.cell_control[worst];
+                const bool win = rng.uniform() < rebels / std::max(rebels + local, 1.0f);
+                Event e;
+                e.year = yr;
+                e.type = EV_REVOLT;
+                e.culture2 = p;
+                e.culture = G.culture[g];
+                e.cell = worst;
+                e.amount = (win ? 0.1f * local : 0.2f * rebels) * float(0.5 + rng.uniform());
+                e.flags = win ? 1 : 0;
+                std::vector<CauseLink> causes;
+                for (int k = 0; k < 3; ++k)
+                    if (G.stress_ev[size_t(g) * 3 + k]) causes.push_back({G.stress_ev[size_t(g) * 3 + k], G.stress_amt[size_t(g) * 3 + k]});
+                const uint32_t ev = log_event(e, causes);
+                state_.groups.pop[g] = std::max(1.0f, G.pop[g] - e.amount * (win ? 0.3f : 1.0f));
+                if (win) {
+                    pp.legitimacy = std::max(0.0f, pp.legitimacy - 0.15f);
+                    pp.army *= 0.7f;
+                    add_legitimacy_cause(p, ev, 0.15f);
+                } else {
+                    pp.army *= 0.95f;
+                }
+            }
+        }
+    }
+}
+
+void Simulation::formation_year(int32_t yr) {
+    const World& w = world_;
+    const PolityParams& P = pol_;
+    const auto& S = state_.settlements;
+    for (uint32_t s = 0; s < S.size(); ++s) {
+        const Settlement& st = S[s];
+        if (!st.alive || state_.cell_owner[st.cell]) continue;
+        if ((yr - kStartYear) % 50 == 0 || state_.circumscription[s] < 0) state_.circumscription[s] = measure_circumscription(s);
+        const float dens = cell_people_[st.cell] / w.area[st.cell];
+        if (dens < 0.6f || st.pop < 1500 || !cell_top_[st.cell]) continue;
+        const uint32_t g = cell_top_[st.cell] - 1;
+        const uint32_t cu = state_.groups.culture[g];
+        const float circ = state_.circumscription[s];
+        const float* t = &state_.culture_traits[size_t(cu) * kTraits];
+        const float raids = state_.raid_pressure[st.cell];
+        double p = P.formation_rate * (0.1 + 2.0 * circ * circ) * std::clamp((dens - 0.6) / 1.5, 0.0, 1.5) *
+                   (1.0 + std::min(2.0, raids / 4.0)) * std::clamp(1.0 + 0.5 * t[T_HIERARCHY], 0.3, 1.6);
+        Rng rng(state_.seed, SYS_POLITY, uint64_t(s) * 31 + 2, uint64_t(yr - kStartYear));
+        if (rng.uniform() >= p) continue;
+        // The founder: an ambitious figure of the people there.
+        const uint8_t sex = t[T_GENDER] > 0.4f && rng.uniform() < 0.25 ? 1 : 0;
+        const uint32_t f = new_figure(cu, 0, yr - 25 - int32_t(rng.below(20)), sex, 0, 0, 0);
+        Figure& fg = state_.figures[f];
+        fg.pers[P_AMBITION] = int8_t(std::max<int>(fg.pers[P_AMBITION], 40));
+        const bool war_leader = raids > 4.0f;
+        std::vector<CauseLink> causes;
+        if (war_leader) {
+            for (const Grudge& gr : state_.grudges)
+                if (gr.feud && (gr.a == cu || gr.b == cu)) causes.push_back({gr.feud, 0.6f});
+            if (causes.size() > 3) causes.resize(3);
+        }
+        const uint32_t sf = find_event(EV_SETTLEMENT_FOUNDED, s);
+        if (sf) causes.push_back({sf, 0.4f});
+        if (state_.cultures[cu].first_farming) causes.push_back({state_.cultures[cu].first_farming, 0.2f});
+        new_polity(cu, s, f, 0, war_leader ? 1 : 0, causes, 1);
+    }
+}
+
+}  // namespace sim8

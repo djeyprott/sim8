@@ -1,7 +1,7 @@
 # sim8 game (C++)
 
-Phases 0 to 5 of the build plan: the engine skeleton, the world-file loader, the random climate,
-forager population and migration, farming, herding and settlements, cultures and languages, the chronicle, and the app.
+Phases 0 to 6 of the build plan: the engine skeleton, the world-file loader, the random climate,
+forager population and migration, farming, herding and settlements, cultures and languages, the chronicle, raids and polities, and the app.
 
 | Path | What it is |
 |---|---|
@@ -19,6 +19,8 @@ forager population and migration, farming, herding and settlements, cultures and
 | `src/sim/language.*` | Sound systems, the sound-change catalogue, words through a language's lineage |
 | `src/sim/names.*` | Names with meanings for cultures, languages, families, settlements and gods |
 | `src/sim/events.*` | Event records and their descriptions |
+| `src/sim/polity.h`, `polity.cpp` | Polities, figures, organizations: formation, control, economy, succession, wars, breakaways |
+| `src/sim/conflict.cpp` | Raids, grudges and feuds between peoples |
 | `src/sim/chronicle.*` | Participants, causes, the consequences and entity → events indices |
 | `src/sim/stats.*` | Totals by continent for reports |
 | `src/app/*` | `sim8`: GLFW + OpenGL + Dear ImGui docking app with map modes, inspector, time controls, profiler, and the Chronicle (legends browser, `chronicle_view.*`) |

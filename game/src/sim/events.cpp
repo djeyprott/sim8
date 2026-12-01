@@ -1,5 +1,6 @@
 #include "sim/events.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -28,6 +29,23 @@ const char* event_type_name(uint16_t type) {
         case EV_CULTURE_ENDS: return "Culture ends";
         case EV_LANGUAGE_SWITCH: return "Language switch";
         case EV_LANGUAGE_DIED: return "Language dies";
+        case EV_RAID: return "Raid";
+        case EV_FEUD_BEGINS: return "Feud begins";
+        case EV_FEUD_ENDS: return "Feud ends";
+        case EV_POLITY_FOUNDED: return "Polity founded";
+        case EV_POLITY_LEVEL: return "Rise or decline";
+        case EV_RULER: return "New ruler";
+        case EV_RULER_DIED: return "Ruler dies";
+        case EV_SUCCESSION_CRISIS: return "Succession crisis";
+        case EV_WAR: return "War";
+        case EV_TRIBUTE_ENDS: return "Tribute ends";
+        case EV_BREAKAWAY: return "Breakaway";
+        case EV_REVOLT: return "Revolt";
+        case EV_COUP: return "Coup";
+        case EV_POLITY_ENDS: return "Polity ends";
+        case EV_MARRIAGE: return "Royal marriage";
+        case EV_ORG_FOUNDED: return "Organization founded";
+        case EV_FISCAL_CRISIS: return "Fiscal crisis";
         default: return "Event";
     }
 }
@@ -61,8 +79,100 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
     auto lang = [&](uint32_t l) { return nb ? nb->language(l, when) : "language " + std::to_string(l); };
     auto town = [&](uint32_t s) { return nb ? nb->settlement(s, 0xFFFFFFFFu, when) + " (\"" + nb->settlement_meaning(s) + "\")"
                                             : "settlement " + std::to_string(s); };
+    auto pol = [&](uint32_t p) { return nb ? nb->polity(p, when) : "polity " + std::to_string(p); };
+    auto Pol = [&](uint32_t p) {
+        std::string s = pol(p);
+        if (!s.empty()) s[0] = char(std::toupper(static_cast<unsigned char>(s[0])));
+        return s;
+    };
+    auto fig = [&](uint32_t f) { return nb ? nb->figure(f, when) : "figure " + std::to_string(f); };
+    auto org = [&](uint32_t o) { return nb ? nb->organization(o, when) : "organization " + std::to_string(o); };
     const std::string at = where(w, e.cell);
     switch (e.type) {
+        case EV_RAID:
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "%s fall on %s at %s and kill %.0f, sparing almost no one", Cul(e.culture).c_str(),
+                              cul(e.culture2).c_str(), at.c_str(), e.amount);
+            else
+                std::snprintf(b, sizeof b, "%s raid %s at %s: %.0f killed, stores carried off", Cul(e.culture).c_str(),
+                              cul(e.culture2).c_str(), at.c_str(), e.amount);
+            break;
+        case EV_FEUD_BEGINS:
+            std::snprintf(b, sizeof b, "Blood feud between %s and %s, raid answering raid around %s", cul(e.culture).c_str(),
+                          cul(e.culture2).c_str(), at.c_str());
+            break;
+        case EV_FEUD_ENDS:
+            std::snprintf(b, sizeof b, "The feud between %s and %s %s after %.0f years", cul(e.culture).c_str(),
+                          cul(e.culture2).c_str(), e.flags & 1 ? "is settled" : "dies away", e.amount);
+            break;
+        case EV_POLITY_FOUNDED: {
+            static const char* how[] = {"gathers followers and rules from", "unites the villages against raiders at",
+                                        "breaks away and rules from", "rises from the ruins and rules from"};
+            std::snprintf(b, sizeof b, "%s %s %s: %s begins", fig(e.cell2).c_str(), how[e.flags & 3],
+                          where(w, e.cell).c_str(), pol(e.culture2).c_str());
+            break;
+        }
+        case EV_POLITY_LEVEL: {
+            static const char* lv[] = {"", "a chiefdom", "a kingdom", "a state with ranks of officials"};
+            const int nl = std::clamp(int(e.amount), 1, 3);
+            std::snprintf(b, sizeof b, "%s %s %s", Pol(e.culture2).c_str(), e.amount > e.amount2 ? "grows into" : "falls back to",
+                          lv[nl]);
+            break;
+        }
+        case EV_RULER: {
+            static const char* how[] = {"inherits", "is chosen by the elders to rule", "wins the fight for", "seizes",
+                                        "founds"};
+            std::snprintf(b, sizeof b, "%s %s %s, aged %.0f", fig(e.cell).c_str(), how[std::min<int>(e.flags, 4)],
+                          pol(e.culture2).c_str(), e.amount);
+            break;
+        }
+        case EV_RULER_DIED: {
+            static const char* how[] = {"dies", "falls in battle", "is killed by rivals", "is killed by rebels"};
+            std::snprintf(b, sizeof b, "%s of %s %s, aged %.0f, after %.0f years", fig(e.cell).c_str(), pol(e.culture2).c_str(),
+                          how[std::min<int>(e.flags, 3)], e.amount, e.amount2);
+            break;
+        }
+        case EV_SUCCESSION_CRISIS:
+            std::snprintf(b, sizeof b, "Succession crisis in %s: %s against %s", pol(e.culture2).c_str(), fig(e.cell).c_str(),
+                          fig(e.cell2).c_str());
+            break;
+        case EV_WAR: {
+            static const char* how[] = {"is beaten back", "forces it to pay tribute", "conquers it"};
+            std::snprintf(b, sizeof b, "%s attacks %s and %s (%.0f dead)", Pol(e.culture).c_str(), pol(e.culture2).c_str(),
+                          how[std::min<int>(e.flags, 2)], e.amount);
+            break;
+        }
+        case EV_TRIBUTE_ENDS:
+            std::snprintf(b, sizeof b, "%s stops paying tribute to %s", Pol(e.culture).c_str(), pol(e.culture2).c_str());
+            break;
+        case EV_BREAKAWAY:
+            std::snprintf(b, sizeof b, "%s breaks away from %s under %s", Pol(e.culture2).c_str(), pol(e.culture).c_str(),
+                          fig(e.cell).c_str());
+            break;
+        case EV_REVOLT:
+            std::snprintf(b, sizeof b, "%s rise against %s around %s and are %s (%.0f dead)", Cul(e.culture).c_str(),
+                          pol(e.culture2).c_str(), at.c_str(), e.flags & 1 ? "victorious" : "crushed", e.amount);
+            break;
+        case EV_COUP:
+            std::snprintf(b, sizeof b, "%s of %s overthrows %s and takes %s", fig(e.cell).c_str(), org(e.culture).c_str(),
+                          fig(e.cell2).c_str(), pol(e.culture2).c_str());
+            break;
+        case EV_POLITY_ENDS:
+            if (e.culture)
+                std::snprintf(b, sizeof b, "%s is swallowed by %s", Pol(e.culture2).c_str(), pol(e.culture - 1).c_str());
+            else
+                std::snprintf(b, sizeof b, "%s falls apart", Pol(e.culture2).c_str());
+            break;
+        case EV_MARRIAGE:
+            std::snprintf(b, sizeof b, "%s marries %s, binding %s to %s", fig(e.cell).c_str(), fig(e.cell2).c_str(),
+                          e.culture ? pol(e.culture - 1).c_str() : "?", e.culture2 ? pol(e.culture2 - 1).c_str() : "?");
+            break;
+        case EV_ORG_FOUNDED:
+            std::snprintf(b, sizeof b, "%s founds %s in %s", fig(e.cell).c_str(), org(e.culture2).c_str(), pol(e.culture).c_str());
+            break;
+        case EV_FISCAL_CRISIS:
+            std::snprintf(b, sizeof b, "%s cannot pay its warriors: %.0f desert", Pol(e.culture2).c_str(), e.amount);
+            break;
         case EV_DROUGHT:
         case EV_WET_ERA:
             std::snprintf(b, sizeof b, "%s around %s: rainfall %+.0f%% across %.0f km, for about %u years",

@@ -460,6 +460,57 @@ int main(int argc, char** argv) {
         }
     }
 
+    // --- raids, polities, figures (Phase 6)
+    {
+        ClimateParams earth;
+        earth.earth_likeness = 1.0;
+        Simulation sim(w, 1, 4, earth);
+        sim.run_years(5000);   // to 5000 BCE: the first chiefdoms
+        const SimState& st = sim.state();
+        size_t alive = 0, ruled_ok = 0, capital_ok = 0;
+        for (uint32_t p = 0; p < st.polities.size(); ++p) {
+            const Polity& po = st.polities[p];
+            if (po.flags & PF_ENDED) continue;
+            ++alive;
+            ruled_ok += po.ruler && st.figures[po.ruler - 1].died == kAlive && st.figures[po.ruler - 1].role == FR_RULER &&
+                        st.figures[po.ruler - 1].polity == p + 1;
+            capital_ok += st.cell_owner[po.capital_cell] == p + 1;
+        }
+        CHECK(st.polities.size() >= 3, "by 5000 BCE %zu polities have formed (%zu standing)", st.polities.size(), alive);
+        CHECK(ruled_ok == alive && capital_ok == alive, "every standing polity has a living ruler and holds its capital (%zu)", alive);
+        bool family_ok = true;
+        for (uint32_t f = 0; f < st.figures.size(); ++f) {
+            const Figure& fg = st.figures[f];
+            if ((fg.father && fg.father > f) || (fg.mother && fg.mother > f)) family_ok = false;   // parents come first
+            if (fg.died != kAlive && fg.died < fg.born) family_ok = false;
+            if (fg.spouse && st.figures[fg.spouse - 1].spouse != f + 1 && st.figures[fg.spouse - 1].died == kAlive && fg.died == kAlive)
+                family_ok = false;
+        }
+        CHECK(family_ok, "family links hold: parents before children, spouses married to each other (%zu figures)", st.figures.size());
+        size_t begun = 0, ended = 0, raids = 0;
+        for (const Event& e : st.events) {
+            begun += e.type == EV_FEUD_BEGINS;
+            ended += e.type == EV_FEUD_ENDS;
+            raids += e.type == EV_RAID;
+        }
+        size_t running = 0;
+        for (const Grudge& g : st.grudges) running += g.feud != 0;
+        CHECK(begun > 0 && begun == ended + running, "feuds: %zu begun, %zu ended, %zu still running", begun, ended, running);
+        bool rulers_logged = true;
+        for (const Event& e : st.events)
+            if (e.type == EV_RULER && (e.cell >= st.figures.size() || e.culture2 >= st.polities.size())) rulers_logged = false;
+        CHECK(rulers_logged, "every new ruler in the chronicle names a real person and polity");
+        std::string pp = "sim8_test_polity.sav";
+        sim.save(pp);
+        Simulation back(w, 1, 2, earth);
+        back.load(pp);
+        sim.run_years(60);
+        back.run_years(60);
+        CHECK(sim.hash() == back.hash() && back.state().polities.size() == sim.state().polities.size(),
+              "a save with polities and figures loads and continues identically");
+        std::remove(pp.c_str());
+    }
+
     std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;
 }

@@ -58,6 +58,9 @@ struct Snapshot {
     std::vector<Language> languages;
     std::vector<SoundChange> changes;
     std::vector<Religion> religions;
+    std::vector<Polity> polities;
+    std::vector<Figure> figures;
+    std::vector<Organization> orgs;
     uint64_t seed = 0;
     size_t cultures = 0;
     GlobalClimate global;
@@ -189,6 +192,17 @@ private:
         s->languages = st.languages;
         s->changes = st.sound_changes;
         s->religions = st.religions;
+        s->polities = st.polities;
+        s->figures = st.figures;
+        s->orgs = st.orgs;
+        s->map.owner = st.cell_owner;
+        s->map.control = st.cell_control;
+        s->map.overlord.resize(st.polities.size());
+        s->map.polity_pop.resize(st.polities.size());
+        for (size_t p = 0; p < st.polities.size(); ++p) {
+            s->map.overlord[p] = st.polities[p].overlord;
+            s->map.polity_pop[p] = (st.polities[p].flags & PF_ENDED) ? 0.0f : st.polities[p].pop;
+        }
         s->seed = st.seed;
         {
             std::shared_ptr<const ChronicleData> prev;
@@ -361,8 +375,10 @@ int main(int argc, char** argv) {
             ImGui::End();
         } else {
             auto snap = runner->snapshot();
-            const NameBook names(*world, snap->seed, snap->culture_list, snap->languages, snap->changes, snap->settlements,
-                                 snap->religions);
+            NameBook names(*world, snap->seed, snap->culture_list, snap->languages, snap->changes, snap->settlements,
+                           snap->religions);
+            names.set_powers(&snap->polities, &snap->figures, &snap->orgs);
+            names.set_events(&snap->chron->events);
             if (snap->version != drawn_version || mode != drawn_mode) {
                 map->render(mode, snap->map, rgba);
                 glBindTexture(GL_TEXTURE_2D, tex);
@@ -493,8 +509,10 @@ int main(int argc, char** argv) {
             if (hover >= 0 && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                 EntityRef pick;
                 float best = 0;
+                if (mode == MapMode::Polities && uint32_t(hover) < snap->map.owner.size() && snap->map.owner[hover])
+                    pick = {ET_POLITY, snap->map.owner[hover] - 1};
                 for (const Settlement& st : snap->settlements)
-                    if (st.alive && st.cell == uint32_t(hover) && st.pop > best) {
+                    if (!pick.valid() && st.alive && st.cell == uint32_t(hover) && st.pop > best) {
                         best = st.pop;
                         pick = {ET_SETTLEMENT, uint32_t(&st - snap->settlements.data())};
                     }
@@ -530,8 +548,18 @@ int main(int argc, char** argv) {
                 }
             }
             if (show_settlements) {
+                // In the Polities mode only capitals are drawn, named for their polities.
+                std::vector<uint32_t> capital_of;
+                if (mode == MapMode::Polities) {
+                    capital_of.assign(snap->settlements.size(), 0);
+                    for (uint32_t p = 0; p < snap->polities.size(); ++p)
+                        if (!(snap->polities[p].flags & PF_ENDED) && snap->polities[p].capital < capital_of.size())
+                            capital_of[snap->polities[p].capital] = p + 1;
+                }
                 for (const Settlement& st : snap->settlements) {
                     if (!st.alive) continue;
+                    const uint32_t sid = uint32_t(&st - snap->settlements.data());
+                    if (!capital_of.empty() && !capital_of[sid]) continue;
                     float x, y;
                     map->map_xy(st.cell, x, y);
                     float r = std::max(1.5f, 1.2f * std::log10(std::max(st.pop, 10.0f)) - 1.5f) *
@@ -539,7 +567,10 @@ int main(int argc, char** argv) {
                     float xs[4];
                     const int n = screen_xs(x, xs, 4);
                     std::string label;
-                    if (view_zoom >= 3.0f) {   // names when zoomed in
+                    if (!capital_of.empty()) {
+                        if (view_zoom >= 1.5f || snap->polities[capital_of[sid] - 1].pop > 150000)
+                            label = names.polity_short(capital_of[sid] - 1);
+                    } else if (view_zoom >= 3.0f) {   // names when zoomed in
                         const uint32_t speaker = st.culture < snap->culture_list.size() ? snap->culture_list[st.culture].language : 0xFFFFFFFFu;
                         label = names.settlement(uint32_t(&st - snap->settlements.data()), speaker);
                     }
@@ -741,6 +772,18 @@ int main(int argc, char** argv) {
                     ks += species_name(w, uint32_t(std::countr_zero(m)));
                 }
                 ImGui::TextWrapped("Known here: %s", ks.empty() ? "nothing domesticated" : ks.c_str());
+                // Who rules here.
+                if (c < snap->map.owner.size() && snap->map.owner[c] && snap->map.owner[c] - 1 < snap->polities.size()) {
+                    const uint32_t pid = snap->map.owner[c] - 1;
+                    const Polity& po = snap->polities[pid];
+                    const float ctl = snap->map.control[c];
+                    ImGui::Separator();
+                    ImGui::TextWrapped("Ruled by %s (%s%s)", names.polity(pid).c_str(),
+                                       c == po.capital_cell ? "the capital" : ctl >= kCoreControl ? "core land" : ctl >= kProvinceControl ? "a province" : "the fringe of its reach",
+                                       po.overlord ? (", paying tribute to " + names.polity(po.overlord - 1)).c_str() : "");
+                    if (po.ruler) ImGui::Text("  %s rules; legitimacy %.2f, %.0f warriors", names.figure(po.ruler - 1).c_str(),
+                                              po.legitimacy, po.army);
+                }
                 for (const Settlement& st : snap->settlements)
                     if (st.alive && st.cell == c) {
                         const uint32_t id = uint32_t(&st - snap->settlements.data());
@@ -857,9 +900,21 @@ int main(int argc, char** argv) {
 
             // --- Events
             if (ImGui::Begin("Events")) {
-                for (int t = 1; t < EV_TYPE_COUNT; ++t) {
-                    if (t > 1) ImGui::SameLine();
-                    ImGui::Checkbox(event_type_name(uint16_t(t)), &show_type[t]);
+                {
+                    const float right = ImGui::GetWindowContentRegionMax().x;
+                    if (ImGui::SmallButton("All")) std::fill(std::begin(show_type), std::end(show_type), true);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("None")) std::fill(std::begin(show_type), std::end(show_type), false);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Powers only"))
+                        for (int t = 0; t < EV_TYPE_COUNT; ++t) show_type[t] = t >= EV_POLITY_FOUNDED;
+                    for (int t = 1; t < EV_TYPE_COUNT; ++t) {
+                        const char* label = event_type_name(uint16_t(t));
+                        const float wdt = ImGui::CalcTextSize(label).x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().ItemSpacing.x;
+                        ImGui::SameLine();
+                        if (ImGui::GetCursorPosX() + wdt > right) ImGui::NewLine();
+                        ImGui::Checkbox(label, &show_type[t]);
+                    }
                 }
                 ImGui::SameLine();
                 ImGui::TextDisabled("%zu events", snap->chron->events.size());
@@ -908,6 +963,7 @@ int main(int argc, char** argv) {
                 const ChronicleData& cd = *snap->chron;
                 const ChronicleInputs in{*world, names, cd.events, cd.pool, snap->culture_list, snap->culture_traits,
                                          snap->languages, snap->changes, snap->settlements, snap->religions,
+                                         snap->polities, snap->figures, snap->orgs,
                                          cd.entity_stats, int32_t(snap->map.year), cd.version};
                 chronicle.draw(in);
             }

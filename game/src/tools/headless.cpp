@@ -81,6 +81,27 @@ int main(int argc, char** argv) {
                         "migrations %zu\n", p.by_livelihood[LV_FARMING] / 1e6, p.by_livelihood[LV_HERDING] / 1e6,
                         p.by_livelihood[LV_AQUATIC] / 1e6, p.domesticated, p.settlements_alive, p.cultures_alive,
                         p.events_by_type[EV_MIGRATION]);
+            {
+                int alive = 0, lv[4] = {}, biggest = -1;
+                float ruled = 0, best = 0;
+                const auto& P = sim.state().polities;
+                for (size_t k = 0; k < P.size(); ++k) {
+                    if (P[k].flags & PF_ENDED) continue;
+                    ++alive;
+                    ++lv[P[k].level & 3];
+                    ruled += P[k].pop;
+                    if (P[k].pop > best) { best = P[k].pop; biggest = int(k); }
+                }
+                std::printf("           polities %d (chiefdoms %d, kingdoms %d, states %d) ever %zu  ruled %.2f M  feuds %zu raids %zu",
+                            alive, lv[1], lv[2], lv[3], P.size(), ruled / 1e6, p.events_by_type[EV_FEUD_BEGINS], p.events_by_type[EV_RAID]);
+                if (biggest >= 0) {
+                    const Polity& b = P[size_t(biggest)];
+                    NameBook nb(sim);
+                    std::printf("  largest: %s (%.0fk people, %u cells, at %.0f,%.0f)", nb.polity(uint32_t(biggest)).c_str(),
+                                b.pop / 1e3, b.cells, world.lat[b.capital_cell], world.lon[b.capital_cell]);
+                }
+                std::printf("\n");
+            }
             std::fflush(stdout);
         };
         if (report > 0) {

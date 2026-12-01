@@ -27,8 +27,9 @@ std::string people(float n) {
     return b;
 }
 
-constexpr const char* kListKinds[] = {"Cultures", "Settlements", "Languages", "Families", "Religions"};
-constexpr uint8_t kListTypes[] = {ET_CULTURE, ET_SETTLEMENT, ET_LANGUAGE, ET_FAMILY, ET_RELIGION};
+constexpr const char* kListKinds[] = {"Polities", "Rulers", "Cultures", "Settlements", "Languages", "Families", "Religions"};
+constexpr uint8_t kListTypes[] = {ET_POLITY, ET_FIGURE, ET_CULTURE, ET_SETTLEMENT, ET_LANGUAGE, ET_FAMILY, ET_RELIGION};
+constexpr int kListCount = 7;
 
 }  // namespace
 
@@ -83,6 +84,9 @@ std::string ChronicleView::entity_name(const ChronicleInputs& in, EntityRef e) c
         }
         case ET_RELIGION: return e.id < in.religions.size() ? "the faith of " + in.names.god(e.id) : "?";
         case ET_SPECIES: return species_name(in.world, e.id);
+        case ET_POLITY: return e.id < in.polities.size() ? in.names.polity(e.id) : "?";
+        case ET_FIGURE: return e.id < in.figures.size() ? in.names.figure(e.id) : "?";
+        case ET_ORG: return e.id < in.orgs.size() ? in.names.organization(e.id) : "?";
         default: return "?";
     }
 }
@@ -152,7 +156,7 @@ void ChronicleView::draw(const ChronicleInputs& in) {
 
 void ChronicleView::draw_list(const ChronicleInputs& in) {
     ImGui::SetNextItemWidth(-1);
-    ImGui::Combo("##kind", &list_kind_, kListKinds, 5);
+    ImGui::Combo("##kind", &list_kind_, kListKinds, kListCount);
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##search", "search names", search_, sizeof search_);
     const double t = ImGui::GetTime();
@@ -170,6 +174,21 @@ void ChronicleView::draw_list(const ChronicleInputs& in) {
             list_.push_back({{type, id}, label, size});
         };
         switch (type) {
+            case ET_POLITY:
+                for (uint32_t p = 0; p < in.polities.size(); ++p) {
+                    const Polity& po = in.polities[p];
+                    add(p, (po.flags & PF_ENDED) ? -po.peak_pop : po.pop, in.names.polity_title(p));
+                }
+                break;
+            case ET_FIGURE:   // everyone who ever ruled, by the people they ruled at the end (or at most)
+                for (uint32_t f = 0; f < in.figures.size(); ++f) {
+                    const Figure& fg = in.figures[f];
+                    if (fg.role != FR_RULER && fg.role != FR_FORMER_RULER) continue;
+                    const float sz = fg.polity && fg.polity - 1 < in.polities.size() ? in.polities[fg.polity - 1].peak_pop : 1.0f;
+                    add(f, fg.died == kAlive && fg.role == FR_RULER ? sz : -sz,
+                        fg.polity ? in.names.polity_short(fg.polity - 1) : std::string());
+                }
+                break;
             case ET_CULTURE:
                 for (uint32_t c = 0; c < in.cultures.size(); ++c)
                     add(c, (in.cultures[c].flags & CF_ENDED) ? -in.cultures[c].peak : in.cultures[c].pop, in.names.culture_meaning(c));
@@ -306,6 +325,9 @@ void ChronicleView::draw_entity(const ChronicleInputs& in, EntityRef e) {
         case ET_FAMILY: draw_family(in, e.id); break;
         case ET_SETTLEMENT: draw_settlement(in, e.id); break;
         case ET_RELIGION: draw_religion(in, e.id); break;
+        case ET_POLITY: draw_polity(in, e.id); break;
+        case ET_FIGURE: draw_figure(in, e.id); break;
+        case ET_ORG: draw_org(in, e.id); break;
         case ET_SPECIES:
             ImGui::Text("%s", species_name(in.world, e.id));
             ImGui::TextDisabled("domesticated species");
@@ -579,6 +601,220 @@ void ChronicleView::draw_religion(const ChronicleInputs& in, uint32_t r) {
         for (size_t k = 0; k < daughters.size() && k < 60; ++k)
             entity_link(in, {ET_RELIGION, daughters[k]}, in.names.god(daughters[k]).c_str());
     }
+}
+
+void ChronicleView::draw_polity(const ChronicleInputs& in, uint32_t p) {
+    if (p >= in.polities.size()) return;
+    const Polity& po = in.polities[p];
+    const bool gone = po.flags & PF_ENDED;
+    std::string title = in.names.polity(p);
+    if (!title.empty()) title[0] = char(std::toupper(uint8_t(title[0])));
+    ImGui::Text("%s", title.c_str());
+    ImGui::SameLine();
+    static const char* tiers[] = {"", "one tier of rule", "two tiers of rule", "three or more tiers of rule"};
+    ImGui::TextDisabled("· polity · %s", tiers[std::clamp<int>(po.level, 1, 3)]);
+    ImGui::Text("%s %s", gone ? "From" : "Since", format_year(po.founded).c_str());
+    if (gone) {
+        ImGui::SameLine();
+        ImGui::Text("to %s (%d years)", format_year(po.ended).c_str(), po.ended - po.founded);
+    }
+    if (po.cause) {
+        ImGui::SameLine();
+        ImGui::TextUnformatted("·");
+        ImGui::SameLine();
+        event_link(in, po.cause - 1, false);
+    }
+    ImGui::TextUnformatted("Ruling people:");
+    ImGui::SameLine();
+    entity_link(in, {ET_CULTURE, po.culture});
+    ImGui::SameLine();
+    ImGui::TextUnformatted("· capital:");
+    ImGui::SameLine();
+    entity_link(in, {ET_SETTLEMENT, po.capital});
+    if (!gone) {
+        ImGui::Text("%s people in %u cells (%.0fk km2); at most %s", people(po.pop).c_str(), po.cells, po.area / 1000.0f,
+                    people(po.peak_pop).c_str());
+        ImGui::Text("Legitimacy %.2f · %.0f warriors · stores %.0f", po.legitimacy, po.army, po.treasury);
+        if (po.ruler) {
+            ImGui::TextUnformatted("Ruler:");
+            ImGui::SameLine();
+            entity_link(in, {ET_FIGURE, po.ruler - 1});
+        }
+        if (po.house) {
+            ImGui::SameLine();
+            ImGui::TextUnformatted("of");
+            ImGui::SameLine();
+            entity_link(in, {ET_ORG, po.house - 1});
+        }
+        if (po.overlord) {
+            ImGui::TextUnformatted("Pays tribute to");
+            ImGui::SameLine();
+            entity_link(in, {ET_POLITY, po.overlord - 1});
+        }
+    } else {
+        ImGui::Text("At its height %s people", people(po.peak_pop).c_str());
+    }
+    ImGui::Text("Succession: %s", succession_law_name(po.law));
+    if (!gone && po.capital_cell < in.world.n && ImGui::SmallButton("Show on map")) map_request_.cell = int32_t(po.capital_cell);
+    if (po.parent) {
+        ImGui::TextUnformatted("Rose out of");
+        ImGui::SameLine();
+        entity_link(in, {ET_POLITY, po.parent - 1});
+    }
+    // Tributaries and offshoots.
+    std::vector<uint32_t> tribs, kids;
+    for (uint32_t q = 0; q < in.polities.size(); ++q) {
+        if (in.polities[q].overlord == p + 1 && !(in.polities[q].flags & PF_ENDED)) tribs.push_back(q);
+        if (in.polities[q].parent == p + 1) kids.push_back(q);
+    }
+    if (!tribs.empty()) {
+        ImGui::SeparatorText("Tributaries");
+        for (uint32_t q : tribs) entity_link(in, {ET_POLITY, q});
+    }
+    if (!kids.empty()) {
+        ImGui::SeparatorText("Broke away or rose from it");
+        for (size_t k = 0; k < kids.size() && k < 40; ++k) {
+            entity_link(in, {ET_POLITY, kids[k]});
+            ImGui::SameLine();
+            ImGui::TextDisabled("(%s)", format_year(in.polities[kids[k]].founded).c_str());
+        }
+    }
+    // Rulers, from the chronicle.
+    ImGui::SeparatorText("Rulers");
+    const auto& evs = index_.events_of({ET_POLITY, p});
+    int n = 0;
+    for (uint32_t i : evs) {
+        const Event& e = in.events[i];
+        if (e.type != EV_RULER || e.culture2 != p) continue;
+        ImGui::Text("%s", format_year(e.year).c_str());
+        ImGui::SameLine(110);
+        entity_link(in, {ET_FIGURE, e.cell});
+        static const char* how[] = {"heir", "chosen", "won the fight", "seized power", "founder"};
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", how[std::min<int>(e.flags, 4)]);
+        if (++n >= 200) break;
+    }
+    // Its bodies.
+    bool any = false;
+    for (uint32_t o = 0; o < in.orgs.size(); ++o)
+        if (in.orgs[o].polity == p + 1 && in.orgs[o].ended == kAlive && in.orgs[o].kind != OK_ROYAL_HOUSE) {
+            if (!any) ImGui::SeparatorText("Organizations");
+            any = true;
+            entity_link(in, {ET_ORG, o});
+            ImGui::SameLine();
+            ImGui::TextDisabled("power %.2f, loyalty %.2f", in.orgs[o].power, in.orgs[o].loyalty);
+        }
+    draw_population(in, {ET_POLITY, p}, "people");
+    draw_timeline(in, {ET_POLITY, p});
+}
+
+void ChronicleView::draw_figure(const ChronicleInputs& in, uint32_t f) {
+    if (f >= in.figures.size()) return;
+    const Figure& fg = in.figures[f];
+    ImGui::Text("%s", in.names.figure(f).c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("\"%s\" · %s", in.names.figure_meaning(f).c_str(), fg.sex ? "woman" : "man");
+    if (fg.died == kAlive) ImGui::Text("Born %s, aged %d", format_year(fg.born).c_str(), in.now - fg.born);
+    else ImGui::Text("%s to %s, aged %d", format_year(fg.born).c_str(), format_year(fg.died).c_str(), fg.died - fg.born);
+    if (fg.death_event) {
+        ImGui::SameLine();
+        ImGui::TextUnformatted("·");
+        ImGui::SameLine();
+        event_link(in, fg.death_event - 1, false);
+    }
+    ImGui::TextUnformatted("Of");
+    ImGui::SameLine();
+    entity_link(in, {ET_CULTURE, fg.culture});
+    if (fg.house) {
+        ImGui::SameLine();
+        ImGui::TextUnformatted("·");
+        ImGui::SameLine();
+        entity_link(in, {ET_ORG, fg.house - 1});
+    }
+    static const char* roles[] = {"", "ruler of", "governor in", "war leader of", "high priest of", "once ruler of"};
+    if (fg.role != FR_NONE && fg.polity) {
+        ImGui::Text("%s", roles[std::min<int>(fg.role, 5)]);
+        ImGui::SameLine();
+        entity_link(in, {ET_POLITY, fg.polity - 1});
+    }
+    ImGui::SeparatorText("Family");
+    auto kin = [&](const char* label, uint32_t k1) {
+        if (!k1) return;
+        ImGui::TextUnformatted(label);
+        ImGui::SameLine(90);
+        entity_link(in, {ET_FIGURE, k1 - 1});
+    };
+    kin("Father", fg.father);
+    kin("Mother", fg.mother);
+    kin(fg.sex ? "Husband" : "Wife", fg.spouse);
+    std::vector<uint32_t> kids;
+    for (uint32_t k = f + 1; k < in.figures.size(); ++k)
+        if (in.figures[k].father == f + 1 || in.figures[k].mother == f + 1) kids.push_back(k);
+    for (uint32_t k : kids) {
+        ImGui::TextUnformatted(in.figures[k].sex ? "Daughter" : "Son");
+        ImGui::SameLine(90);
+        entity_link(in, {ET_FIGURE, k});
+        ImGui::SameLine();
+        ImGui::TextDisabled("b. %s%s", format_year(in.figures[k].born).c_str(), in.figures[k].died == kAlive ? "" : " (dead)");
+    }
+    ImGui::SeparatorText("Character");
+    std::string traits;
+    for (int k = 0; k < kPersonality; ++k) {
+        if (std::abs(fg.pers[k]) < 35) continue;
+        if (!traits.empty()) traits += ", ";
+        traits += std::string(std::abs(fg.pers[k]) > 75 ? "very " : "") + personality_name(k, fg.pers[k] > 0);
+    }
+    ImGui::TextWrapped("%s", traits.empty() ? "nothing out of the ordinary" : traits.c_str());
+    std::string gifts;
+    for (int k = 0; k < kTalents; ++k)
+        if (fg.talent[k] >= 70) {
+            if (!gifts.empty()) gifts += ", ";
+            gifts += std::string(fg.talent[k] >= 150 ? "exceptional at " : "gifted at ") + talent_name(k);
+        }
+    if (!gifts.empty()) ImGui::TextWrapped("%s", gifts.c_str());
+    if (fg.victories || fg.defeats) ImGui::Text("%u victories, %u defeats", fg.victories, fg.defeats);
+    draw_timeline(in, {ET_FIGURE, f});
+}
+
+void ChronicleView::draw_org(const ChronicleInputs& in, uint32_t o) {
+    if (o >= in.orgs.size()) return;
+    const Organization& og = in.orgs[o];
+    std::string title = in.names.organization(o);
+    if (!title.empty()) title[0] = char(std::toupper(uint8_t(title[0])));
+    ImGui::Text("%s", title.c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("· %s", org_kind_name(og.kind));
+    ImGui::Text("Since %s%s", format_year(og.founded).c_str(),
+                og.ended == kAlive ? "" : (", until " + format_year(og.ended)).c_str());
+    if (og.founder) {
+        ImGui::TextUnformatted("Founded by");
+        ImGui::SameLine();
+        entity_link(in, {ET_FIGURE, og.founder - 1});
+    }
+    if (og.leader && og.kind != OK_ROYAL_HOUSE) {
+        ImGui::TextUnformatted("Led by");
+        ImGui::SameLine();
+        entity_link(in, {ET_FIGURE, og.leader - 1});
+    }
+    if (og.polity) {
+        ImGui::TextUnformatted(og.kind == OK_ROYAL_HOUSE ? "Rules or ruled" : "Serves");
+        ImGui::SameLine();
+        entity_link(in, {ET_POLITY, og.polity - 1});
+    }
+    if (og.kind != OK_ROYAL_HOUSE) ImGui::Text("Power %.2f · loyalty to the ruler %.2f", og.power, og.loyalty);
+    if (og.kind == OK_ROYAL_HOUSE) {
+        ImGui::SeparatorText("Members");
+        int n = 0;
+        for (uint32_t f = 0; f < in.figures.size() && n < 120; ++f)
+            if (in.figures[f].house == o + 1) {
+                entity_link(in, {ET_FIGURE, f});
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s%s", format_year(in.figures[f].born).c_str(),
+                                    in.figures[f].role == FR_RULER || in.figures[f].role == FR_FORMER_RULER ? " · ruled" : "");
+                ++n;
+            }
+    }
+    draw_timeline(in, {ET_ORG, o});
 }
 
 void ChronicleView::draw_population(const ChronicleInputs& in, EntityRef e, const char* what) {

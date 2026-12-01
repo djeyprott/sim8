@@ -19,12 +19,13 @@
 #include "sim/events.h"
 #include "sim/farming.h"
 #include "sim/language.h"
+#include "sim/polity.h"
 #include "world/world.h"
 
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 6;
+constexpr uint32_t kSaveVersion = 7;
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -60,6 +61,22 @@ struct ClimateParams {
     double total_temp_limit = 3.0;
     double total_precip_limit = 0.45;
     double strength = 1.0;        // 0 = "Earth as it was": the real sequence replayed, no noise of any kind
+};
+
+// Raids, polities and figures (design doc: "Polities", "Figures", "Conflict").
+struct PolityParams {
+    double raid_rate = 0.0015;        // per neighbouring pair of peoples per year, before modifiers
+    double feud_threshold = 8.0;      // grudge at which a feud begins (it ends below a quarter of this)
+    double grudge_decay = 0.9;        // per year
+    double formation_rate = 0.006;    // per settlement per decade, at full conditions
+    double income_rate = 0.03;        // person-years of food taken per farmer or herder per year (in the core)
+    double tribute_share = 0.3;       // of a tributary's income
+    double war_rate = 0.02;          // per neighbouring pair per year, before modifiers
+    double breakaway_rate = 0.004;    // per governor per year, before modifiers
+    double coup_rate = 0.04;          // per organization per year, before modifiers
+    double kingdom_tradition = 250;   // years of rule at the capital before a kingdom can form
+    double state_tradition = 3000;    // ... and a state (kingdoms add two a year, chiefdoms one)
+    double tradition_decay = 0.9995;  // per year where no one rules firmly (half-life ~1,400 years)
 };
 
 struct PopulationParams {
@@ -173,7 +190,7 @@ struct Groups {
     size_t slots() const { return pop.size(); }
 };
 
-// The statistics tier: a world row every 10 years (72 bytes, no padding).
+// The statistics tier: a world row every 10 years (88 bytes, no padding).
 struct StatRow {
     int32_t year = 0;
     float pop = 0;
@@ -181,6 +198,8 @@ struct StatRow {
     float livelihood[4] = {};
     float cultures = 0, languages = 0, settlements = 0;
     float sea_level = 0, glacial = 0, monsoon = 0;
+    float polities = 0, states = 0;          // alive; states = three tiers of rule
+    float ruled_pop = 0, ruled_area = 0;     // people and km^2 held by polities
 };
 // Per-entity history every 100 years (16 bytes): culture people, settlement size, language speakers.
 struct EntityStat {
@@ -223,6 +242,18 @@ struct SimState {
     std::vector<uint32_t> dom_events;                 // indices of domestication events
     std::vector<StatRow> stats;
     std::vector<EntityStat> entity_stats;
+
+    // raids, polities, figures, organizations (Phase 6)
+    std::vector<Grudge> grudges;                      // sorted by (a, b)
+    std::vector<float> raid_pressure;                 // per cell: recent raids suffered (decays)
+    std::vector<Polity> polities;
+    std::vector<Figure> figures;
+    std::vector<Organization> orgs;
+    std::vector<uint32_t> cell_owner;                 // per cell: polity + 1 (0 = no one)
+    std::vector<float> cell_control;                  // per cell: how firmly its owner holds it
+    std::vector<uint32_t> governors;                  // per settlement: figure + 1
+    std::vector<float> circumscription;               // per settlement: how hemmed-in (0..1), -1 = not measured
+    std::vector<float> rule_years;                    // per cell: tradition of rule (years held firmly, fading slowly)
 };
 
 class Simulation {
@@ -253,6 +284,9 @@ public:
     const ClimatePalette& palette() const { return palette_; }
     const SpeciesTable& species() const { return species_; }
     const FarmParams& farm_params() const { return farm_; }
+    const PolityParams& polity_params() const { return pol_; }
+    // Children of a figure (by either parent), oldest first.
+    std::vector<uint32_t> children_of(uint32_t f) const;
     size_t live_groups() const;
 
     Lexicon lexicon() const { return Lexicon(state_.seed, &state_.languages, &state_.sound_changes); }
@@ -292,6 +326,32 @@ private:
     void domestication_year(const std::vector<float>& best);
     void settlements_year(const std::vector<float>& settled, const std::vector<uint32_t>& top_culture);
     void arrive(uint32_t group, uint32_t cell, uint32_t event);   // landmass bookkeeping for a new group
+    // Raids and feuds (conflict.cpp), every year
+    void raids_year();
+    Grudge* grudge(uint32_t a, uint32_t b, bool create);
+    // Polities, figures, organizations (polity.cpp), every year
+    void polity_init();
+    void polity_year();
+    void territory_year();
+    void economy_year(int32_t yr);
+    void figures_year(int32_t yr);
+    void wars_year(int32_t yr);
+    void unrest_year(int32_t yr);
+    void formation_year(int32_t yr);
+    float measure_circumscription(uint32_t settlement);
+    uint32_t new_figure(uint32_t culture, uint32_t polity1, int32_t born, uint8_t sex, uint32_t father1, uint32_t mother1,
+                        uint32_t house1);
+    uint32_t new_polity(uint32_t culture, uint32_t settlement, uint32_t ruler, uint32_t parent1, uint8_t route,
+                        std::vector<CauseLink> causes, uint8_t level);
+    uint32_t new_org(uint8_t kind, uint32_t polity, uint32_t leader, uint32_t cause);
+    void give_family(uint32_t figure);
+    void set_ruler(uint32_t p, uint32_t f, uint8_t how, uint32_t cause);
+    void figure_dies(uint32_t f, uint8_t how, uint32_t cause);
+    void succession(uint32_t p, uint32_t cause);
+    void end_polity(uint32_t p, uint32_t conqueror1, std::vector<CauseLink> causes);
+    void add_legitimacy_cause(uint32_t p, uint32_t event, float amount);
+    std::vector<CauseLink> legitimacy_causes(uint32_t p) const;
+    uint32_t find_event(uint16_t type, uint32_t culture2) const;   // the latest such event + 1 (0 = none)
     void mark_landmass(uint32_t cell);
 
     const World& world_;
@@ -300,6 +360,7 @@ private:
     ClimateParams climate_;
     ClimatePalette palette_;
     PopulationParams pop_;
+    PolityParams pol_;
     SpeciesTable species_;
     FarmParams farm_;
     SimState state_;
@@ -313,7 +374,15 @@ private:
     std::vector<uint8_t> cell_aquatic_;              // per-year: coasts and rivers feed more than land
     std::vector<float> farm_cap_, herd_cap_, share_;  // per group, this year
     std::vector<uint64_t> known_next_;                // per group, this year's learning
+    std::vector<uint8_t> lv_next_;                    // per group, this year's way of life (committed after pass 1)
+    std::vector<int8_t> staple_next_;
+    std::vector<float> pop_start_;                    // per group, people at the start of pass 2
     std::vector<float> cell_u_, cell_v_, cell_pfor_, cell_pfarm_;   // per cell: farmland and pasture in use, people
+    // Phase 6 scratch, rebuilt every year by raids_year before polity_year uses it
+    std::vector<uint32_t> cell_top_;      // per cell: the largest group (+1), 0 = empty
+    std::vector<float> cell_people_, cell_tilled_;   // per cell: people; farmers and herders
+    std::vector<float> dist_;             // territory search
+    std::vector<uint32_t> touched_;
 };
 
 }  // namespace sim8

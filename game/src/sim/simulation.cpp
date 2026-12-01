@@ -31,10 +31,13 @@ Simulation::Simulation(const World& world, uint64_t seed, int threads, ClimatePa
     climate_init();
     scheduler_.add("climate", 12, 0, [this] { climate_year(); });
     scheduler_.add("population", 12, 0, [this] { population_year(); });
+    scheduler_.add("raids", 12, 0, [this] { raids_year(); });
+    scheduler_.add("polities", 12, 0, [this] { polity_year(); });
     scheduler_.add("culture", 60, 0, [this] { culture_step(); });   // every 5 years
     scheduler_.add("statistics", 120, 0, [this] { stats_step(); });  // every 10 years
     climate_year();      // the climate of the first year
     population_init();   // people at 10,000 BCE
+    polity_init();
 }
 
 uint32_t Simulation::log_event(const Event& e) {
@@ -73,6 +76,13 @@ void Simulation::stats_step() {
     r.sea_level = state_.global.sea_level;
     r.glacial = state_.global.glacial;
     r.monsoon = state_.global.monsoon;
+    for (const Polity& p : state_.polities) {
+        if (p.flags & PF_ENDED) continue;
+        r.polities += 1;
+        r.states += p.level >= 3;
+        r.ruled_pop += p.pop;
+        r.ruled_area += p.area;
+    }
     state_.stats.push_back(r);
     if ((year() - kStartYear) % 100 != 0) return;
     for (size_t i = 0; i < state_.cultures.size(); ++i)
@@ -81,6 +91,9 @@ void Simulation::stats_step() {
         if (state_.settlements[i].alive) state_.entity_stats.push_back({3, uint32_t(i), r.year, state_.settlements[i].pop});
     for (size_t i = 0; i < state_.languages.size(); ++i)
         if (state_.languages[i].speakers >= 100) state_.entity_stats.push_back({2, uint32_t(i), r.year, state_.languages[i].speakers});
+    for (size_t i = 0; i < state_.polities.size(); ++i)
+        if (!(state_.polities[i].flags & PF_ENDED) && state_.polities[i].pop > 0)
+            state_.entity_stats.push_back({7, uint32_t(i), r.year, state_.polities[i].pop});
 }
 
 void Simulation::climate_init() {
@@ -423,6 +436,16 @@ uint64_t Simulation::hash() const {
     h.vec(state_.entity_stats);
     h.vec(g.stress_ev);
     h.vec(g.stress_amt);
+    h.vec(state_.grudges);
+    h.vec(state_.raid_pressure);
+    h.vec(state_.polities);
+    h.vec(state_.figures);
+    h.vec(state_.orgs);
+    h.vec(state_.cell_owner);
+    h.vec(state_.cell_control);
+    h.vec(state_.governors);
+    h.vec(state_.circumscription);
+    h.vec(state_.rule_years);
     if (hash_extra) hash_extra(h);
     return h.h;
 }
@@ -478,6 +501,16 @@ void Simulation::save(const std::string& path) const {
     w.put("ESTA", state_.entity_stats);
     w.put("GSEV", g.stress_ev);
     w.put("GSAM", g.stress_amt);
+    w.put("GRDG", state_.grudges);
+    w.put("RAID", state_.raid_pressure);
+    w.put("PLTY", state_.polities);
+    w.put("FIGS", state_.figures);
+    w.put("ORGS", state_.orgs);
+    w.put("COWN", state_.cell_owner);
+    w.put("CCTL", state_.cell_control);
+    w.put("GOVS", state_.governors);
+    w.put("CIRC", state_.circumscription);
+    w.put("RULE", state_.rule_years);
     w.write(path, kSaveMagic, kSaveVersion);
 }
 
@@ -534,6 +567,16 @@ void Simulation::load(const std::string& path) {
     s.entity_stats = r.get<EntityStat>("ESTA");
     s.groups.stress_ev = r.get<uint32_t>("GSEV");
     s.groups.stress_amt = r.get<float>("GSAM");
+    s.grudges = r.get<Grudge>("GRDG");
+    s.raid_pressure = r.get<float>("RAID");
+    s.polities = r.get<Polity>("PLTY");
+    s.figures = r.get<Figure>("FIGS");
+    s.orgs = r.get<Organization>("ORGS");
+    s.cell_owner = r.get<uint32_t>("COWN");
+    s.cell_control = r.get<float>("CCTL");
+    s.governors = r.get<uint32_t>("GOVS");
+    s.circumscription = r.get<float>("CIRC");
+    s.rule_years = r.get<float>("RULE");
     std::vector<double> settings = r.get<double>("CSET");
     if (settings.size() >= 2) {   // the game's climate settings travel with the save
         climate_.earth_likeness = settings[0];

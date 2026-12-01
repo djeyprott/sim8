@@ -7,8 +7,8 @@ resources; procedural peoples, languages, religions, states and historical figur
 - **Design:** [docs/design.md](docs/design.md): every system, decision and the build plan.
 - **Baking tools:** [bake/](bake/): Python tools that turn real-world data into the
   game's binary world file (`.s8w`).
-- **Game:** [game/](game/): C++ with Dear ImGui. Phases 0 to 5 are done: engine, map viewer,
-  random climate, foragers, farming, cultures and languages, and the chronicle with its legends browser. Windows builds are in the
+- **Game:** [game/](game/): C++ with Dear ImGui. Phases 0 to 6 are done: engine, map viewer,
+  random climate, foragers, farming, cultures and languages, the chronicle, and raids, rulers and the first states. Windows builds are in the
   [`game-latest` release](https://github.com/djeyprott/sim8/releases/tag/game-latest).
 
 ## Baking a world
@@ -125,4 +125,12 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
 
   ![The Chronicle: a settlement's founding, traced back through its people's first farming to the first rice](docs/images/app_phase2_chronicle.png)
 
-- Next: Phase 6, raids, first figures and polities.
+- Game Phase 6: raids and feuds between peoples; chiefdoms, kingdoms and states that form where farmers are
+  hemmed in, hold land by distance from the capital, take tribute, rise, break apart and fall; rulers with
+  families, succession laws, crises, coups and epithets; ruling houses, warbands and priesthoods. The first
+  state comes around 3850 BCE in the typical run, always in a hemmed-in place, and different regions lead in
+  different seeds.
+
+  ![Polities in 2000 BCE: along the Nile, Mesopotamia, the Indus, the Ganges, China, the Sahel and the Niger](docs/images/app_phase6_polities.png)
+
+- Next: Phase 7, figures and organizations in depth; Phase 8, technology.

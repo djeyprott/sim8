@@ -12,6 +12,7 @@ const char* map_mode_name(MapMode m) {
     switch (m) {
         case MapMode::Terrain: return "Terrain";
         case MapMode::Population: return "Population";
+        case MapMode::Polities: return "Polities";
         case MapMode::Cultures: return "Cultures";
         case MapMode::Languages: return "Languages";
         case MapMode::Families: return "Language families";
@@ -211,6 +212,22 @@ void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba)
                 col[c] = k == 0xFFFFFFFFu ? kNobody : id_colour(k, mode == MapMode::Languages ? 17 : 29, 0.25f);
                 break;
             }
+            case MapMode::Polities: {
+                const uint32_t o = c < d.owner.size() ? d.owner[c] : 0;
+                const bool people = c < d.pop.size() && d.pop[c] > 0;
+                if (!o) {
+                    col[c] = people ? Rgb{0.42f, 0.42f, 0.40f} : kNobody;
+                    break;
+                }
+                Rgb own = id_colour(o - 1, 43, 0.3f);
+                // A tributary carries its overlord's colour in part.
+                const uint32_t ov = o - 1 < d.overlord.size() ? d.overlord[o - 1] : 0;
+                if (ov) own = lerp(own, id_colour(ov - 1, 43, 0.3f), 0.45f);
+                const float ctl = c < d.control.size() ? d.control[c] : 0.0f;
+                // Core full strength; provinces and the fringe paler.
+                col[c] = ctl >= 0.55f ? own : ctl >= 0.3f ? lerp(own, {0.85f, 0.85f, 0.8f}, 0.3f) : lerp(own, {0.85f, 0.85f, 0.8f}, 0.55f);
+                break;
+            }
             case MapMode::Cultures: {
                 uint32_t k = c < d.top_culture.size() ? d.top_culture[c] : 0xFFFFFFFFu;
                 if (k == 0xFFFFFFFFu) {
@@ -294,6 +311,26 @@ Legend map_legend(MapMode mode, const MapData& d, const World& w, const NameBook
                          : "family " + std::to_string(count[i].second));
             if (count.size() > shown) L.note = std::to_string(count.size() - shown) + " smaller families not listed.";
             sw(kNobody, "nobody");
+            break;
+        }
+        case MapMode::Polities: {
+            L.title = "Polities";
+            std::vector<std::pair<float, uint32_t>> big;
+            for (uint32_t p = 0; p < d.polity_pop.size(); ++p)
+                if (d.polity_pop[p] > 0) big.push_back({d.polity_pop[p], p});
+            std::sort(big.begin(), big.end(), [](auto& a, auto& b) { return a.first > b.first || (a.first == b.first && a.second < b.second); });
+            const size_t shown = std::min<size_t>(big.size(), 10);
+            for (size_t i = 0; i < shown; ++i) {
+                Rgb own = id_colour(big[i].second, 43, 0.3f);
+                const uint32_t ov = big[i].second < d.overlord.size() ? d.overlord[big[i].second] : 0;
+                if (ov) own = lerp(own, id_colour(ov - 1, 43, 0.3f), 0.45f);
+                char n[32];
+                std::snprintf(n, sizeof n, " (%.0fk)", big[i].first / 1000.0f);
+                sw(own, (names ? names->polity(big[i].second) : "polity " + std::to_string(big[i].second)) + n);
+            }
+            sw({0.42f, 0.42f, 0.40f}, "people under no ruler");
+            L.note = "Paler: provinces and the fringe of a polity's reach. Tributaries are tinted toward their overlord.";
+            if (big.size() > shown) L.note += " " + std::to_string(big.size() - shown) + " smaller polities not listed.";
             break;
         }
         case MapMode::Cultures:

@@ -12,6 +12,9 @@ const char* entity_type_name(uint8_t t) {
         case ET_RELIGION: return "religion";
         case ET_FAMILY: return "language family";
         case ET_SPECIES: return "species";
+        case ET_POLITY: return "polity";
+        case ET_FIGURE: return "person";
+        case ET_ORG: return "organization";
         default: return "?";
     }
 }
@@ -58,6 +61,76 @@ int participants(const Event& e, Participant* out, int max) {
         case EV_LANGUAGE_DIED:
             add(ET_LANGUAGE, e.culture2, "language");
             add(ET_CULTURE, e.culture, "first speakers");
+            break;
+        case EV_RAID:
+            add(ET_CULTURE, e.culture, "raiders");
+            add(ET_CULTURE, e.culture2, "raided");
+            break;
+        case EV_FEUD_BEGINS:
+        case EV_FEUD_ENDS:
+            add(ET_CULTURE, e.culture, "one side");
+            add(ET_CULTURE, e.culture2, "the other");
+            break;
+        case EV_POLITY_FOUNDED:
+            add(ET_POLITY, e.culture2, "polity");
+            add(ET_FIGURE, e.cell2, "founder");
+            add(ET_CULTURE, e.culture, "people");
+            break;
+        case EV_POLITY_LEVEL:
+        case EV_FISCAL_CRISIS:
+            add(ET_POLITY, e.culture2, "polity");
+            break;
+        case EV_RULER:
+            add(ET_FIGURE, e.cell, "new ruler");
+            add(ET_POLITY, e.culture2, "polity");
+            if (e.cell2) add(ET_FIGURE, e.cell2 - 1, "before");
+            break;
+        case EV_RULER_DIED:
+            add(ET_FIGURE, e.cell, "ruler");
+            add(ET_POLITY, e.culture2, "polity");
+            break;
+        case EV_SUCCESSION_CRISIS:
+            add(ET_POLITY, e.culture2, "polity");
+            add(ET_FIGURE, e.cell, "heir");
+            if (e.cell2 != e.cell) add(ET_FIGURE, e.cell2, "rival");
+            break;
+        case EV_WAR:
+            add(ET_POLITY, e.culture, "attacker");
+            add(ET_POLITY, e.culture2, "defender");
+            break;
+        case EV_TRIBUTE_ENDS:
+            add(ET_POLITY, e.culture, "tributary");
+            add(ET_POLITY, e.culture2, "overlord");
+            break;
+        case EV_BREAKAWAY:
+            add(ET_POLITY, e.culture2, "new polity");
+            add(ET_POLITY, e.culture, "broke from");
+            add(ET_FIGURE, e.cell, "leader");
+            break;
+        case EV_REVOLT:
+            add(ET_POLITY, e.culture2, "polity");
+            add(ET_CULTURE, e.culture, "rebels");
+            break;
+        case EV_COUP:
+            add(ET_POLITY, e.culture2, "polity");
+            add(ET_FIGURE, e.cell, "took power");
+            add(ET_FIGURE, e.cell2, "overthrown");
+            add(ET_ORG, e.culture, "organization");
+            break;
+        case EV_POLITY_ENDS:
+            add(ET_POLITY, e.culture2, "polity");
+            if (e.culture) add(ET_POLITY, e.culture - 1, "conqueror");
+            break;
+        case EV_MARRIAGE:
+            add(ET_FIGURE, e.cell, "bride or groom");
+            add(ET_FIGURE, e.cell2, "bride or groom");
+            if (e.culture) add(ET_POLITY, e.culture - 1, "polity");
+            if (e.culture2) add(ET_POLITY, e.culture2 - 1, "polity");
+            break;
+        case EV_ORG_FOUNDED:
+            add(ET_ORG, e.culture2, "organization");
+            add(ET_POLITY, e.culture, "polity");
+            add(ET_FIGURE, e.cell, "founder");
             break;
         default: break;
     }
@@ -113,7 +186,7 @@ std::vector<uint32_t> ChronicleIndex::consequences(uint32_t i) const {
 }
 
 const std::vector<uint32_t>& ChronicleIndex::events_of(EntityRef e) const {
-    if (e.type > ET_SPECIES) return empty_;
+    if (e.type >= ET_COUNT) return empty_;
     const auto& v = by_type_[e.type];
     return e.id < v.size() ? v[e.id] : empty_;
 }

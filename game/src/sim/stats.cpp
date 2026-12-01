@@ -37,7 +37,7 @@ PopStats population_stats(const Simulation& sim) {
     for (const Settlement& st : sim.state().settlements) s.settlements_alive += st.alive;
     for (uint64_t m = sim.state().world_domesticated; m; m &= m - 1) ++s.domesticated;
     for (const Event& e : sim.state().events)
-        if (e.type < 16) ++s.events_by_type[e.type];
+        if (e.type < EV_TYPE_COUNT) ++s.events_by_type[e.type];
     return s;
 }
 

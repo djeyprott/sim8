@@ -1,5 +1,6 @@
 #include "sim/names.h"
 
+#include <algorithm>
 #include <cctype>
 
 namespace sim8 {
@@ -12,7 +13,10 @@ NameBook::NameBook(const World& world, uint64_t seed, const std::vector<Culture>
 
 NameBook::NameBook(const Simulation& sim)
     : NameBook(sim.world(), sim.state().seed, sim.state().cultures, sim.state().languages, sim.state().sound_changes,
-               sim.state().settlements, sim.state().religions) {}
+               sim.state().settlements, sim.state().religions) {
+    set_powers(&sim.state().polities, &sim.state().figures, &sim.state().orgs);
+    set_events(&sim.state().events);
+}
 
 std::string NameBook::culture(uint32_t c, int32_t year) const {
     if (c >= cultures_.size()) return "?";
@@ -89,6 +93,83 @@ std::string NameBook::god_meaning(uint32_t r) const {
     uint16_t a, b;
     god_concepts(r, a, b);
     return lex_.meaning(a, b);
+}
+
+namespace {
+const char* kRoman[] = {"", "", " II", " III", " IV", " V", " VI", " VII", " VIII", " IX", " X", " XI", " XII"};
+}
+
+std::string NameBook::polity_short(uint32_t p, int32_t year) const {
+    if (!polities_ || p >= polities_->size()) return "?";
+    const Polity& po = (*polities_)[p];
+    const uint32_t speaker = po.culture < cultures_.size() ? cultures_[po.culture].language : 0xFFFFFFFFu;
+    return settlement(po.name_settlement, speaker, year);
+}
+
+int NameBook::polity_level(uint32_t p, int32_t year) const {
+    if (!polities_ || p >= polities_->size()) return 1;
+    const Polity& po = (*polities_)[p];
+    if (year == INT32_MAX || !events_) return po.level;
+    if (levels_for_ != events_->size() || levels_.size() != polities_->size()) {
+        levels_.assign(polities_->size(), {});
+        for (const Event& e : *events_)
+            if (e.type == EV_POLITY_LEVEL && e.culture2 < levels_.size()) {
+                auto& v = levels_[e.culture2];
+                if (v.empty()) v.push_back({INT32_MIN, int8_t(e.amount2)});   // the level it began with
+                v.push_back({e.year, int8_t(e.amount)});
+            }
+        levels_for_ = events_->size();
+    }
+    const auto& v = levels_[p];
+    if (v.empty()) return po.level;
+    int lv = v[0].second;
+    for (const auto& [y, l] : v)
+        if (y <= year) lv = l;
+    return lv;
+}
+
+std::string NameBook::polity_title(uint32_t p, int32_t year) const {
+    if (!polities_ || p >= polities_->size()) return "polity";
+    const Polity& po = (*polities_)[p];
+    const int lv = polity_level(p, year);
+    if (lv >= 3 && po.cells >= 40 && year == INT32_MAX) return "empire";
+    if (lv >= 2) return "kingdom";
+    return "chiefdom";
+}
+
+std::string NameBook::polity(uint32_t p, int32_t year) const {
+    if (!polities_ || p >= polities_->size()) return "?";
+    const std::string t = polity_title(p, year);
+    if (t == "empire") return "the " + polity_short(p, year) + " empire";
+    return "the " + t + " of " + polity_short(p, year);
+}
+
+std::string NameBook::figure(uint32_t f, int32_t year) const {
+    if (!figures_ || f >= figures_->size()) return "?";
+    const Figure& fg = (*figures_)[f];
+    const uint32_t l = fg.culture < cultures_.size() ? cultures_[fg.culture].language : 0;
+    std::string s = lex_.name(l, fg.name_a, fg.name_b, std::min(year, fg.born + 20));
+    if (fg.regnal < 13) s += kRoman[fg.regnal];
+    if (fg.epithet != EP_NONE && (year == INT32_MAX || (fg.died != kAlive && year >= fg.died))) s += std::string(" ") + epithet_name(fg.epithet);
+    return s;
+}
+
+std::string NameBook::figure_meaning(uint32_t f) const {
+    if (!figures_ || f >= figures_->size()) return "?";
+    return lex_.meaning((*figures_)[f].name_a, (*figures_)[f].name_b);
+}
+
+std::string NameBook::organization(uint32_t o, int32_t year) const {
+    if (!orgs_ || o >= orgs_->size()) return "?";
+    const Organization& og = (*orgs_)[o];
+    const uint32_t l = og.culture < cultures_.size() ? cultures_[og.culture].language : 0;
+    const std::string n = lex_.name(l, og.name_a, og.name_b, year);
+    switch (og.kind) {
+        case OK_ROYAL_HOUSE: return "the house of " + n;
+        case OK_WARRIOR_BAND: return "the " + n + " warband";
+        case OK_PRIESTHOOD: return "the " + n + " priesthood";
+        default: return n;
+    }
 }
 
 }  // namespace sim8

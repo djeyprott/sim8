@@ -6,7 +6,9 @@
 #include <string>
 #include <vector>
 
+#include "sim/events.h"
 #include "sim/language.h"
+#include "sim/polity.h"
 #include "sim/simulation.h"
 
 namespace sim8 {
@@ -17,6 +19,15 @@ public:
              const std::vector<Language>& languages, const std::vector<SoundChange>& changes,
              const std::vector<Settlement>& settlements, const std::vector<Religion>& religions);
     explicit NameBook(const Simulation& sim);
+    // The chronicle, so a polity's title can be given as it was in a year (chiefdom, kingdom...).
+    void set_events(const std::vector<Event>* events) { events_ = events; }
+    // Polities, figures and organizations (Phase 6); without them their names read "?".
+    void set_powers(const std::vector<Polity>* polities, const std::vector<Figure>* figures,
+                    const std::vector<Organization>* orgs) {
+        polities_ = polities;
+        figures_ = figures;
+        orgs_ = orgs;
+    }
 
     std::string culture(uint32_t c, int32_t year = INT32_MAX) const;   // "Akhtu" (as said in that year)
     std::string culture_meaning(uint32_t c) const;   // "red people"
@@ -29,6 +40,13 @@ public:
     std::string god(uint32_t religion, int32_t year = INT32_MAX) const;   // "Ombraf"
     std::string god_meaning(uint32_t religion) const;   // "sky father"
     bool descends(uint32_t language, uint32_t ancestor) const;
+    std::string polity(uint32_t p, int32_t year = INT32_MAX) const;        // "the kingdom of Tikhshon"
+    std::string polity_short(uint32_t p, int32_t year = INT32_MAX) const;  // "Tikhshon"
+    std::string polity_title(uint32_t p, int32_t year = INT32_MAX) const;  // "kingdom"
+    int polity_level(uint32_t p, int32_t year = INT32_MAX) const;         // tiers of rule then
+    std::string figure(uint32_t f, int32_t year = INT32_MAX) const;        // "Ulfar II the Conqueror"
+    std::string figure_meaning(uint32_t f) const;                          // "wolf spear"
+    std::string organization(uint32_t o, int32_t year = INT32_MAX) const;  // "the house of Ulfar"
     const Lexicon& lexicon() const { return lex_; }
 
 private:
@@ -38,6 +56,12 @@ private:
     const std::vector<Language>& languages_;
     const std::vector<Settlement>& settlements_;
     const std::vector<Religion>& religions_;
+    const std::vector<Polity>* polities_ = nullptr;
+    const std::vector<Figure>* figures_ = nullptr;
+    const std::vector<Organization>* orgs_ = nullptr;
+    const std::vector<Event>* events_ = nullptr;
+    mutable std::vector<std::vector<std::pair<int32_t, int8_t>>> levels_;   // per polity: (year, new level), from the chronicle
+    mutable size_t levels_for_ = 0;
     Lexicon lex_;
 };
 

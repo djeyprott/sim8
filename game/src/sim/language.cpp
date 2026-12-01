@@ -20,6 +20,7 @@ const char* kGloss[C_COUNT] = {
     "people", "man", "woman", "mother", "father", "child", "elder", "kin", "home", "hearth", "town", "place",
     "house", "gate", "wall",
     "god", "spirit", "ancestor", "bread", "milk", "grain", "salt", "bone", "seed",
+    "spear", "shield", "chief", "priest", "blood", "son", "daughter", "hand", "heart", "war", "peace",
 };
 
 bool is_vowel(char c) { return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u'; }

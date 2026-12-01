@@ -47,6 +47,8 @@ enum Concept : uint16_t {
     C_HOUSE, C_GATE, C_WALL,
     // the divine and the made
     C_GOD, C_SPIRIT, C_ANCESTOR, C_BREAD, C_MILK, C_GRAIN, C_SALT, C_BONE, C_SEED,
+    // power and kin (Phase 6)
+    C_SPEAR, C_SHIELD, C_CHIEF, C_PRIEST, C_BLOOD, C_SON, C_DAUGHTER, C_HAND, C_HEART, C_WAR, C_PEACE,
     C_COUNT
 };
 const char* concept_gloss(uint16_t c);   // English meaning ("red", "ford")

@@ -30,7 +30,29 @@ enum EventType : uint16_t {
     EV_CULTURE_ENDS = 15,     // culture, culture2 = absorbed into (+1, 0 = unknown), amount = peak people
     EV_LANGUAGE_SWITCH = 16,  // culture, culture2 = the language it adopts, cell2 = the one it gives up
     EV_LANGUAGE_DIED = 17,    // culture2 = the language, amount = peak speakers
-    EV_TYPE_COUNT = 18,
+    // Phase 6. Figures are named in cell / cell2 where noted (figure ids, not cells).
+    EV_RAID = 18,             // culture = raiders, culture2 = victims (cultures), cell, amount = dead, amount2 = stores taken, flags 1 = massacre
+    EV_FEUD_BEGINS = 19,      // culture, culture2 (cultures), cell = where
+    EV_FEUD_ENDS = 20,        // culture, culture2 (cultures), amount = years it ran, flags 1 = made peace
+    EV_POLITY_FOUNDED = 21,   // culture = ruling culture, culture2 = polity, cell = capital cell, cell2 = founder (figure),
+                              // flags: 0 a chief gathers followers, 1 a war leader against raiders, 2 broke away, 3 rose from a fallen one
+    EV_POLITY_LEVEL = 22,     // culture2 = polity, amount = new level, amount2 = old level
+    EV_RULER = 23,            // culture2 = polity, cell = new ruler, cell2 = previous ruler + 1, amount = age,
+                              // flags: 0 heir by law, 1 chosen by the elders, 2 won a succession fight, 3 seized power, 4 founder
+    EV_RULER_DIED = 24,       // culture2 = polity, cell = ruler, amount = age, amount2 = years reigned,
+                              // flags: 0 old age or illness, 1 in battle, 2 killed by rivals, 3 killed by rebels
+    EV_SUCCESSION_CRISIS = 25,// culture2 = polity, cell = heir, cell2 = rival claimant
+    EV_WAR = 26,              // culture = attacker, culture2 = defender (polities), cell = where, amount = dead,
+                              // flags: 0 the attack failed, 1 the defender pays tribute, 2 the defender is conquered
+    EV_TRIBUTE_ENDS = 27,     // culture = the tributary, culture2 = its overlord (polities)
+    EV_BREAKAWAY = 28,        // culture = old polity, culture2 = new polity, cell = leader (figure), cell2 = its capital cell
+    EV_REVOLT = 29,           // culture2 = polity, culture = rebel culture, cell = where, amount = dead, flags 1 = succeeded
+    EV_COUP = 30,             // culture2 = polity, culture = organization, cell = new ruler, cell2 = old ruler
+    EV_POLITY_ENDS = 31,      // culture2 = polity, culture = conqueror + 1 (0 = none), flags: 0 fell apart, 1 conquered
+    EV_MARRIAGE = 32,         // cell, cell2 = the two figures, culture, culture2 = their polities + 1
+    EV_ORG_FOUNDED = 33,      // culture2 = organization, culture = polity, cell = founder (figure)
+    EV_FISCAL_CRISIS = 34,    // culture2 = polity, amount = warriors who deserted
+    EV_TYPE_COUNT = 35,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).
