@@ -121,10 +121,31 @@ void Simulation::name_culture(uint32_t id, uint32_t cell, uint8_t lv) {
     else pick = {C_DEER, C_HILL, C_VALLEY, C_SPRING, C_CRANE, C_WIND};
     static const uint16_t general[] = {C_RED, C_WHITE, C_BLACK, C_GREY, C_BLUE, C_DAWN, C_STAR, C_MOON, C_SUN,
                                        C_FIRE, C_BRIGHT, C_STRONG, C_SWIFT, C_OLD, C_FAR, C_THUNDER};
+    // A people takes a name no living people of its language family has (so a branch is not called just
+    // what its parent is); after a few tries it settles for what it drew.
+    const uint32_t fam = state_.cultures[id].language < state_.languages.size()
+                             ? state_.languages[state_.cultures[id].language].family : 0xFFFFFFFFu;
+    std::vector<uint32_t> taken;
+    for (size_t k = 0; k < state_.cultures.size(); ++k) {
+        const Culture& o = state_.cultures[k];
+        if (k == id || (o.flags & CF_ENDED) || o.language >= state_.languages.size()) continue;
+        if (state_.languages[o.language].family == fam) taken.push_back(uint32_t(o.name_a) << 16 | o.name_b);
+    }
+    std::sort(taken.begin(), taken.end());
     Culture& cu = state_.cultures[id];
-    cu.name_a = rng.uniform() < 0.6 ? pick[rng.below(uint32_t(pick.size()))] : general[rng.below(16)];
-    const double u = rng.uniform();
-    cu.name_b = u < 0.45 ? uint16_t(C_PEOPLE) : u < 0.65 ? uint16_t(C_KIN) : uint16_t(C_COUNT);
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        cu.name_a = rng.uniform() < 0.6 ? pick[rng.below(uint32_t(pick.size()))] : general[rng.below(16)];
+        const double u = rng.uniform();
+        if (u < 0.35) cu.name_b = C_PEOPLE;
+        else if (u < 0.5) cu.name_b = C_KIN;
+        else if (u < 0.7) {   // two words: "red deer", "swift river"
+            cu.name_b = rng.uniform() < 0.5 ? pick[rng.below(uint32_t(pick.size()))] : general[rng.below(16)];
+            if (cu.name_b == cu.name_a) cu.name_b = C_PEOPLE;
+        } else {
+            cu.name_b = C_COUNT;
+        }
+        if (!std::binary_search(taken.begin(), taken.end(), uint32_t(cu.name_a) << 16 | cu.name_b)) break;
+    }
 }
 
 void Simulation::name_settlement(Settlement& st) {

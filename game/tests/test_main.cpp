@@ -372,6 +372,23 @@ int main(int argc, char** argv) {
         const std::string n0 = nb.culture(0), l0 = nb.language(st.cultures[0].language), f0 = nb.family(st.cultures[0].language);
         CHECK(n0.size() >= 2 && l0.size() >= 2 && f0.size() >= 3, "names: the %s speak %s (%s family)", n0.c_str(),
               l0.c_str(), f0.c_str());
+        {   // a branch is rarely called just what its parent or sisters are
+            std::map<std::string, int> seen;
+            size_t living = 0, doubled = 0, parent_same = 0, branches = 0;
+            for (uint32_t c = 0; c < st.cultures.size(); ++c) {
+                const Culture& cu = st.cultures[c];
+                if (cu.parent) {
+                    ++branches;
+                    parent_same += nb.culture(c, cu.founded) == nb.culture(cu.parent - 1, cu.founded);
+                }
+                if (cu.flags & CF_ENDED) continue;
+                ++living;
+                doubled += seen[nb.culture(c) + "/" + std::to_string(st.languages[cu.language].family)]++ > 0;
+            }
+            CHECK(branches > 0 && parent_same * 20 <= branches && doubled * 20 <= living,
+                  "culture names: %zu of %zu branches named as their parent; %zu of %zu living share a name in their family",
+                  parent_same, branches, doubled, living);
+        }
         size_t changes = 0;
         for (const SoundChange& sc : st.sound_changes) changes += sc.year > kStartYear + 100;
         CHECK(changes > 50, "languages keep changing: %zu sound changes after the start", changes);
