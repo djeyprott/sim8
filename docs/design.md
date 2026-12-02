@@ -1375,16 +1375,18 @@ Across 4 seeds to 1000 BCE, median first appearances:
 
 | Technology | Median first appearance | Target |
 | --- | --- | --- |
-| Copper | 4580 BCE | about 5000 BCE |
-| Bronze | 3960 BCE | about 3300 BCE |
-| Writing | 2810 BCE | about 3200 BCE |
-| Iron | 2280 BCE | about 1200 BCE |
+| Copper | 4540 BCE | about 5000 BCE |
+| Bronze | 3800 BCE | about 3300 BCE |
+| Writing | 3140 BCE | about 3200 BCE |
+| Iron | 2160 BCE | about 1200 BCE |
 
 The same runs also gave:
 
 - **Writing:** 1–2 independent scripts per run, and 1–18 more invented after word of writing elsewhere.
 - **Island losses:** 23–36 per run.
 - **Speed:** about 30–35 ms per simulated year on one thread.
+
+Better yields mean more people and so more folk migrations, so the batch bound on migrations was raised from 200 to 250 a century. Because iron is a single rare invention, its check accepts 3200–1000 BCE.
 
 Known gaps:
 

@@ -89,7 +89,7 @@ boost dry 4
 boost drought 3
 rate 5e-8
 minpop 3000
-effect farm 0.3 river
+effect farm 0.25 river
 major
 
 tech terracing
@@ -99,7 +99,7 @@ held common
 when farming rugged dense
 rate 2e-7
 minpop 2000
-effect farm 0.3 rugged
+effect farm 0.25 rugged
 
 tech plough
 name the plough
@@ -108,7 +108,7 @@ held common
 when farming herds
 rate 1e-8
 minpop 1500
-effect farm 0.2
+effect farm 0.15
 major
 
 tech granaries

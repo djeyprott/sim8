@@ -149,7 +149,7 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
   when need presses and pick them up from neighbours. Metals need ore within reach. Island peoples too few to
   keep a craft alive lose it. Writing is invented in a few places, often after word of it from elsewhere, and
   scripts are adapted from people to people. Inventors get names once their people can write. In the typical
-  run copper comes around 4600 BCE, bronze 4000, writing 2800 and iron 2300.
+  run copper comes around 4500 BCE, bronze 3800, writing 3100 and iron 2200.
 
   ![Metals in use in 1500 BCE; lighter where a realm writes. The inspector lists what the people of one place know](docs/images/app_phase8_technology.png)
 
