@@ -87,7 +87,7 @@ public:
 
     std::atomic<bool> playing{false};
     std::atomic<float> years_per_second{20.0f};   // target speed
-    std::atomic<int> step_years{0};
+    std::atomic<int64_t> step_days{0};
 
     void request_save(const std::string& p) { std::lock_guard<std::mutex> l(cmd_mu_); save_ = p; }
     void request_load(const std::string& p) { std::lock_guard<std::mutex> l(cmd_mu_); load_ = p; }
@@ -107,23 +107,29 @@ private:
             auto now = std::chrono::steady_clock::now();
             double dt = std::chrono::duration<double>(now - last).count();
             last = now;
-            int years = 0;
+            int64_t days = 0;
             if (playing) {
-                owed = std::min(owed + dt * years_per_second.load(), 50.0);
-                years = int(owed);
-                owed -= years;
+                owed = std::min(owed + dt * years_per_second.load() * kDaysPerYear, 50.0 * kDaysPerYear);
+                days = int64_t(owed);
+                owed -= double(days);
             } else {
                 owed = 0;
             }
-            years += step_years.exchange(0);
-            if (years == 0) {
+            days += step_days.exchange(0);
+            if (days == 0) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
                 continue;
             }
             auto t0 = std::chrono::steady_clock::now();
-            for (int i = 0; i < years && !quit_; ++i) sim_.run_years(1);
+            const int64_t total = days;
+            // A year at a time (checking for quit), then what remains.
+            while (days >= kDaysPerYear && !quit_) {
+                sim_.run_days(kDaysPerYear);
+                days -= kDaysPerYear;
+            }
+            if (!quit_) sim_.run_days(days);
             double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-            if (took > 0) measured = 0.8 * measured + 0.2 * (years / took);
+            if (took > 0) measured = 0.8 * measured + 0.2 * (double(total) / kDaysPerYear / took);
             // At high speed, publish at most ~30 times a second: a snapshot copies every group.
             auto pub_now = std::chrono::steady_clock::now();
             if (!playing || pub_now - last_publish_ >= std::chrono::milliseconds(33)) {
@@ -156,6 +162,7 @@ private:
         auto s = std::make_shared<Snapshot>();
         const SimState& st = sim_.state();
         s->map.year = sim_.year();
+        s->map.day = sim_.day();
         s->map.sea_level = st.sea_level;
         s->map.temp = st.temp;
         s->map.precip = st.precip;
@@ -731,18 +738,27 @@ int main(int argc, char** argv) {
 
             // --- Time
             ImGui::Begin("Time");
-            ImGui::Text("%s", format_year(snap->map.year).c_str());
-            ImGui::SameLine(160);
+            ImGui::Text("%s", format_date(snap->map.year, snap->map.day).c_str());
+            ImGui::SameLine(200);
             bool playing = runner->playing;
             if (ImGui::Button(playing ? "Pause" : "Play")) runner->playing = !playing;
             ImGui::SameLine();
-            if (ImGui::Button("+1 year")) runner->step_years += 1;
+            if (ImGui::Button("+1 day")) runner->step_days += 1;
             ImGui::SameLine();
-            if (ImGui::Button("+100 years")) runner->step_years += 100;
+            if (ImGui::Button("+1 month")) runner->step_days += 30;
             ImGui::SameLine();
+            if (ImGui::Button("+1 year")) runner->step_days += kDaysPerYear;
+            ImGui::SameLine();
+            if (ImGui::Button("+100 years")) runner->step_days += 100 * kDaysPerYear;
+            ImGui::SameLine();
+            // Speed from a day a second to 2,000 years a second.
             float yps = runner->years_per_second;
+            char speed[48];
+            if (yps * kDaysPerYear < 60.0f) std::snprintf(speed, sizeof speed, "%.0f days / second", yps * kDaysPerYear);
+            else if (yps < 1.0f) std::snprintf(speed, sizeof speed, "%.1f months / second", yps * 12.0f);
+            else std::snprintf(speed, sizeof speed, "%.0f years / second", yps);
             ImGui::SetNextItemWidth(260);
-            if (ImGui::SliderFloat("years / second", &yps, 1.0f, 2000.0f, "%.0f", ImGuiSliderFlags_Logarithmic))
+            if (ImGui::SliderFloat("##speed", &yps, 1.0f / kDaysPerYear, 2000.0f, speed, ImGuiSliderFlags_Logarithmic))
                 runner->years_per_second = yps;
             ImGui::Text("Sea level %+.1f m    simulation speed when running %.0f years/s    state hash %016llx",
                         snap->map.sea_level,
@@ -984,6 +1000,14 @@ int main(int argc, char** argv) {
                 std::vector<int32_t> shown;
                 for (size_t i = snap->chron->events.size(); i-- > 0 && shown.size() < 2000;)
                     if (snap->chron->events[i].type < EV_TYPE_COUNT && show_type[snap->chron->events[i].type]) shown.push_back(int32_t(i));
+                {   // newest first, by date
+                    const auto& ev = snap->chron->events;
+                    std::stable_sort(shown.begin(), shown.end(), [&](int32_t a, int32_t b) {
+                        const Event& x = ev[size_t(a)];
+                        const Event& y = ev[size_t(b)];
+                        return x.year != y.year ? x.year > y.year : x.day > y.day;
+                    });
+                }
                 float list_w = ImGui::GetContentRegionAvail().x * 0.6f;
                 ImGui::BeginChild("list", ImVec2(list_w, 0), ImGuiChildFlags_Borders);
                 ImGuiListClipper clip;
@@ -991,7 +1015,7 @@ int main(int argc, char** argv) {
                 while (clip.Step())
                     for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) {
                         const Event& e = snap->chron->events[size_t(shown[size_t(r)])];
-                        std::string line = format_year(e.year) + "  " + describe_event(e, *world, &names);
+                        std::string line = format_date(e.year, e.day) + "  " + describe_event(e, *world, &names);
                         ImGui::PushID(shown[size_t(r)]);
                         if (ImGui::Selectable(line.c_str(), selected_event == shown[size_t(r)])) {
                             selected_event = shown[size_t(r)];
@@ -1027,7 +1051,7 @@ int main(int argc, char** argv) {
                 const ChronicleInputs in{*world, names, cd.events, cd.pool, snap->culture_list, snap->culture_traits,
                                          snap->languages, snap->changes, snap->settlements, snap->religions,
                                          snap->polities, snap->figures, snap->orgs,
-                                         cd.entity_stats, int32_t(snap->map.year), cd.version};
+                                         cd.entity_stats, int32_t(snap->map.year), snap->map.day, cd.version};
                 chronicle.draw(in);
             }
             ImGui::End();

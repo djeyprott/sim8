@@ -496,6 +496,27 @@ int main(int argc, char** argv) {
         size_t running = 0;
         for (const Grudge& g : st.grudges) running += g.feud != 0;
         CHECK(begun > 0 && begun == ended + running, "feuds: %zu begun, %zu ended, %zu still running", begun, ended, running);
+        size_t dated = 0, before_cause = 0, bad_days = 0;
+        for (size_t i = 0; i < st.events.size(); ++i) {
+            const Event& e = st.events[i];
+            if (e.day >= kDaysPerYear) ++bad_days;
+            for (const CauseLink& c : causes_of(e, st.cause_pool)) {
+                const Event& ce = st.events[c.event - 1];
+                if (ce.year == e.year) {
+                    ++dated;
+                    if (ce.day > e.day) ++before_cause;
+                }
+            }
+        }
+        size_t lives = 0, backwards = 0;
+        for (const Figure& f : st.figures) {
+            if (f.died == kAlive) continue;
+            ++lives;
+            if (f.died < f.born || (f.died == f.born && f.died_day < f.born_day)) ++backwards;
+        }
+        CHECK(bad_days == 0 && before_cause == 0 && backwards == 0 && dated > 100,
+              "dates: no event before a cause from the same year (%zu checked), no one dies before birth (%zu lives)",
+              dated, lives);
         bool rulers_logged = true;
         for (const Event& e : st.events)
             if (e.type == EV_RULER && (e.cell >= st.figures.size() || e.culture2 >= st.polities.size())) rulers_logged = false;

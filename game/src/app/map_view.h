@@ -20,6 +20,7 @@ const char* map_mode_name(MapMode m);
 
 struct MapData {             // the per-cell values a map mode may need (a snapshot of the simulation)
     int64_t year = 0;
+    int day = 0;   // of the year
     float sea_level = 0;
     float glacial = 1, monsoon = 0;          // the global dials, for the anomaly modes
     bool replay = false;                     // "Earth as it was": anomalies against the real snapshots

@@ -254,6 +254,18 @@ World::Climate World::snapshot(int k, uint32_t c) const {
     return {tmea[a] / 100.0f, tamp[a] / 100.0f, float(pann[a]), float(psea[a])};
 }
 
+std::string format_day(int day) {
+    static const char* names[] = {"January", "February", "March", "April", "May", "June", "July",
+                                  "August", "September", "October", "November", "December"};
+    static const int len[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    day = ((day % 365) + 365) % 365;
+    int m = 0;
+    while (day >= len[m]) day -= len[m++];
+    return std::to_string(day + 1) + " " + names[m];
+}
+
+std::string format_date(int64_t year, int day) { return format_day(day) + " " + format_year(year); }
+
 std::string format_year(int64_t year) {
     if (year <= 0) return std::to_string(1 - year) + " BCE";
     return std::to_string(year) + " CE";

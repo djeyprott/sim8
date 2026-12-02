@@ -25,7 +25,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 7;
+constexpr uint32_t kSaveVersion = 8;
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -209,7 +209,7 @@ struct EntityStat {
 };
 
 struct SimState {
-    int64_t tick = 0;             // months since kStartYear began
+    int64_t tick = 0;             // days since the last day of kStartYear (365-day years)
     uint64_t seed = 0;
 
     // climate (per region drift, per cell current values)
@@ -261,11 +261,14 @@ public:
     Simulation(const World& world, uint64_t seed, int threads, ClimateParams climate = {},
                PopulationParams population = {});
 
-    void step();                              // one month
-    void run_years(int years);
+    void step();                              // one day
+    void run_days(int64_t days);
+    void run_years(int years) { run_days(int64_t(years) * kDaysPerYear); }
     int64_t tick() const { return state_.tick; }
-    int64_t year() const { return kStartYear + state_.tick / 12; }
-    int month() const { return int(state_.tick % 12); }
+    // The game begins on the last day of kStartYear. The yearly systems run every 365th day, which is the
+    // 31st of December of the year they settle, so everything dated in a year happens by then.
+    int64_t year() const { return kStartYear + (state_.tick + kDaysPerYear - 1) / kDaysPerYear; }
+    int day() const { return int((state_.tick + kDaysPerYear - 1) % kDaysPerYear); }   // 0..364
 
     uint64_t hash() const;
     void save(const std::string& path) const;

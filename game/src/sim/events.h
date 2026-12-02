@@ -65,6 +65,8 @@ struct Event {
     float amount = 0, amount2 = 0;
     uint32_t cause = 0;     // index + 1 of the main cause, 0 = none
     uint32_t more = 0;      // further causes: (offset << 4) | count in the cause pool (count <= 15)
+    uint16_t day = 0;       // day of the year (0..364)
+    uint16_t spare = 0;
 };
 
 // A weighted link to a causing event (index + 1), kept in the simulation's cause pool.
@@ -72,7 +74,7 @@ struct CauseLink {
     uint32_t event = 0;
     float weight = 0;
 };
-static_assert(sizeof(Event) == 40, "Event must stay 40 bytes with no padding");
+static_assert(sizeof(Event) == 44, "Event must stay 44 bytes with no padding");
 
 const char* event_type_name(uint16_t type);
 // One line of plain description; with a NameBook, cultures, languages and settlements are named.

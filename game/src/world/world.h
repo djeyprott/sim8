@@ -78,5 +78,9 @@ struct World {
 
 // Year helpers: the simulation counts astronomical years (0 = 1 BCE, -9999 = 10,000 BCE).
 std::string format_year(int64_t year);
+// A day of the year (0..364, a 365-day year) as "14 March"; with a year, "14 March 1203 BCE".
+std::string format_day(int day);
+std::string format_date(int64_t year, int day);
+constexpr int kDaysPerYear = 365;
 
 }  // namespace sim8

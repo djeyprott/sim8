@@ -70,7 +70,7 @@ const char* epithet_name(uint8_t e);          // "the Conqueror"
 const char* personality_name(int p, bool high);   // "ambitious" / "content"
 const char* talent_name(int t);
 
-struct Figure {                 // 60 bytes
+struct Figure {                 // 64 bytes
     uint32_t father = 0, mother = 0, spouse = 0;   // figures + 1
     uint32_t culture = 0;
     uint32_t polity = 0;        // polity + 1 they belong to
@@ -85,8 +85,9 @@ struct Figure {                 // 60 bytes
     int8_t pers[kPersonality] = {};   // -100..100
     uint8_t talent[kTalents] = {};    // 0..255, long-tailed: most near 40, a rare few past 200
     uint16_t victories = 0, defeats = 0;
+    uint16_t born_day = 0, died_day = 0;   // days of the year (0..364)
 };
-static_assert(sizeof(Figure) == 60, "Figure must stay 60 bytes with no padding");
+static_assert(sizeof(Figure) == 64, "Figure must stay 64 bytes with no padding");
 
 // --- organizations
 

@@ -147,6 +147,7 @@ uint32_t Simulation::new_figure(uint32_t culture, uint32_t polity1, int32_t born
         f.name_b = rng.uniform() < 0.55 ? kSecond[rng.below(uint32_t(std::size(kSecond)))] : uint16_t(C_COUNT);
         if (f.name_b == f.name_a) f.name_b = C_COUNT;
     }
+    f.born_day = uint16_t(rng.below(kDaysPerYear));
     state_.figures.push_back(f);
     return id;
 }
@@ -289,6 +290,12 @@ void Simulation::figure_dies(uint32_t f, uint8_t how, uint32_t cause) {
         e.cause = cause;
         fg.death_event = log_event(e);
     }
+    Figure& fd = state_.figures[f];
+    if (fd.death_event) fd.died_day = state_.events[fd.death_event - 1].day;
+    else if (cause && cause <= state_.events.size() && state_.events[cause - 1].year == yr) fd.died_day = state_.events[cause - 1].day;
+    else fd.died_day = uint16_t(Rng(state_.seed, SYS_FIGURE, f, uint64_t(yr - kStartYear) + (1ull << 32)).below(kDaysPerYear));
+    // (never before the day they were born, in the year they were born)
+    if (fd.died == fd.born && fd.died_day < fd.born_day) fd.died_day = fd.born_day;
 }
 
 float Simulation::measure_circumscription(uint32_t s) {
@@ -947,6 +954,7 @@ void Simulation::succession(uint32_t p, uint32_t cause) {
                 }
             } else if (rng.uniform() < 0.4 && F[loser].role != FR_RULER) {
                 F[loser].died = yr;   // killed in the struggle (not a ruler: not logged on its own)
+                F[loser].died_day = state_.events[ev - 1].day;
             }
         }
         const bool outsider = F[winner].house != state_.polities[p].house;

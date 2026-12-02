@@ -29,20 +29,45 @@ Simulation::Simulation(const World& world, uint64_t seed, int threads, ClimatePa
     : world_(world), jobs_(threads), climate_(climate), palette_(world), pop_(population), species_(world) {
     state_.seed = seed;
     climate_init();
-    scheduler_.add("climate", 12, 0, [this] { climate_year(); });
-    scheduler_.add("population", 12, 0, [this] { population_year(); });
-    scheduler_.add("raids", 12, 0, [this] { raids_year(); });
-    scheduler_.add("polities", 12, 0, [this] { polity_year(); });
-    scheduler_.add("culture", 60, 0, [this] { culture_step(); });   // every 5 years
-    scheduler_.add("statistics", 120, 0, [this] { stats_step(); });  // every 10 years
+    // The clock counts days; these systems settle a whole year (or more) at once, on its last day.
+    constexpr int Y = kDaysPerYear;
+    scheduler_.add("climate", Y, 0, [this] { climate_year(); });
+    scheduler_.add("population", Y, 0, [this] { population_year(); });
+    scheduler_.add("raids", Y, 0, [this] { raids_year(); });
+    scheduler_.add("polities", Y, 0, [this] { polity_year(); });
+    scheduler_.add("culture", 5 * Y, 0, [this] { culture_step(); });     // every 5 years
+    scheduler_.add("statistics", 10 * Y, 0, [this] { stats_step(); });   // every 10 years
     climate_year();      // the climate of the first year
     population_init();   // people at 10,000 BCE
     polity_init();
 }
 
-uint32_t Simulation::log_event(const Event& e) {
+uint32_t Simulation::log_event(const Event& e0) {
+    // Its date. The yearly systems settle a whole year at once, so each event is given a day within
+    // that year: hunger and its flights after the harvest fails, raids and wars in the campaigning
+    // season, anything else at any time; and never before a cause from the same year.
+    Event e = e0;
+    const uint32_t index = uint32_t(state_.events.size());
+    Rng rng(state_.seed, SYS_DATES, index, 0);
+    int lo = 0, hi = kDaysPerYear - 1;
+    switch (e.type) {
+        case EV_FAMINE: lo = 150; break;
+        case EV_MIGRATION: lo = 120; break;
+        case EV_RAID: case EV_WAR: case EV_FEUD_BEGINS: lo = 60; hi = 300; break;
+        default: break;
+    }
+    int day = lo + int(rng.below(uint32_t(hi - lo + 1)));
+    auto after = [&](uint32_t cause) {
+        if (!cause || cause > state_.events.size()) return;
+        const Event& c = state_.events[cause - 1];
+        if (c.year == e.year) day = std::max(day, std::min(int(c.day) + 1 + int(rng.below(20)), kDaysPerYear - 1));
+    };
+    after(e.cause);
+    const uint32_t off = e.more >> 4, cnt = e.more & 15;
+    for (uint32_t k = 0; k < cnt && off + k < state_.cause_pool.size(); ++k) after(state_.cause_pool[off + k].event);
+    e.day = uint16_t(day);
     state_.events.push_back(e);
-    return uint32_t(state_.events.size());
+    return index + 1;
 }
 
 uint32_t Simulation::log_event(Event e, std::vector<CauseLink> causes) {
@@ -383,8 +408,8 @@ void Simulation::step() {
     scheduler_.tick(state_.tick);
 }
 
-void Simulation::run_years(int years) {
-    for (int i = 0; i < years * 12; ++i) step();
+void Simulation::run_days(int64_t days) {
+    for (int64_t i = 0; i < days; ++i) step();
 }
 
 uint64_t Simulation::hash() const {

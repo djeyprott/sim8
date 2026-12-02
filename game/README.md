@@ -7,11 +7,11 @@ forager population and migration, farming, herding and settlements, cultures and
 |---|---|
 | `src/core/rng.h` | Counter-based random streams keyed by (seed, system, entity, tick) |
 | `src/core/jobs.*` | Fixed-chunk `parallel_for` and per-chunk `Intents` (two-phase updates) |
-| `src/core/scheduler.h` | Systems on their own periods in monthly ticks, with timings |
+| `src/core/scheduler.h` | Systems on their own periods in daily ticks (365-day years), with timings |
 | `src/core/ids.h` | Generational entity ids |
 | `src/core/hash.h`, `binio.h` | State hashing, CRC32, the sectioned save format |
 | `src/world/world.*` | Loads `.s8w`: checksums, all sections, land fraction, sea level, ice and climate interpolation |
-| `src/sim/simulation.*` | State, monthly tick, saves, and the climate system (baked snapshots + drift, weather, megadroughts, volcanic winters, linked oscillations) |
+| `src/sim/simulation.*` | State, the daily clock (each year settled on 31 December, every event dated), saves, and the climate system (baked snapshots + drift, weather, megadroughts, volcanic winters, linked oscillations) |
 | `src/sim/population.cpp` | Forager groups: capacity, growth, famine, drift, folk migrations, daughter cultures, the start of 10,000 BCE |
 | `src/sim/farming.*` | Species roles, crop and herd envelopes, farm and herd capacity |
 | `src/sim/climate.*` | The global climate: palette of real states, Earth's path, ice equilibrium |

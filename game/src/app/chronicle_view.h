@@ -28,6 +28,7 @@ struct ChronicleInputs {
     const std::vector<Organization>& orgs;
     const std::vector<EntityStat>& entity_stats;
     int32_t now;        // current year
+    int day;            // and day of the year
     uint64_t version;   // changes whenever the chronicle data does
 };
 

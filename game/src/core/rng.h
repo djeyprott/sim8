@@ -57,6 +57,7 @@ enum SystemId : uint32_t {
     SYS_RAID = 14,
     SYS_POLITY = 15,
     SYS_FIGURE = 16,
+    SYS_DATES = 17,
     SYS_TEST = 1000,
 };
 

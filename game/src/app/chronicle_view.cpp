@@ -106,7 +106,7 @@ bool ChronicleView::event_link(const ChronicleInputs& in, uint32_t i, bool with_
         return false;
     }
     const Event& e = in.events[i];
-    std::string label = with_year ? format_year(e.year) + "  " : std::string();
+    std::string label = with_year ? format_date(e.year, e.day) + "  " : std::string();
     label += describe_event(e, in.world, &in.names);
     ImGui::PushID(int(i) + 0x40000000);
     const bool clicked = ImGui::TextLink(label.c_str());
@@ -250,7 +250,7 @@ void ChronicleView::why_tree(const ChronicleInputs& in, uint32_t i, int depth, f
     char head[64];
     if (weight < 0.999f) std::snprintf(head, sizeof head, "%3.0f%%  ", weight * 100.0f);
     else head[0] = 0;
-    std::string label = std::string(head) + format_year(e.year) + "  " + describe_event(e, in.world, &in.names);
+    std::string label = std::string(head) + format_date(e.year, e.day) + "  " + describe_event(e, in.world, &in.names);
     ImGui::PushID(int(i));
     ImGuiTreeNodeFlags fl = ImGuiTreeNodeFlags_SpanAvailWidth;
     if (causes.empty() || depth >= 10) fl |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
@@ -274,7 +274,7 @@ void ChronicleView::draw_event(const ChronicleInputs& in, uint32_t i) {
     const Event& e = in.events[i];
     ImGui::TextDisabled("Event #%u  ·  %s", i, event_type_name(e.type));
     ImGui::PushTextWrapPos(0);
-    ImGui::Text("%s", format_year(e.year).c_str());
+    ImGui::Text("%s", format_date(e.year, e.day).c_str());
     ImGui::TextUnformatted(describe_event(e, in.world, &in.names).c_str());
     ImGui::PopTextWrapPos();
     if (e.cell < in.world.n || e.cell2 < in.world.n) {
@@ -686,8 +686,8 @@ void ChronicleView::draw_polity(const ChronicleInputs& in, uint32_t p) {
     for (uint32_t i : evs) {
         const Event& e = in.events[i];
         if (e.type != EV_RULER || e.culture2 != p) continue;
-        ImGui::Text("%s", format_year(e.year).c_str());
-        ImGui::SameLine(110);
+        ImGui::Text("%s", format_date(e.year, e.day).c_str());
+        ImGui::SameLine(170);
         entity_link(in, {ET_FIGURE, e.cell});
         static const char* how[] = {"heir", "chosen", "won the fight", "seized power", "founder"};
         ImGui::SameLine();
@@ -714,8 +714,13 @@ void ChronicleView::draw_figure(const ChronicleInputs& in, uint32_t f) {
     ImGui::Text("%s", in.names.figure(f).c_str());
     ImGui::SameLine();
     ImGui::TextDisabled("\"%s\" · %s", in.names.figure_meaning(f).c_str(), fg.sex ? "woman" : "man");
-    if (fg.died == kAlive) ImGui::Text("Born %s, aged %d", format_year(fg.born).c_str(), in.now - fg.born);
-    else ImGui::Text("%s to %s, aged %d", format_year(fg.born).c_str(), format_year(fg.died).c_str(), fg.died - fg.born);
+    // Age in whole years, counting the birthday.
+    auto age_at = [&](int32_t y, int d) { return int(y - fg.born) - (d < fg.born_day ? 1 : 0); };
+    if (fg.died == kAlive)
+        ImGui::Text("Born %s, aged %d", format_date(fg.born, fg.born_day).c_str(), std::max(0, age_at(in.now, in.day)));
+    else
+        ImGui::Text("Born %s, died %s, aged %d", format_date(fg.born, fg.born_day).c_str(),
+                    format_date(fg.died, fg.died_day).c_str(), std::max(0, age_at(fg.died, fg.died_day)));
     if (fg.death_event) {
         ImGui::SameLine();
         ImGui::TextUnformatted("·");
@@ -855,11 +860,18 @@ void ChronicleView::draw_timeline(const ChronicleInputs& in, EntityRef e) {
         return;
     }
     ImGui::TextDisabled("%zu events", evs.size());
+    // In order of date (the yearly systems log a year's events in no particular order of day).
+    std::vector<uint32_t> sorted = evs;
+    std::stable_sort(sorted.begin(), sorted.end(), [&](uint32_t a, uint32_t b) {
+        const Event& x = in.events[a];
+        const Event& y = in.events[b];
+        return x.year != y.year ? x.year < y.year : x.day < y.day;
+    });
     ImGui::BeginChild("timeline", ImVec2(0, std::min(400.0f, 22.0f * float(evs.size()) + 10.0f)), ImGuiChildFlags_Borders);
     ImGuiListClipper clip;
     clip.Begin(int(evs.size()));
     while (clip.Step())
-        for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) event_link(in, evs[size_t(r)]);
+        for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) event_link(in, sorted[size_t(r)]);
     ImGui::EndChild();
 }
 
