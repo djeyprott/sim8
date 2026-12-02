@@ -157,6 +157,81 @@ void MapView::fill(const std::vector<int32_t>& lookup, const std::vector<uint32_
     }
 }
 
+void MapView::outline(const std::vector<int32_t>& lookup, int w, int h, const std::vector<uint32_t>& owner,
+                      std::vector<uint8_t>& rgba, int width, bool wrap) {
+    if (owner.empty() || lookup.size() != size_t(w) * h || rgba.size() < lookup.size() * 4) return;
+    auto own = [&](size_t i) -> int64_t {
+        const int32_t c = lookup[i];
+        if (c == -2) return -1;                                         // off the map
+        return c >= 0 && size_t(c) < owner.size() ? int64_t(owner[size_t(c)]) : 0;
+    };
+    std::vector<uint8_t> mark(lookup.size(), 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const size_t i = size_t(y) * w + x;
+            const int64_t a = own(i);
+            if (a < 0) continue;
+            auto check = [&](size_t j) {
+                const int64_t b = own(j);
+                if (b < 0 || a == b || (a == 0 && b == 0)) return;
+                // Mark each ruled side.
+                if (a) mark[i] = 1;
+                if (b) mark[j] = 1;
+            };
+            if (x + 1 < w) check(i + 1);
+            else if (wrap) check(size_t(y) * w);
+            if (y + 1 < h) check(i + size_t(w));
+        }
+    // Widen the line inward, staying inside the same polity.
+    for (int pass = 1; pass < width; ++pass) {
+        std::vector<uint8_t> next = mark;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const size_t i = size_t(y) * w + x;
+                if (mark[i] || own(i) <= 0) continue;
+                const int64_t a = own(i);
+                auto lit = [&](int xx, int yy) {
+                    if (yy < 0 || yy >= h) return false;
+                    if (xx < 0 || xx >= w) {
+                        if (!wrap) return false;
+                        xx = (xx + w) % w;
+                    }
+                    const size_t j = size_t(yy) * w + xx;
+                    return mark[j] && own(j) == a;
+                };
+                if (lit(x - 1, y) || lit(x + 1, y) || lit(x, y - 1) || lit(x, y + 1)) next[i] = 1;
+            }
+        mark.swap(next);
+    }
+    // Widen the line inward, staying inside the same polity.
+    for (int pass = 1; pass < width; ++pass) {
+        std::vector<uint8_t> next = mark;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const size_t i = size_t(y) * w + x;
+                if (mark[i] || own(i) <= 0) continue;
+                const int64_t a = own(i);
+                auto lit = [&](int xx, int yy) {
+                    if (yy < 0 || yy >= h) return false;
+                    if (xx < 0 || xx >= w) {
+                        if (!wrap) return false;
+                        xx = (xx + w) % w;
+                    }
+                    const size_t j = size_t(yy) * w + xx;
+                    return mark[j] && own(j) == a;
+                };
+                if (lit(x - 1, y) || lit(x + 1, y) || lit(x, y - 1) || lit(x, y + 1)) next[i] = 1;
+            }
+        mark.swap(next);
+    }
+    uint32_t* px = reinterpret_cast<uint32_t*>(rgba.data());
+    const uint8_t line[4] = {20, 18, 16, 255};
+    uint32_t v;
+    std::memcpy(&v, line, 4);
+    for (size_t i = 0; i < mark.size(); ++i)
+        if (mark[i]) px[i] = v;
+}
+
 void MapView::cell_colours(MapMode mode, const MapData& d, std::vector<uint32_t>& out) const {
     const World& w = world_;
     g_colour_world = &world_;

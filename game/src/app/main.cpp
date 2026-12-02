@@ -401,6 +401,8 @@ int main(int argc, char** argv) {
             if (snap->version != drawn_version || mode != drawn_mode) {
                 map->cell_colours(mode, snap->map, cell_cols);
                 MapView::fill(map->coarse_lookup(), cell_cols, rgba);
+                if (mode == MapMode::Polities)
+                    MapView::outline(map->coarse_lookup(), map->width(), map->height(), snap->map.owner, rgba, 1, true);
                 glBindTexture(GL_TEXTURE_2D, tex);
                 glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, map->width(), map->height(), 0, GL_RGBA, GL_UNSIGNED_BYTE,
@@ -511,6 +513,9 @@ int main(int argc, char** argv) {
             }
             if (sharp_ok && sharp_key == key && (sharp_version != snap->version || sharp_mode != mode)) {
                 MapView::fill(sharp_lookup, cell_cols, sharp_rgba);
+                if (mode == MapMode::Polities)
+                    MapView::outline(sharp_lookup, sharp_w, sharp_h, snap->map.owner, sharp_rgba,
+                                     std::clamp(int(fbs * scale / 2.0f), 1, 3), false);
                 if (!sharp_tex) glGenTextures(1, &sharp_tex);
                 glBindTexture(GL_TEXTURE_2D, sharp_tex);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);

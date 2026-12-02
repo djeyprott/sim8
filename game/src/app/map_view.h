@@ -69,6 +69,10 @@ public:
     void lookup_view(double x0, double y0, double step, int out_w, int out_h, std::vector<int32_t>& out) const;
     // Fill rgba (out_w*out_h*4) from a view lookup and cell colours; off the map is transparent.
     static void fill(const std::vector<int32_t>& lookup, const std::vector<uint32_t>& colours, std::vector<uint8_t>& rgba);
+    // Hard lines where neighbouring pixels belong to different polities (or a polity and no one).
+    // owner: per cell, polity + 1. width: pixels of line on each polity's side; wrap: the image wraps east-west.
+    static void outline(const std::vector<int32_t>& lookup, int w, int h, const std::vector<uint32_t>& owner,
+                        std::vector<uint8_t>& rgba, int width, bool wrap);
 
 private:
     const World& world_;
