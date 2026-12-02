@@ -57,9 +57,18 @@ public:
     int width() const { return w_; }
     int height() const { return h_; }
     int32_t cell_at(int px, int py) const;               // -1 outside
+    const std::vector<int32_t>& coarse_lookup() const { return lookup_; }
     void map_xy(uint32_t cell, float& x, float& y) const; // cell centre in pixels
     // Recolour into rgba (w*h*4).
     void render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba) const;
+    // One RGBA colour per cell (packed as bytes r,g,b,a in memory), for any view of the map.
+    void cell_colours(MapMode mode, const MapData& d, std::vector<uint32_t>& out) const;
+    // The cell under each pixel of a view of size out_w x out_h whose top-left pixel centre is at map
+    // pixel (x0, y0) and whose pixels are `step` map pixels apart (east-west wraps; -1 off the map's
+    // top or bottom). Uses the nearest cell centre, so cell borders come out sharp at any zoom.
+    void lookup_view(double x0, double y0, double step, int out_w, int out_h, std::vector<int32_t>& out) const;
+    // Fill rgba (out_w*out_h*4) from a view lookup and cell colours; off the map is transparent.
+    static void fill(const std::vector<int32_t>& lookup, const std::vector<uint32_t>& colours, std::vector<uint8_t>& rgba);
 
 private:
     const World& world_;

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include "core/rng.h"
 
@@ -141,6 +142,22 @@ Rgb crop_colour(int staple) {
 }  // namespace
 
 void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba) const {
+    std::vector<uint32_t> colours;
+    cell_colours(mode, d, colours);
+    fill(lookup_, colours, rgba);
+}
+
+void MapView::fill(const std::vector<int32_t>& lookup, const std::vector<uint32_t>& colours, std::vector<uint8_t>& rgba) {
+    rgba.resize(lookup.size() * 4);
+    uint32_t* px = reinterpret_cast<uint32_t*>(rgba.data());
+    const uint32_t sea = colours.empty() ? 0u : colours.back();   // the last entry is the sea
+    for (size_t i = 0; i < lookup.size(); ++i) {
+        const int32_t c = lookup[i];
+        px[i] = c >= 0 ? colours[size_t(c)] : c == -1 ? sea : 0u;
+    }
+}
+
+void MapView::cell_colours(MapMode mode, const MapData& d, std::vector<uint32_t>& out) const {
     const World& w = world_;
     g_colour_world = &world_;
     std::vector<Rgb> col(w.n);
@@ -251,13 +268,59 @@ void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba)
         }
         if (iced && mode != MapMode::Terrain) col[c] = lerp(col[c], {1, 1, 1}, 0.6f);
     }
-    rgba.resize(size_t(w_) * h_ * 4);
-    for (size_t i = 0; i < lookup_.size(); ++i) {
-        Rgb x = lookup_[i] >= 0 ? col[lookup_[i]] : kSea;
-        rgba[4 * i + 0] = uint8_t(std::clamp(x.r, 0.0f, 1.0f) * 255);
-        rgba[4 * i + 1] = uint8_t(std::clamp(x.g, 0.0f, 1.0f) * 255);
-        rgba[4 * i + 2] = uint8_t(std::clamp(x.b, 0.0f, 1.0f) * 255);
-        rgba[4 * i + 3] = 255;
+    auto pack = [](Rgb x) {
+        uint8_t b[4] = {uint8_t(std::clamp(x.r, 0.0f, 1.0f) * 255), uint8_t(std::clamp(x.g, 0.0f, 1.0f) * 255),
+                        uint8_t(std::clamp(x.b, 0.0f, 1.0f) * 255), 255};
+        uint32_t v;
+        std::memcpy(&v, b, 4);
+        return v;
+    };
+    out.resize(size_t(w.n) + 1);
+    for (uint32_t c = 0; c < w.n; ++c) out[c] = pack(col[c]);
+    out[w.n] = pack(kSea);
+}
+
+void MapView::lookup_view(double x0, double y0, double step, int out_w, int out_h, std::vector<int32_t>& out) const {
+    // Each pixel starts from its left neighbour's cell (or, at a row's start, the coarse lookup) and walks to
+    // whichever neighbouring cell centre is nearer until none is: cells are small and pixels close, so it
+    // takes a step or two.
+    const World& w = world_;
+    out.assign(size_t(out_w) * out_h, -2);
+    constexpr double kDeg = 0.017453292519943295;
+    for (int py = 0; py < out_h; ++py) {
+        const double my = y0 + py * step;
+        if (my < 0 || my >= h_) continue;   // off the map: transparent
+        const double lat = 90.0 - my * 180.0 / h_;
+        const double cl = std::cos(lat * kDeg), sl = std::sin(lat * kDeg);
+        int32_t cur = -1;
+        for (int px = 0; px < out_w; ++px) {
+            double mx = std::fmod(x0 + px * step, double(w_));
+            if (mx < 0) mx += w_;
+            const double lon = -180.0 + mx * 360.0 / w_;
+            const double x = cl * std::cos(lon * kDeg), y = cl * std::sin(lon * kDeg), z = sl;
+            if (cur < 0) cur = lookup_[size_t(std::min(int(my), h_ - 1)) * w_ + std::min(int(mx), w_ - 1)];
+            if (cur < 0) {
+                out[size_t(py) * out_w + px] = -1;
+                continue;
+            }
+            auto d2 = [&](int32_t c) {
+                const float* p = &w.pos[3 * size_t(c)];
+                return (p[0] - x) * (p[0] - x) + (p[1] - y) * (p[1] - y) + (p[2] - z) * (p[2] - z);
+            };
+            double best = d2(cur);
+            for (int guard = 0; guard < 64; ++guard) {
+                int32_t next = -1;
+                for (int k = 0; k < w.neighbour_count(uint32_t(cur)); ++k) {
+                    const int32_t m = w.nbrs[6 * size_t(cur) + k];
+                    if (m < 0) continue;
+                    const double dm = d2(m);
+                    if (dm < best) { best = dm; next = m; }
+                }
+                if (next < 0) break;
+                cur = next;
+            }
+            out[size_t(py) * out_w + px] = cur;
+        }
     }
 }
 

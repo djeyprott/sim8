@@ -314,6 +314,24 @@ int main(int argc, char** argv) {
     std::unique_ptr<MapView> map;
     GLuint tex = 0;
     std::vector<uint8_t> rgba;
+    // The sharp layer: when zoomed in and the view holds still, the visible area is drawn at screen
+    // resolution from the nearest cell under each pixel (the coarse texture blurs when stretched).
+    struct ViewKey {
+        float x = -1, y = -1, scale = 0, w = 0, h = 0, fb = 1;
+        bool operator==(const ViewKey& o) const {
+            return x == o.x && y == o.y && scale == o.scale && w == o.w && h == o.h && fb == o.fb;
+        }
+    };
+    GLuint sharp_tex = 0;
+    ViewKey sharp_key, seen_key;
+    bool sharp_ok = false;
+    double seen_since = 0;
+    int sharp_w = 0, sharp_h = 0;
+    std::vector<int32_t> sharp_lookup;
+    std::vector<uint32_t> cell_cols;
+    std::vector<uint8_t> sharp_rgba;
+    uint64_t sharp_version = 0;
+    MapMode sharp_mode = MapMode::Count;
     uint64_t drawn_version = 0;
     MapMode mode = MapMode::Terrain, drawn_mode = MapMode::Count;
     int threads = std::max(1, int(std::thread::hardware_concurrency()) - 1);
@@ -343,6 +361,7 @@ int main(int argc, char** argv) {
         runner->start();
         selected_event = -1;
         drawn_version = 0;
+        sharp_ok = false;
         chronicle = ChronicleView();
     };
     auto start_world = [&] {
@@ -380,7 +399,8 @@ int main(int argc, char** argv) {
             names.set_powers(&snap->polities, &snap->figures, &snap->orgs);
             names.set_events(&snap->chron->events);
             if (snap->version != drawn_version || mode != drawn_mode) {
-                map->render(mode, snap->map, rgba);
+                map->cell_colours(mode, snap->map, cell_cols);
+                MapView::fill(map->coarse_lookup(), cell_cols, rgba);
                 glBindTexture(GL_TEXTURE_2D, tex);
                 glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, map->width(), map->height(), 0, GL_RGBA, GL_UNSIGNED_BYTE,
@@ -472,7 +492,40 @@ int main(int argc, char** argv) {
             const ImVec2 corner(origin.x + avail.x, origin.y + avail.y);
             dl->PushClipRect(origin, corner, true);
             dl->AddRectFilled(origin, corner, IM_COL32(18, 22, 30, 255));
-            {
+            // The sharp layer, once the view has held still for a moment.
+            const float fbs = ImGui::GetIO().DisplayFramebufferScale.x > 0 ? ImGui::GetIO().DisplayFramebufferScale.x : 1.0f;
+            const ViewKey key{view_x, view_y, scale, avail.x, avail.y, fbs};
+            if (!(key == seen_key)) {
+                seen_key = key;
+                seen_since = ImGui::GetTime();
+            }
+            const bool want_sharp = scale * fbs > 1.6f;   // coarse texels would be stretched visibly
+            if (want_sharp && !(sharp_ok && sharp_key == key) && ImGui::GetTime() - seen_since > 0.12) {
+                sharp_w = std::max(1, int(avail.x * fbs));
+                sharp_h = std::max(1, int(avail.y * fbs));
+                const double step = 1.0 / (double(scale) * fbs);
+                map->lookup_view(view_x + 0.5 * step, view_y + 0.5 * step, step, sharp_w, sharp_h, sharp_lookup);
+                sharp_key = key;
+                sharp_ok = true;
+                sharp_version = 0;   // recolour below
+            }
+            if (sharp_ok && sharp_key == key && (sharp_version != snap->version || sharp_mode != mode)) {
+                MapView::fill(sharp_lookup, cell_cols, sharp_rgba);
+                if (!sharp_tex) glGenTextures(1, &sharp_tex);
+                glBindTexture(GL_TEXTURE_2D, sharp_tex);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, sharp_w, sharp_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, sharp_rgba.data());
+                sharp_version = snap->version;
+                sharp_mode = mode;
+            }
+            const bool sharp_now = want_sharp && sharp_ok && sharp_key == key && sharp_version == snap->version && sharp_mode == mode;
+            if (sharp_now) {
+                dl->AddImage((ImTextureID)(intptr_t)sharp_tex, origin, corner);
+            } else {
                 const float y0 = std::max(0.0f, view_y), y1 = std::min(H, view_y + vh);
                 // Draw the map in pieces split at the date line, so it wraps without relying on texture repeat
                 // (the ImGui backend's own sampler clamps).
@@ -504,6 +557,11 @@ int main(int argc, char** argv) {
                 float mx = std::fmod(view_x + (mp.x - origin.x) / scale, W), my = view_y + (mp.y - origin.y) / scale;
                 if (mx < 0) mx += W;
                 if (my >= 0 && my < H) hover = map->cell_at(int(mx), int(my));
+                if (sharp_now) {   // what is drawn under the cursor, exactly
+                    const int sx = int((mp.x - origin.x) * fbs), syy = int((mp.y - origin.y) * fbs);
+                    if (sx >= 0 && syy >= 0 && sx < sharp_w && syy < sharp_h && sharp_lookup[size_t(syy) * sharp_w + sx] >= 0)
+                        hover = sharp_lookup[size_t(syy) * sharp_w + sx];
+                }
             }
             // Double-click: open what is here in the Chronicle (a settlement if there is one, else its main people).
             if (hover >= 0 && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
