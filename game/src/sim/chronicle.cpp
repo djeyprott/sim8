@@ -10,6 +10,7 @@ const char* entity_type_name(uint8_t t) {
         case ET_LANGUAGE: return "language";
         case ET_SETTLEMENT: return "settlement";
         case ET_RELIGION: return "religion";
+        case ET_TECH: return "technology";
         case ET_FAMILY: return "language family";
         case ET_SPECIES: return "species";
         case ET_POLITY: return "polity";
@@ -190,6 +191,14 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_ORG, e.culture2, "organization");
             add(ET_POLITY, e.culture, "new master");
             if (e.cell) add(ET_FIGURE, e.cell, "leader");
+            break;
+        case EV_INVENTION:
+        case EV_TECH_ADOPTED:
+        case EV_TECH_LOST:
+            add(ET_TECH, e.culture2, "technology");
+            add(ET_CULTURE, e.culture, "people");
+            if (e.amount2 > 0) add(ET_POLITY, uint32_t(e.amount2) - 1, "realm");
+            if (e.type == EV_INVENTION && e.cell2) add(ET_FIGURE, e.cell2 - 1, "inventor");
             break;
         default: break;
     }

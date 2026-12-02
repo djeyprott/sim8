@@ -27,6 +27,11 @@ struct ChronicleInputs {
     const std::vector<Figure>& figures;
     const std::vector<Organization>& orgs;
     const std::vector<Relation>& relations;
+    const std::vector<uint64_t>& culture_tech;   // per culture: common techs held
+    const std::vector<uint8_t>& org_tech;        // per organization x kMaxSpecialTech
+    const std::vector<uint32_t>& org_script;
+    const std::vector<Script>& scripts;
+    const std::vector<uint32_t>& tech_first;
     const std::vector<EntityStat>& entity_stats;
     int32_t now;        // current year
     int day;            // and day of the year
@@ -75,6 +80,8 @@ private:
     void draw_polity(const ChronicleInputs& in, uint32_t p);
     void draw_figure(const ChronicleInputs& in, uint32_t f);
     void draw_org(const ChronicleInputs& in, uint32_t o);
+    void draw_tech(const ChronicleInputs& in, uint32_t t);
+    void knowledge_links(const ChronicleInputs& in, const std::vector<int>& ids);
     void draw_population(const ChronicleInputs& in, EntityRef e, const char* what);
     void draw_timeline(const ChronicleInputs& in, EntityRef e);
     void why_tree(const ChronicleInputs& in, uint32_t i, int depth, float weight);

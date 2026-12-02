@@ -84,8 +84,9 @@ void Simulation::raids_year() {
             if (rng.uniform() >= p) continue;
 
             // Resolve: raiding party against defenders, on the defenders' ground.
-            const float raiders = G.pop[ga] * 0.04f * (1.0f + 0.5f * martial(ka));
-            const float defenders = G.pop[gv] * 0.04f * (1.0f + 0.5f * martial(kv)) * (1.0f + float(w.rugg[cv]) / 1500.0f);
+            const float raiders = G.pop[ga] * 0.04f * (1.0f + 0.5f * martial(ka)) * (1.0f + group_mod(ga, TE_RAID));
+            const float defenders = G.pop[gv] * 0.04f * (1.0f + 0.5f * martial(kv)) * (1.0f + float(w.rugg[cv]) / 1500.0f) *
+                                    (1.0f + group_mod(gv, TE_DEFENCE));
             const bool won = rng.uniform() < raiders / std::max(raiders + defenders, 1.0f);
             float dead = (won ? 0.03f : 0.015f) * (raiders + defenders) * float(0.5 + rng.uniform());
             bool massacre = false;

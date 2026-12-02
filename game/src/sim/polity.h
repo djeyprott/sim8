@@ -63,7 +63,7 @@ constexpr float kCoreControl = 0.55f, kProvinceControl = 0.30f, kHeldControl = 0
 
 // --- figures
 
-enum FigureRole : uint8_t { FR_NONE, FR_RULER, FR_GOVERNOR, FR_WAR_LEADER, FR_HIGH_PRIEST, FR_FORMER_RULER };
+enum FigureRole : uint8_t { FR_NONE, FR_RULER, FR_GOVERNOR, FR_WAR_LEADER, FR_HIGH_PRIEST, FR_FORMER_RULER, FR_SCHOLAR };
 enum Personality : int { P_AMBITION, P_PIETY, P_BOLDNESS, P_GREED, P_HONOUR, P_COMPASSION, P_CUNNING, P_DILIGENCE, kPersonality };
 enum Talent : int { TL_ADMIN, TL_WAR, TL_CHARISMA, TL_LEARNING, kTalents };
 enum Epithet : uint8_t {
@@ -118,6 +118,7 @@ constexpr int kMaxRelations = 16;   // per figure
 enum OrgKind : uint8_t {
     OK_ROYAL_HOUSE, OK_WARRIOR_BAND, OK_PRIESTHOOD,   // Phase 6
     OK_NOBLE_HOUSE, OK_SECT, OK_HOUSEHOLD, OK_REBELS,  // Phase 7
+    OK_SCRIBES,                                        // Phase 8: keepers of writing and learning
     OK_COUNT
 };
 const char* org_kind_name(uint8_t kind);   // "ruling house"

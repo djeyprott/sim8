@@ -20,12 +20,19 @@ endif()
 
 find_package(Threads REQUIRED)
 
+# The technology table (data/technologies.txt) is compiled in as bytes, so the game needs no data folder.
+set(SIM8_TECH_DATA ${CMAKE_CURRENT_SOURCE_DIR}/data/technologies.txt)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SIM8_TECH_DATA})
+file(READ ${SIM8_TECH_DATA} SIM8_TECH_HEX HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," SIM8_TECH_BYTES "${SIM8_TECH_HEX}")
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/tech_data.inc CONTENT "${SIM8_TECH_BYTES}\n")
+
 # --- engine core: everything the simulation needs, no graphics
 add_library(sim8_core STATIC
   src/core/jobs.cpp
   src/world/world.cpp
-  src/sim/simulation.cpp src/sim/population.cpp src/sim/events.cpp src/sim/stats.cpp src/sim/climate.cpp src/sim/farming.cpp src/sim/language.cpp src/sim/culture.cpp src/sim/names.cpp src/sim/chronicle.cpp src/sim/conflict.cpp src/sim/polity.cpp src/sim/court.cpp)
-target_include_directories(sim8_core PUBLIC src)
+  src/sim/simulation.cpp src/sim/population.cpp src/sim/events.cpp src/sim/stats.cpp src/sim/climate.cpp src/sim/farming.cpp src/sim/language.cpp src/sim/culture.cpp src/sim/names.cpp src/sim/chronicle.cpp src/sim/conflict.cpp src/sim/polity.cpp src/sim/court.cpp src/sim/tech.cpp src/sim/technology.cpp)
+target_include_directories(sim8_core PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(sim8_core PUBLIC Threads::Threads)
 
 add_executable(sim8_headless src/tools/headless.cpp)

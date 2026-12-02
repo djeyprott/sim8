@@ -1,4 +1,5 @@
 #include "sim/events.h"
+#include "sim/tech.h"
 
 #include <algorithm>
 #include <cctype>
@@ -60,6 +61,9 @@ const char* event_type_name(uint16_t type) {
         case EV_PROPHET: return "Prophet";
         case EV_CIVIL_WAR: return "Civil war";
         case EV_SERVES_CONQUEROR: return "New master";
+        case EV_INVENTION: return "Invention";
+        case EV_TECH_ADOPTED: return "Taken up";
+        case EV_TECH_LOST: return "Knowledge lost";
         default: return "Event";
     }
 }
@@ -250,6 +254,31 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             std::snprintf(b, sizeof b, "Civil war in %s: %s defeats %s (%.0f dead)%s", pol(e.culture2).c_str(), fig(e.cell).c_str(),
                           fig(e.cell2).c_str(), e.amount, e.flags & 1 ? ", and the land is split" : "");
             break;
+        case EV_INVENTION:
+        case EV_TECH_ADOPTED:
+        case EV_TECH_LOST: {
+            const TechTable& T = techs();
+            const std::string what = e.culture2 < T.size() ? T[e.culture2].name : "?";
+            // Specialist knowledge belongs to a realm's keepers; common knowledge to a people.
+            std::string who = e.amount2 > 0 ? Pol(uint32_t(e.amount2) - 1) : Cul(e.culture);
+            const bool one = e.amount2 > 0;   // a realm takes a singular verb, a people a plural one
+            if (e.type == EV_INVENTION && e.cell2) who = fig(e.cell2 - 1) + " of " + (e.amount2 > 0 ? pol(uint32_t(e.amount2) - 1) : cul(e.culture));
+            const bool single = one || (e.type == EV_INVENTION && e.cell2);
+            if (e.type == EV_INVENTION) {
+                std::string extra;
+                if (e.amount > 0) extra = std::string(": a script of ") + (e.flags & 2 ? "its own, after word of writing elsewhere" : "its own");
+                else if (e.flags & 2) extra = ", after word of it from abroad";
+                if (e.flags & 1) extra += " (the first anywhere)";
+                std::snprintf(b, sizeof b, "%s %s %s%s", who.c_str(), single ? "invents" : "invent", what.c_str(), extra.c_str());
+            } else if (e.type == EV_TECH_ADOPTED) {
+                std::snprintf(b, sizeof b, "%s %s %s", who.c_str(), single ? "takes up" : "take up", what.c_str());
+            } else {
+                const char* why = e.flags & 4 ? ": its keepers are gone" : e.flags & 1 ? ": too few people to keep it alive"
+                                                                                      : ": it can no longer be practised there";
+                std::snprintf(b, sizeof b, "%s %s %s%s", who.c_str(), single ? "loses" : "lose", what.c_str(), why);
+            }
+            break;
+        }
         case EV_SERVES_CONQUEROR: {
             std::string o = org(e.culture2);
             if (!o.empty()) o[0] = char(std::toupper(static_cast<unsigned char>(o[0])));

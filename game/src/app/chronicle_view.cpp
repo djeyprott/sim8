@@ -28,9 +28,32 @@ std::string people(float n) {
 }
 
 constexpr const char* kListKinds[] = {"Polities", "Rulers", "Notable people", "Organizations", "Cultures", "Settlements",
-                                      "Languages", "Families", "Religions"};
-constexpr uint8_t kListTypes[] = {ET_POLITY, ET_FIGURE, ET_FIGURE, ET_ORG, ET_CULTURE, ET_SETTLEMENT, ET_LANGUAGE, ET_FAMILY, ET_RELIGION};
-constexpr int kListCount = 9;
+                                      "Languages", "Families", "Religions", "Technologies"};
+constexpr uint8_t kListTypes[] = {ET_POLITY, ET_FIGURE, ET_FIGURE, ET_ORG, ET_CULTURE, ET_SETTLEMENT, ET_LANGUAGE, ET_FAMILY, ET_RELIGION, ET_TECH};
+constexpr int kListCount = 10;
+
+// How many living peoples (common knowledge) or realms (specialist knowledge) know each technology.
+std::vector<int> tech_counts(const ChronicleInputs& in) {
+    const TechTable& T = techs();
+    std::vector<int> n(T.size(), 0);
+    for (size_t c = 0; c < in.culture_tech.size() && c < in.cultures.size(); ++c) {
+        if (in.cultures[c].flags & CF_ENDED) continue;
+        for (int s = 0; s < T.common_count(); ++s)
+            if (in.culture_tech[c] >> s & 1) n[size_t(T.common(s))]++;
+    }
+    for (uint32_t p = 0; p < in.polities.size(); ++p) {
+        if (in.polities[p].flags & PF_ENDED) continue;
+        uint32_t known = 0;
+        for (uint32_t o = 0; o < in.orgs.size(); ++o) {
+            if (in.orgs[o].ended != kAlive || in.orgs[o].polity != p + 1) continue;
+            for (int s = 0; s < T.special_count(); ++s)
+                if (size_t(o) * kMaxSpecialTech + s < in.org_tech.size() && in.org_tech[size_t(o) * kMaxSpecialTech + s] >= 64) known |= 1u << s;
+        }
+        for (int s = 0; s < T.special_count(); ++s)
+            if (known >> s & 1) n[size_t(T.special(s))]++;
+    }
+    return n;
+}
 
 }  // namespace
 
@@ -88,6 +111,7 @@ std::string ChronicleView::entity_name(const ChronicleInputs& in, EntityRef e) c
         case ET_POLITY: return e.id < in.polities.size() ? in.names.polity(e.id) : "?";
         case ET_FIGURE: return e.id < in.figures.size() ? in.names.figure(e.id) : "?";
         case ET_ORG: return e.id < in.orgs.size() ? in.names.organization(e.id) : "?";
+        case ET_TECH: return e.id < techs().size() ? techs()[e.id].name : "?";
         default: return "?";
     }
 }
@@ -221,6 +245,15 @@ void ChronicleView::draw_list(const ChronicleInputs& in) {
                     if (l.family < total.size() && l.peak >= 0) total[l.family] += l.speakers;
                 for (uint32_t l = 0; l < in.languages.size(); ++l)
                     if (in.languages[l].parent == 0) add(l, total[l], "");
+                break;
+            }
+            case ET_TECH: {   // by how widely known now; those known nowhere greyed, the never-invented left out
+                const std::vector<int> n = tech_counts(in);
+                for (uint32_t t = 0; t < techs().size(); ++t) {
+                    const bool ever = techs()[t].start || (t < in.tech_first.size() && in.tech_first[t]);
+                    if (!ever) continue;
+                    add(t, n[t] ? float(n[t]) : -1.0f, techs()[t].category);
+                }
                 break;
             }
             case ET_RELIGION: {
@@ -357,6 +390,7 @@ void ChronicleView::draw_entity(const ChronicleInputs& in, EntityRef e) {
         case ET_POLITY: draw_polity(in, e.id); break;
         case ET_FIGURE: draw_figure(in, e.id); break;
         case ET_ORG: draw_org(in, e.id); break;
+        case ET_TECH: draw_tech(in, e.id); break;
         case ET_SPECIES:
             ImGui::Text("%s", species_name(in.world, e.id));
             ImGui::TextDisabled("domesticated species");
@@ -446,6 +480,13 @@ void ChronicleView::draw_culture(const ChronicleInputs& in, uint32_t c) {
         entity_link(in, {ET_RELIGION, cu.religion}, in.names.god(cu.religion).c_str());
         ImGui::SameLine();
         ImGui::TextDisabled("%s", religion_kind_name(in.religions[cu.religion].kind));
+    }
+    if (c < in.culture_tech.size() && in.culture_tech[c]) {
+        ImGui::SeparatorText(ended ? "Knew" : "Knows");
+        std::vector<int> ids;
+        for (int k = 0; k < techs().common_count(); ++k)
+            if (in.culture_tech[c] >> k & 1) ids.push_back(techs().common(k));
+        knowledge_links(in, ids);
     }
     std::vector<uint32_t> towns;
     for (uint32_t s = 0; s < in.settlements.size(); ++s)
@@ -729,6 +770,27 @@ void ChronicleView::draw_polity(const ChronicleInputs& in, uint32_t p) {
         ImGui::TextDisabled("%s", how[std::min<int>(e.flags, 4)]);
         if (++n >= 200) break;
     }
+    // Its learning: what its priests and scribes keep.
+    if (!gone) {
+        std::vector<int> ids;
+        uint32_t script = 0;
+        for (uint32_t o = 0; o < in.orgs.size(); ++o) {
+            if (in.orgs[o].polity != p + 1 || in.orgs[o].ended != kAlive) continue;
+            for (int k = 0; k < techs().special_count(); ++k)
+                if (size_t(o) * kMaxSpecialTech + k < in.org_tech.size() && in.org_tech[size_t(o) * kMaxSpecialTech + k] >= 64 &&
+                    std::find(ids.begin(), ids.end(), techs().special(k)) == ids.end())
+                    ids.push_back(techs().special(k));
+            if (!script && o < in.org_script.size()) script = in.org_script[o];
+        }
+        if (!ids.empty()) {
+            ImGui::SeparatorText("Learning");
+            std::sort(ids.begin(), ids.end());
+            knowledge_links(in, ids);
+            if (script && script - 1 < in.scripts.size())
+                ImGui::TextDisabled("Its scribes write %s, %s", script_kind_name(in.scripts[script - 1].kind),
+                                    in.scripts[script - 1].parent ? "adapted from another people's script" : "a script of their own people's making");
+        }
+    }
     // Its bodies.
     bool any = false;
     for (uint32_t o = 0; o < in.orgs.size(); ++o)
@@ -772,9 +834,9 @@ void ChronicleView::draw_figure(const ChronicleInputs& in, uint32_t f) {
         ImGui::SameLine();
         entity_link(in, {ET_ORG, fg.house - 1});
     }
-    static const char* roles[] = {"", "ruler of", "governor in", "war leader of", "high priest of", "once ruler of"};
+    static const char* roles[] = {"", "ruler of", "governor in", "war leader of", "high priest of", "once ruler of", "scholar of"};
     if (fg.role != FR_NONE && fg.polity) {
-        ImGui::Text("%s", roles[std::min<int>(fg.role, 5)]);
+        ImGui::Text("%s", roles[std::min<int>(fg.role, 6)]);
         ImGui::SameLine();
         entity_link(in, {ET_POLITY, fg.polity - 1});
     }
@@ -951,6 +1013,14 @@ void ChronicleView::draw_org(const ChronicleInputs& in, uint32_t o) {
             ImGui::SameLine(90);
             entity_link(in, {ET_FIGURE, f});
         }
+        std::vector<int> keeps;
+        for (int k = 0; k < techs().special_count(); ++k)
+            if (size_t(o) * kMaxSpecialTech + k < in.org_tech.size() && in.org_tech[size_t(o) * kMaxSpecialTech + k] >= 64)
+                keeps.push_back(techs().special(k));
+        if (!keeps.empty()) {
+            ImGui::SeparatorText(og.ended == kAlive ? "Keeps the knowledge of" : "Kept the knowledge of");
+            knowledge_links(in, keeps);
+        }
         std::vector<uint32_t> splinters;
         for (uint32_t x = 0; x < in.orgs.size(); ++x)
             if (in.orgs[x].parent == o + 1) splinters.push_back(x);
@@ -972,6 +1042,117 @@ void ChronicleView::draw_org(const ChronicleInputs& in, uint32_t o) {
             }
     }
     draw_timeline(in, {ET_ORG, o});
+}
+
+void ChronicleView::knowledge_links(const ChronicleInputs& in, const std::vector<int>& ids) {
+    const float right = ImGui::GetContentRegionAvail().x;
+    float x = 0;
+    for (size_t k = 0; k < ids.size(); ++k) {
+        const std::string label = techs()[size_t(ids[k])].name + (k + 1 < ids.size() ? "," : "");
+        const float w = ImGui::CalcTextSize(label.c_str()).x;
+        if (k > 0) {
+            if (x + w + 8.0f < right) ImGui::SameLine();
+            else x = 0;
+        }
+        entity_link(in, {ET_TECH, uint32_t(ids[k])}, label.c_str());
+        x += w + 8.0f;
+    }
+}
+
+void ChronicleView::draw_tech(const ChronicleInputs& in, uint32_t t) {
+    const TechTable& T = techs();
+    if (t >= T.size()) return;
+    const TechDef& D = T[t];
+    std::string title = D.name;
+    if (!title.empty()) title[0] = char(std::toupper(uint8_t(title[0])));
+    ImGui::Text("%s", title.c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("· technology · %s · %s", D.category.c_str(),
+                        D.holder == TH_COMMON ? "common knowledge, carried by whole peoples"
+                        : D.holder == TH_PRIESTS ? "kept by priests" : "kept by scribes");
+    if (D.start) ImGui::TextDisabled("Known to everyone in 10,000 BCE.");
+    if (t < in.tech_first.size() && in.tech_first[t]) {
+        ImGui::TextUnformatted("First:");
+        ImGui::SameLine();
+        event_link(in, in.tech_first[t] - 1);
+    } else if (!D.start) {
+        ImGui::TextDisabled("Not yet invented anywhere.");
+    }
+    const std::vector<int> n = tech_counts(in);
+    ImGui::Text("Known now by %d %s", n[t], D.holder == TH_COMMON ? "peoples" : "realms");
+    if (!D.needs.empty()) {
+        ImGui::TextUnformatted("Needs:");
+        for (size_t a = 0; a < D.needs.size(); ++a) {
+            ImGui::SameLine();
+            if (a) {
+                ImGui::TextDisabled("or");
+                ImGui::SameLine();
+            }
+            for (size_t b = 0; b < D.needs[a].size(); ++b) {
+                if (b) {
+                    ImGui::SameLine();
+                    ImGui::TextUnformatted("+");
+                    ImGui::SameLine();
+                }
+                entity_link(in, {ET_TECH, uint32_t(D.needs[a][b])});
+            }
+        }
+    }
+    std::string when;
+    for (int c = 0; c < TCN_COUNT; ++c)
+        if (D.when >> c & 1) when += std::string(when.empty() ? "" : ", ") + tech_cond_name(c);
+    if (!when.empty()) ImGui::TextWrapped("Only where: %s", when.c_str());
+    std::string first_where;
+    for (int c = 0; c < TCN_COUNT; ++c)
+        if (D.invent >> c & 1) first_where += std::string(first_where.empty() ? "" : ", ") + tech_cond_name(c);
+    if (!first_where.empty()) ImGui::TextWrapped("First worked out only where also: %s", first_where.c_str());
+    std::string boosts;
+    for (const auto& [c, f] : D.boosts) boosts += std::string(boosts.empty() ? "" : ", ") + tech_cond_name(c) + " (x" + std::to_string(int(f)) + ")";
+    if (D.stimulus) boosts += std::string(boosts.empty() ? "" : ", ") + "word of it elsewhere (x10)";
+    if (!boosts.empty()) ImGui::TextWrapped("More likely to be worked out under: %s", boosts.c_str());
+    if (!D.effects.empty()) {
+        std::string eff;
+        for (const TechMod& m : D.effects) {
+            char b[96];
+            std::snprintf(b, sizeof b, "%s%s %+.0f%%%s%s", eff.empty() ? "" : ", ", tech_effect_name(m.what), m.value * 100.0f,
+                          m.where >= 0 ? " where " : "", m.where >= 0 ? tech_cond_name(m.where) : "");
+            eff += b;
+        }
+        ImGui::TextWrapped("Gives: %s", eff.c_str());
+    }
+    if (D.minpop > 0) ImGui::TextDisabled("Needs about %.0f people in touch with each other to keep it alive.", D.minpop);
+    // What it opens.
+    std::vector<int> opens;
+    for (size_t k = 0; k < T.size(); ++k)
+        for (const auto& all : T[k].needs)
+            if (std::find(all.begin(), all.end(), int(t)) != all.end()) { opens.push_back(int(k)); break; }
+    if (!opens.empty()) {
+        ImGui::SeparatorText("Leads to");
+        knowledge_links(in, opens);
+    }
+    // Hearths: every independent invention.
+    const auto& evs = index_.events_of({ET_TECH, t});
+    int hearths = 0;
+    for (uint32_t i : evs)
+        if (in.events[i].type == EV_INVENTION) ++hearths;
+    if (hearths) {
+        ImGui::SeparatorText(hearths == 1 ? "Invented once" : ("Invented " + std::to_string(hearths) + " times").c_str());
+        for (uint32_t i : evs)
+            if (in.events[i].type == EV_INVENTION) event_link(in, i);
+    }
+    if (int(t) == T.writing && !in.scripts.empty()) {
+        ImGui::SeparatorText("Scripts");
+        for (size_t k = 0; k < in.scripts.size() && k < 200; ++k) {
+            const Script& sc = in.scripts[k];
+            ImGui::Text("%s", format_year(sc.founded).c_str());
+            ImGui::SameLine(120);
+            entity_link(in, {ET_CULTURE, sc.culture});
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s%s%s", script_kind_name(sc.kind), sc.parent ? ", adapted" : sc.stimulus ? ", invented on hearing of writing" : ", invented",
+                                sc.polity && sc.polity - 1 < in.polities.size() ? (" in " + in.names.polity(sc.polity - 1)).c_str() : "");
+        }
+    }
+    draw_timeline(in, {ET_TECH, t});
 }
 
 void ChronicleView::draw_population(const ChronicleInputs& in, EntityRef e, const char* what) {

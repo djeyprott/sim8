@@ -20,12 +20,13 @@
 #include "sim/farming.h"
 #include "sim/language.h"
 #include "sim/polity.h"
+#include "sim/tech.h"
 #include "world/world.h"
 
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 9;
+constexpr uint32_t kSaveVersion = 10;
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -186,6 +187,8 @@ struct Groups {
     // stress and how much each contributed; they decay with the stress itself.
     std::vector<uint32_t> stress_ev;     // 3 per group, event index + 1
     std::vector<float> stress_amt;       // 3 per group
+    // Common knowledge (Phase 8): kMaxCommonTech bytes of proficiency per group (0 = unknown, 255 = mastered).
+    std::vector<uint8_t> tech;
     std::vector<uint32_t> free;          // free slots, used last-in first-out
     size_t slots() const { return pop.size(); }
 };
@@ -255,6 +258,15 @@ struct SimState {
     std::vector<float> circumscription;               // per settlement: how hemmed-in (0..1), -1 = not measured
     std::vector<float> rule_years;                    // per cell: tradition of rule (years held firmly, fading slowly)
     std::vector<Relation> relations;                  // what figures think of each other, sorted by (from, to)
+
+    // technology (Phase 8)
+    std::vector<uint64_t> culture_tech;               // per culture: common techs its people hold
+    std::vector<uint32_t> culture_tech_ev;            // per culture x kMaxCommonTech: event + 1 of how it got each
+    std::vector<uint8_t> org_tech;                    // per organization x kMaxSpecialTech: specialist proficiency
+    std::vector<uint32_t> org_tech_ev;                // per organization x kMaxSpecialTech: event + 1
+    std::vector<uint32_t> org_script;                 // per organization: script + 1 its scribes write
+    std::vector<Script> scripts;
+    std::vector<uint32_t> tech_first;                 // per tech: event + 1 of its first invention anywhere
 };
 
 class Simulation {
@@ -320,7 +332,7 @@ private:
     void stats_step();                         // every 10 years
     void add_stress_cause(uint32_t g, uint32_t event, float amount);
     uint32_t new_group(uint32_t cell, uint32_t culture, float pop, uint8_t livelihood, uint64_t known,
-                       uint32_t language, const float* dev = nullptr);
+                       uint32_t language, const float* dev = nullptr, uint32_t from = UINT32_MAX);
     // Culture, language and religion (culture.cpp)
     void culture_init();
     void culture_step();                                   // every 5 years
@@ -377,6 +389,22 @@ private:
     void add_legitimacy_cause(uint32_t p, uint32_t event, float amount);
     std::vector<CauseLink> legitimacy_causes(uint32_t p) const;
     uint32_t find_event(uint16_t type, uint32_t culture2) const;   // the latest such event + 1 (0 = none)
+    // Technology (technology.cpp)
+    void tech_init();                          // derived tables; start knowledge for new games
+    void tech_year();                          // invention, spread, practice and loss, every year
+    void special_tech_year(int32_t yr);
+    void compute_polity_mods();                // what each polity's knowledge does for it this year
+    void tech_sizes();                         // keeps the per-culture and per-organization arrays in step
+    uint32_t group_conds(uint32_t g) const;    // TechCond bits that hold for a group where it lives
+    bool geo_cond(uint32_t c, int cond) const;
+    bool geo_cond_slow(uint32_t c, int cond) const;
+    void compute_cell_geo();
+    float group_mod(uint32_t g, int what) const;
+    uint32_t tech_carrier(uint32_t p, uint8_t holder, uint32_t cause);   // the polity's priests or scribes (made if missing)
+    void org_knowledge_lost(uint32_t org, uint32_t cause, int only = -1);
+    void merge_org_knowledge(uint32_t from, uint32_t into);
+    uint32_t new_inventor(uint32_t culture, uint32_t polity1, uint32_t org1, int32_t yr);
+    bool culture_literate(uint32_t culture) const;
     void mark_landmass(uint32_t cell);
 
     const World& world_;
@@ -410,6 +438,30 @@ private:
     std::vector<uint32_t> touched_;
     std::vector<float> income_;           // per polity: this year's take (rebuilt by economy_year)
     std::vector<std::vector<uint32_t>> org_members_;   // per organization: its living members (rebuilt when needed)
+public:
+    // Per polity x TE_COUNT: the modifiers its knowledge gives it this year (rebuilt by compute_polity_mods).
+    float polity_mod(uint32_t p, int what) const {
+        return size_t(p) * TE_COUNT + what < pol_mod_.size() ? pol_mod_[size_t(p) * TE_COUNT + what] : 0.0f;
+    }
+    // Per polity x kMaxSpecialTech: the best its keepers know (rebuilt with the modifiers).
+    uint8_t polity_knows(uint32_t p, int slot) const {
+        return size_t(p) * kMaxSpecialTech + slot < pol_know_.size() ? pol_know_[size_t(p) * kMaxSpecialTech + slot] : 0;
+    }
+    float resource_km(int r, uint32_t c) const { return res_km_[size_t(r)][c]; }
+private:
+    std::vector<float> pol_mod_;
+    std::vector<uint8_t> pol_know_;
+    std::vector<float> res_km_[3];                    // per cell: km to the nearest copper, tin, iron deposit
+    std::vector<uint8_t> cell_town_;                  // per cell this year: a settlement stands there
+    std::vector<uint32_t> cell_geo_;                  // per cell this year: TechCond bits of the land itself
+    std::vector<uint32_t> cell_geo_static_;           // ... the parts that never change
+    std::vector<uint64_t> cell_tmask_;                // per cell this year: techs held well by someone there
+    std::vector<std::vector<TechMod>> group_effects_; // per TechEffect: (slot in .what, value, where)
+    std::vector<std::vector<std::pair<int, TechMod>>> special_effects_;
+    std::vector<uint8_t> culture_lit_;                // per culture this year: some polity of theirs can write
+    std::vector<int32_t> mass_;                       // per cell: land mass id this year (-1 = sea)
+    std::vector<float> mass_area_;                    // per land mass: km2
+    int horse_bit_ = -1;
 };
 
 }  // namespace sim8

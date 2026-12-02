@@ -1357,6 +1357,42 @@ Modelled **explicitly as an institution** and described matter-of-factly:
 
 **Done when:** copper, bronze, writing and iron appear in roughly the target windows, writing is invented independently in a few places, and isolated islands lose technologies.
 
+**Status (Dec 2026): done, first version.** 43 technologies live in `game/data/technologies.txt`, which is compiled into the game. 33 are common knowledge, held as a byte of proficiency per population group. 10 are specialist knowledge, held by priesthoods and a new kind of organization, the scribal college.
+
+- **Prerequisites and conditions.** Prerequisites use AND/OR. Conditions are split into what is needed to practise a technology (copper and tin within reach, a coast, farming) and what is needed only to work it out first (a town, a chiefdom, a state).
+- **Invention.** The chance scales with effective population, the culture's innovation trait and need (drought for irrigation, raids for walls).
+- **Spread and practice.** Knowledge spreads to neighbouring groups and arrives at low proficiency. It grows with practice and fades without it.
+- **Loss.** A craft dies out where fewer people than its minimum live within two steps. The chronicle records this on islands under 1.5 million km², where no one nearby can teach it back.
+- **Specialist knowledge.** It passes between realms in contact, and writing also spreads by stimulus. Word of writing within 2,000 km makes inventing one's own script ten times likelier.
+- **Scripts.** Each script is recorded as invented, stimulus-invented or adapted, and adapted scripts can simplify from word-signs to a syllabary or an alphabet.
+- **Keepers.** When a scribal college dissolves with no one else to keep its learning, the realm loses writing. Keepers who serve a conqueror bring their learning with them.
+- **Credit.** Inventors are named once a people can write; before that, the people is credited.
+- **Effects.** Modifiers feed into farm and herd yields, stores, raids, defence, war, sea crossings, reach, administration and income.
+
+The UI adds a Technology map mode (stone, copper, bronze, iron, and lighter where a realm writes) and a Technologies list. Technology pages show prerequisites, effects, hearths and scripts. Culture, polity and organization pages show what each knows.
+
+Across 4 seeds to 1000 BCE, median first appearances:
+
+| Technology | Median first appearance | Target |
+| --- | --- | --- |
+| Copper | 4580 BCE | about 5000 BCE |
+| Bronze | 3960 BCE | about 3300 BCE |
+| Writing | 2810 BCE | about 3200 BCE |
+| Iron | 2280 BCE | about 1200 BCE |
+
+The same runs also gave:
+
+- **Writing:** 1–2 independent scripts per run, and 1–18 more invented after word of writing elsewhere.
+- **Island losses:** 23–36 per run.
+- **Speed:** about 30–35 ms per simulated year on one thread.
+
+Known gaps:
+
+- Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.
+- Iron tends to come early.
+- There is no trade network yet, so resource reach is a fixed distance.
+- Trade secrets, guilds and named inventions for every invention are left for later phases.
+
 ### Phase 9 — Conflict
 
 - Armies, levies, mercenaries, supply and foraging, campaign seasons.

@@ -7,9 +7,9 @@ resources; procedural peoples, languages, religions, states and historical figur
 - **Design:** [docs/design.md](docs/design.md): every system, decision and the build plan.
 - **Baking tools:** [bake/](bake/): Python tools that turn real-world data into the
   game's binary world file (`.s8w`).
-- **Game:** [game/](game/): C++ with Dear ImGui. Phases 0 to 7 are done: engine, map viewer,
+- **Game:** [game/](game/): C++ with Dear ImGui. Phases 0 to 8 are done: engine, map viewer,
   random climate, foragers, farming, cultures and languages, the chronicle, raids, rulers and the first states,
-  and courts and organizations. Windows builds are in the
+  courts and organizations, and technology. Windows builds are in the
   [`game-latest` release](https://github.com/djeyprott/sim8/releases/tag/game-latest).
 
 ## Baking a world
@@ -143,4 +143,16 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
 
   ![A chief's page: a warband leader who lost a civil war for a kingdom's throne and broke away with a chiefdom of his own](docs/images/app_phase7_figure.png)
 
-- Next: Phase 8, technology.
+- Game Phase 8: technology. 43 crafts and kinds of learning, from pottery and the plough to writing, iron and
+  printing, kept in a data file. Whole peoples carry common knowledge, and priests and scribes carry learning,
+  so a realm whose scribes are scattered loses writing while its farmers keep farming. Peoples invent things
+  when need presses and pick them up from neighbours. Metals need ore within reach. Island peoples too few to
+  keep a craft alive lose it. Writing is invented in a few places, often after word of it from elsewhere, and
+  scripts are adapted from people to people. Inventors get names once their people can write. In the typical
+  run copper comes around 4600 BCE, bronze 4000, writing 2800 and iron 2300.
+
+  ![Metals in use in 1500 BCE; lighter where a realm writes. The inspector lists what the people of one place know](docs/images/app_phase8_technology.png)
+
+  ![The page for writing: its first invention, the realms that worked it out after word of it, and the scripts that followed](docs/images/app_phase8_writing.png)
+
+- Next: Phase 9, conflict.

@@ -1,0 +1,494 @@
+# sim8 technologies (design doc: "Technology"). Compiled into the game at build time.
+#
+# Each block starts with "tech <id>". Fields:
+#   name     <words>        noun phrase that reads after "invent", "take up" and "lose" ("bronze", "the wheel")
+#   category <word>         food, materials, construction, transport, military, knowledge
+#   held     common         population groups carry it (hard to lose)
+#            priests|scribes organizations carry it (specialist knowledge, lost when they go)
+#   needs    a b | c        prerequisites: AND within a group, OR between groups ("copper tin | trade")
+#   when     cond ...       conditions that must hold to invent it, take it up or keep practising it
+#   invent   cond ...       further conditions needed only to work it out in the first place
+#   boost    cond factor    the odds of inventing it multiply by factor while cond holds (need and stimulus)
+#   rate     x              inventions per year per 1,000 effective people at full need
+#   spread   x              chance per year of taking it up from a carrier in contact (default 0.05)
+#   minpop   x              effective people needed to keep it without loss (the Tasmania effect)
+#   effect   what x [cond]  a modifier, at full proficiency: farm herd stores raid defence war sea reach admin income
+#   start                   everyone knows it in 10,000 BCE
+#   major                   the chronicle records each people that takes it up or loses it
+#   stimulus                word that it exists elsewhere (a realm in contact, or within 2,000 km) makes inventing
+#                           one's own version ten times likelier
+#
+# Conditions: settled farming herding herds horse coast river waterside dry rugged forest town dense
+#             copper tin iron (a deposit within reach: copper 1,200 km, tin 2,500 km by trade, iron 1,500 km)
+#             producers (farmers or herders)
+#             ruled kingdom state (the group's land is held by a polity of at least that tier)
+#             raided drought (boosts only)
+
+# ------------------------------------------------------------------ food
+
+tech bow
+name the bow
+category military
+held common
+start
+minpop 1000
+effect raid 0.05
+
+tech fishhooks
+name bone fish-hooks
+category food
+held common
+start
+when waterside
+minpop 5000
+
+tech dugout
+name dugout canoes
+category transport
+held common
+when waterside
+rate 2e-5
+minpop 1500
+effect sea 0.5
+
+tech pottery
+name pottery
+category materials
+held common
+when settled
+boost dense 3
+rate 1.5e-6
+minpop 300
+effect stores 0.3
+major
+
+tech weaving
+name the loom
+category materials
+held common
+when farming
+rate 3e-7
+minpop 500
+
+tech mudbrick
+name mudbrick
+category construction
+held common
+when farming dry
+rate 6e-7
+minpop 500
+effect defence 0.1
+
+tech irrigation
+name irrigation
+category food
+held common
+needs pottery
+when farming river
+boost dry 4
+boost drought 3
+rate 5e-8
+minpop 3000
+effect farm 0.3 river
+major
+
+tech terracing
+name terracing
+category food
+held common
+when farming rugged dense
+rate 2e-7
+minpop 2000
+effect farm 0.3 rugged
+
+tech plough
+name the plough
+category food
+held common
+when farming herds
+rate 1e-8
+minpop 1500
+effect farm 0.2
+major
+
+tech granaries
+name granaries
+category food
+held common
+needs pottery
+when farming town
+rate 3e-7
+minpop 2000
+effect stores 0.4
+
+tech tokens
+name counting tokens
+category knowledge
+held common
+needs pottery
+when farming town
+rate 1.5e-7
+minpop 3000
+effect income 0.05
+
+tech crop_rotation
+name crop rotation
+category food
+held common
+needs plough iron
+when farming
+rate 3e-9
+minpop 5000
+effect farm 0.2
+major
+
+# ------------------------------------------------------------------ materials
+
+tech copper
+name copper working
+category materials
+held common
+needs pottery
+when settled copper
+invent farming town
+boost dense 2
+rate 4e-8
+minpop 2000
+effect war 0.05
+major
+
+tech bronze
+name bronze
+category materials
+held common
+needs copper
+when producers copper tin
+invent ruled
+boost town 3
+rate 3e-8
+minpop 2000
+effect war 0.25
+effect raid 0.1
+major
+
+tech iron
+name ironworking
+category materials
+held common
+needs copper
+when producers iron forest
+invent state
+boost town 2
+rate 7e-8
+minpop 3000
+effect war 0.3
+effect farm 0.05
+major
+
+tech steel
+name steel
+category materials
+held common
+needs iron
+when iron town
+rate 2e-9
+minpop 20000
+effect war 0.2
+
+tech glass
+name glassmaking
+category materials
+held common
+needs pottery copper
+when town
+rate 1.5e-8
+minpop 10000
+effect income 0.03
+
+# ------------------------------------------------------------------ construction
+
+tech masonry
+name stone masonry
+category construction
+held common
+needs mudbrick | copper
+when farming town
+rate 1e-7
+minpop 3000
+effect defence 0.15
+
+tech walls
+name town walls
+category construction
+held common
+needs mudbrick | masonry
+when farming town
+boost raided 6
+rate 3e-8
+minpop 3000
+effect defence 0.4
+major
+
+tech arch
+name the arch
+category construction
+held common
+needs masonry
+when town
+invent kingdom
+rate 5e-9
+minpop 20000
+effect defence 0.1
+
+tech concrete
+name concrete
+category construction
+held common
+needs arch
+when town
+invent state
+rate 2e-9
+minpop 50000
+effect defence 0.1
+effect reach 0.05
+
+# ------------------------------------------------------------------ transport
+
+tech sail
+name sailing
+category transport
+held common
+needs dugout
+when coast farming
+boost town 3
+rate 2e-8
+minpop 1000
+effect sea 1.0
+effect reach 0.1 coast
+major
+
+tech outrigger
+name ocean-going outriggers
+category transport
+held common
+needs sail
+when coast farming
+rate 3e-8
+minpop 500
+effect sea 2.0
+major
+
+tech wheel
+name the wheel
+category transport
+held common
+needs plough
+when farming
+rate 1e-8
+minpop 2000
+effect reach 0.15
+major
+
+tech riding
+name horse riding
+category transport
+held common
+when horse
+rate 3e-7
+minpop 300
+effect raid 0.4
+effect reach 0.1
+major
+
+tech chariot
+name the chariot
+category military
+held common
+needs wheel riding bronze
+rate 1e-7
+minpop 5000
+effect war 0.3
+major
+
+tech composite_bow
+name the composite bow
+category military
+held common
+needs bow riding
+when herding
+rate 1e-7
+minpop 1000
+effect raid 0.2
+effect war 0.1
+
+tech roads
+name paved roads
+category transport
+held common
+needs wheel masonry
+when state
+rate 5e-8
+minpop 20000
+effect reach 0.25
+
+tech stirrup
+name the stirrup
+category military
+held common
+needs riding iron
+rate 3e-9
+minpop 1000
+effect war 0.15
+effect raid 0.2
+
+tech compass
+name the compass
+category transport
+held common
+needs sail iron
+when coast town
+rate 2e-10
+minpop 20000
+effect sea 1.0
+
+# ------------------------------------------------------------------ military
+
+tech infantry
+name drilled infantry
+category military
+held common
+needs bronze
+when state
+rate 3e-8
+minpop 20000
+effect war 0.2
+
+tech siege
+name siege engines
+category military
+held common
+needs wheel masonry
+when state
+rate 2e-8
+minpop 20000
+effect war 0.15
+
+tech gunpowder
+name gunpowder
+category military
+held common
+needs iron glass
+when state town
+rate 1e-11
+minpop 100000
+effect war 0.5
+
+# ------------------------------------------------------------------ specialist knowledge
+
+tech writing
+name writing
+category knowledge
+held scribes
+needs tokens
+when kingdom
+invent state
+rate 8e-7
+spread 0.01
+stimulus
+effect reach 0.25
+effect admin 0.5
+effect income 0.1
+major
+
+tech calendar
+name a calendar
+category knowledge
+held priests
+when farming ruled
+rate 4e-6
+spread 0.03
+effect farm 0.05
+
+tech mathematics
+name mathematics
+category knowledge
+held scribes
+needs writing
+when kingdom
+rate 1e-5
+spread 0.02
+effect admin 0.2
+effect income 0.05
+
+tech astronomy
+name astronomy
+category knowledge
+held priests
+needs calendar writing
+rate 8e-6
+spread 0.02
+
+tech law
+name written law
+category knowledge
+held scribes
+needs writing
+when kingdom
+invent state
+rate 6e-6
+spread 0.02
+effect admin 0.2
+major
+
+tech bureaucracy
+name a bureaucracy
+category knowledge
+held scribes
+needs writing mathematics
+when state
+rate 4e-6
+spread 0.01
+effect reach 0.2
+effect admin 0.3
+major
+
+tech coinage
+name coinage
+category knowledge
+held scribes
+needs writing bronze | writing iron
+when state town
+rate 1e-6
+spread 0.03
+effect income 0.2
+major
+
+tech medicine
+name learned medicine
+category knowledge
+held priests
+needs writing
+rate 4e-6
+spread 0.02
+
+tech paper
+name paper
+category knowledge
+held scribes
+needs writing weaving
+when state
+rate 2e-7
+spread 0.02
+effect admin 0.1
+major
+
+tech printing
+name printing
+category knowledge
+held scribes
+needs paper iron
+when state
+rate 2e-8
+spread 0.02
+effect admin 0.2
+major

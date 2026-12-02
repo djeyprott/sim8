@@ -37,7 +37,7 @@ using namespace sim8;
 
 namespace {
 
-struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; int8_t staple; uint64_t known; uint32_t language; };
+struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; int8_t staple; uint64_t known; uint32_t language; uint64_t tech; };
 
 // The chronicle grows to megabytes; it is shared between snapshots and refreshed at most twice a second.
 struct ChronicleData {
@@ -62,6 +62,11 @@ struct Snapshot {
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
     std::vector<Relation> relations;
+    std::vector<uint64_t> culture_tech;
+    std::vector<uint8_t> org_tech;
+    std::vector<uint32_t> org_script;
+    std::vector<Script> scripts;
+    std::vector<uint32_t> tech_first;
     uint64_t seed = 0;
     size_t cultures = 0;
     GlobalClimate global;
@@ -175,9 +180,13 @@ private:
         const Groups& g = st.groups;
         s->groups.reserve(s->stats.groups);
         for (size_t i = 0; i < g.slots(); ++i)
-            if (g.pop[i] > 0)
+            if (g.pop[i] > 0) {
+                uint64_t tm = 0;   // what the group knows (well enough to count)
+                for (int k = 0; k < kMaxCommonTech && i * kMaxCommonTech + k < g.tech.size(); ++k)
+                    if (g.tech[i * kMaxCommonTech + k] >= 64) tm |= 1ull << k;
                 s->groups.push_back({g.cell[i], g.culture[i], g.pop[i], g.stores[i], g.stress[i], g.livelihood[i],
-                                     g.staple[i], g.known[i], g.language[i]});
+                                     g.staple[i], g.known[i], g.language[i], tm});
+            }
         // Way of life and main crop of the most people in each cell.
         s->map.livelihood.assign(world_n_, 255);
         s->map.staple.assign(world_n_, -1);
@@ -204,8 +213,31 @@ private:
         s->figures = st.figures;
         s->orgs = st.orgs;
         s->relations = st.relations;
+        s->culture_tech = st.culture_tech;
+        s->org_tech = st.org_tech;
+        s->org_script = st.org_script;
+        s->scripts = st.scripts;
+        s->tech_first = st.tech_first;
         s->map.owner = st.cell_owner;
         s->map.control = st.cell_control;
+        {   // Metal ages per cell, and which realms write.
+            const TechTable& T = techs();
+            const int cu = T.copper >= 0 ? T[size_t(T.copper)].slot : -1, br = T.bronze >= 0 ? T[size_t(T.bronze)].slot : -1,
+                      fe = T.iron >= 0 ? T[size_t(T.iron)].slot : -1;
+            s->map.age.assign(world_n_, 255);
+            std::vector<float> most(world_n_, 0.0f);
+            for (const GroupRow& r : s->groups)
+                if (r.pop > most[r.cell]) {
+                    most[r.cell] = r.pop;
+                    s->map.age[r.cell] = fe >= 0 && (r.tech >> fe & 1) ? 3 : br >= 0 && (r.tech >> br & 1) ? 2 : cu >= 0 && (r.tech >> cu & 1) ? 1 : 0;
+                }
+            s->map.literate.assign(st.polities.size(), 0);
+            const int ws = T.writing >= 0 ? T[size_t(T.writing)].slot : -1;
+            for (size_t o = 0; o < st.orgs.size() && ws >= 0; ++o)
+                if (st.orgs[o].ended == kAlive && st.orgs[o].polity && o * kMaxSpecialTech + size_t(ws) < st.org_tech.size() &&
+                    st.org_tech[o * kMaxSpecialTech + size_t(ws)] >= 64)
+                    s->map.literate[st.orgs[o].polity - 1] = 1;
+        }
         s->map.overlord.resize(st.polities.size());
         s->map.polity_pop.resize(st.polities.size());
         for (size_t p = 0; p < st.polities.size(); ++p) {
@@ -854,6 +886,19 @@ int main(int argc, char** argv) {
                     ks += species_name(w, uint32_t(std::countr_zero(m)));
                 }
                 ImGui::TextWrapped("Known here: %s", ks.empty() ? "nothing domesticated" : ks.c_str());
+                {   // Crafts and skills: what the people here know.
+                    uint64_t tm = 0;
+                    for (const GroupRow& gr : snap->groups)
+                        if (gr.cell == c) tm |= gr.tech;
+                    std::string ts;
+                    for (uint64_t m = tm; m; m &= m - 1) {
+                        const int slot = std::countr_zero(m);
+                        if (slot >= techs().common_count()) break;
+                        if (!ts.empty()) ts += ", ";
+                        ts += techs()[size_t(techs().common(slot))].name;
+                    }
+                    ImGui::TextWrapped("Skills here: %s", ts.empty() ? "nothing beyond the basics" : ts.c_str());
+                }
                 // Who rules here.
                 if (c < snap->map.owner.size() && snap->map.owner[c] && snap->map.owner[c] - 1 < snap->polities.size()) {
                     const uint32_t pid = snap->map.owner[c] - 1;
@@ -1054,6 +1099,7 @@ int main(int argc, char** argv) {
                 const ChronicleInputs in{*world, names, cd.events, cd.pool, snap->culture_list, snap->culture_traits,
                                          snap->languages, snap->changes, snap->settlements, snap->religions,
                                          snap->polities, snap->figures, snap->orgs, snap->relations,
+                                         snap->culture_tech, snap->org_tech, snap->org_script, snap->scripts, snap->tech_first,
                                          cd.entity_stats, int32_t(snap->map.year), snap->map.day, cd.version};
                 chronicle.draw(in);
             }

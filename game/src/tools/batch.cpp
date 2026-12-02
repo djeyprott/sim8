@@ -95,6 +95,9 @@ int main(int argc, char** argv) {
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
+    // Phase 8: technology.
+    std::vector<double> first_copper(seeds, 1e9), first_bronze(seeds, 1e9), first_writing(seeds, 1e9), first_iron(seeds, 1e9);
+    std::vector<double> writing_indep(seeds, 0), writing_stim(seeds, 0), island_losses(seeds, 0), all_losses(seeds, 0);
     double crisis_by_law[SL_COUNT] = {}, succ_by_law[SL_COUNT] = {};
     std::atomic<int> next{0}, done{0};
     std::mutex print_mu;
@@ -189,6 +192,39 @@ int main(int argc, char** argv) {
                         served += o.dynasties >= 2;
                     }
                 outlived[k] = lasting ? double(served) / lasting : 0;
+                {   // Technology: firsts, scripts, and losses on islands (land masses under a million km2).
+                    const TechTable& T = techs();
+                    auto first = [&](int id) { return id >= 0 && st.tech_first[size_t(id)] ? double(st.events[st.tech_first[size_t(id)] - 1].year) : 1e9; };
+                    first_copper[k] = first(T.copper);
+                    first_bronze[k] = first(T.bronze);
+                    first_writing[k] = first(T.writing);
+                    first_iron[k] = first(T.iron);
+                    for (const Script& sc : st.scripts)
+                        if (!sc.parent) (sc.stimulus ? writing_stim[k] : writing_indep[k]) += 1;
+                    std::vector<int32_t> mass(world.n, -1);
+                    std::vector<double> area;
+                    for (uint32_t c0 = 0; c0 < world.n; ++c0) {
+                        if (mass[c0] >= 0 || st.land[c0] < 0.5f) continue;
+                        const int32_t id = int32_t(area.size());
+                        area.push_back(0);
+                        std::vector<uint32_t> stack{c0};
+                        mass[c0] = id;
+                        while (!stack.empty()) {
+                            const uint32_t c = stack.back();
+                            stack.pop_back();
+                            area[size_t(id)] += world.area[c];
+                            for (int q = 0; q < world.neighbour_count(c); ++q) {
+                                const int32_t m = world.nbrs[6 * c + q];
+                                if (m >= 0 && mass[m] < 0 && st.land[m] >= 0.5f) { mass[m] = id; stack.push_back(uint32_t(m)); }
+                            }
+                        }
+                    }
+                    for (const Event& e : st.events)
+                        if (e.type == EV_TECH_LOST && (e.flags & 1)) {
+                            all_losses[k] += 1;
+                            if (e.cell < world.n && mass[e.cell] >= 0 && area[size_t(mass[e.cell])] < 1e6) island_losses[k] += 1;
+                        }
+                }
                 for (const Event& e : st.events) {
                     if (e.type == EV_COUP && !(e.flags & 1)) coups[k] += 1;
                     if ((e.type == EV_RULER && e.flags != 4) || e.type == EV_SUCCESSION_CRISIS) {
@@ -365,6 +401,28 @@ int main(int argc, char** argv) {
         check(quantile(exceptional_per_century, 0.5) >= 0.5 && quantile(exceptional_per_century, 0.5) <= 15,
               "exceptional figures are rare: 0.5-15 a century worldwide", quantile(exceptional_per_century, 0.5));
         check(quantile(living_figures, 1.0) <= 50000, "living figures stay within budget (50k)", quantile(living_figures, 1.0));
+        // Phase 8: technology (design doc tuning anchors: copper ~5000, bronze ~3300, writing ~3200, iron ~1200 BCE).
+        std::printf("\n       technology firsts (copper, bronze, writing, iron; scripts invented / after word of writing; losses for want of people, on islands):\n");
+        auto yr = [](double y) { return y < 1e8 ? format_year(int64_t(y)) : std::string("not yet"); };
+        for (int k = 0; k < seeds; ++k)
+            std::printf("         seed %llu: %s, %s, %s, %s; scripts %.0f / %.0f; losses %.0f, on islands %.0f\n",
+                        (unsigned long long)(first_seed + k), yr(first_copper[k]).c_str(), yr(first_bronze[k]).c_str(),
+                        yr(first_writing[k]).c_str(), yr(first_iron[k]).c_str(), writing_indep[k], writing_stim[k], all_losses[k],
+                        island_losses[k]);
+        check(quantile(first_copper, 0.5) >= -6500 && quantile(first_copper, 0.5) <= -4000, "copper working first appears around 5000 BCE (6500-4000)",
+              quantile(first_copper, 0.5));
+        check(quantile(first_bronze, 0.5) >= -4500 && quantile(first_bronze, 0.5) <= -2500, "bronze first appears around 3300 BCE (4500-2500)",
+              quantile(first_bronze, 0.5));
+        check(quantile(first_writing, 0.5) >= -4200 && quantile(first_writing, 0.5) <= -2500, "writing first appears around 3200 BCE (4200-2500)",
+              quantile(first_writing, 0.5));
+        if (years >= 9000)
+            check(quantile(first_iron, 0.5) >= -2500 && quantile(first_iron, 0.5) <= -1000, "ironworking first appears around 1200 BCE (2500-1000)",
+                  quantile(first_iron, 0.5));
+        check(quantile(writing_indep, 0) >= 1 && quantile(writing_indep, 0.5) <= 6,
+              "writing is invented independently in a few places (1-6 by the end of the run, median)", quantile(writing_indep, 0.5));
+        int with_island = 0;
+        for (double x : island_losses) with_island += x > 0;
+        check(with_island * 2 >= seeds, "isolated islands lose technologies (in at least half the runs)", double(with_island));
     }
     std::vector<uint64_t> h = hashes;
     std::sort(h.begin(), h.end());

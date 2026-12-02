@@ -170,6 +170,9 @@ std::string NameBook::organization(uint32_t o, int32_t year) const {
         case OK_NOBLE_HOUSE: return "the house of " + n;
         case OK_WARRIOR_BAND: return "the " + n + " warband";
         case OK_PRIESTHOOD: return "the " + n + " priesthood";
+        case OK_SCRIBES:
+            if (og.hq && og.hq <= settlements_.size()) return "the scribes of " + settlement(og.hq - 1, og.culture, year);
+            return "the scribes";
         case OK_SECT: {
             // Named for its founder, as the founder was called: the name does not drift with the language.
             int32_t when = std::min(year, og.founded);

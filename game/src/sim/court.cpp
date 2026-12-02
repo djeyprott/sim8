@@ -284,8 +284,10 @@ void Simulation::dissolve_org(uint32_t o, uint32_t cause) {
         e.type = EV_ORG_DISSOLVED;
         e.culture2 = o;
         e.cause = cause;
-        log_event(e);
+        cause = log_event(e);
     }
+    org_knowledge_lost(o, cause);   // what only they knew goes with them
+    if (o >= org_members_.size()) org_members_.resize(state_.orgs.size());
     for (uint32_t f : org_members_[o])
         if (state_.figures[f].org == o + 1) {
             state_.figures[f].org = 0;
@@ -303,6 +305,8 @@ bool Simulation::merge_priesthood(uint32_t o, uint32_t polity1, uint32_t cause) 
         if (x == o || h.ended != kAlive || h.polity != polity1 || h.kind != OK_PRIESTHOOD || h.religion != og.religion) continue;
         h.wealth += og.wealth;
         h.dynasties = std::max(h.dynasties, og.dynasties);
+        merge_org_knowledge(o, x);
+        std::fill_n(&state_.org_tech[size_t(o) * kMaxSpecialTech], kMaxSpecialTech, uint8_t(0));   // carried over, not lost
         dissolve_org(o, cause);
         return true;
     }
@@ -377,7 +381,7 @@ void Simulation::orgs_year(int32_t yr) {
                 if (c < state_.cell_owner.size()) holder = state_.cell_owner[c];
             }
             if (holder && merge_priesthood(o, holder, og0.polity ? state_.polities[og0.polity - 1].cause : 0)) continue;
-            if (holder && (og0.kind == OK_PRIESTHOOD || og0.kind == OK_NOBLE_HOUSE || og0.kind == OK_SECT)) {
+            if (holder && (og0.kind == OK_PRIESTHOOD || og0.kind == OK_NOBLE_HOUSE || og0.kind == OK_SECT || og0.kind == OK_SCRIBES)) {
                 const uint32_t old = og0.polity;
                 og0.polity = holder;
                 og0.loyalty = 0.45f;
@@ -456,6 +460,10 @@ void Simulation::orgs_year(int32_t yr) {
                 break;
             case OK_HOUSEHOLD:
                 g.members = 30;
+                break;
+            case OK_SCRIBES:
+                g.members = 20.0f + po.pop * 0.0004f;
+                g.wealth += 0.02f * income;
                 break;
             default:
                 break;
@@ -837,7 +845,7 @@ void Simulation::org_decides(uint32_t o, int32_t yr) {
             if (F[rebel].frustration_ev) causes.push_back({F[rebel].frustration_ev, 0.6f});
             if (og.grievance) causes.push_back({og.grievance, 0.3f});
             const uint32_t ev = log_event(e, causes);
-            uint8_t kind = og.kind == OK_PRIESTHOOD ? OK_SECT : og.kind;
+            uint8_t kind = og.kind == OK_PRIESTHOOD ? uint8_t(OK_SECT) : og.kind;
             const uint32_t n = found_org(kind, og.polity, og.culture, rebel, og.hq, o + 1, {{ev, 1.0f}});
             Organization& a = state_.orgs[o];
             Organization& b = state_.orgs[n];

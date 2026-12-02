@@ -48,7 +48,7 @@ const char* talent_name(int t) {
 }
 
 const char* org_kind_name(uint8_t kind) {
-    static const char* k[] = {"ruling house", "warrior band", "priesthood", "noble house", "sect", "governor's household", "rebel band"};
+    static const char* k[] = {"ruling house", "warrior band", "priesthood", "noble house", "sect", "governor's household", "rebel band", "scribal college"};
     return kind < OK_COUNT ? k[kind] : "?";
 }
 
@@ -535,6 +535,7 @@ void Simulation::polity_year() {
     const int32_t yr = int32_t(year());
     if (state_.governors.size() < state_.settlements.size()) state_.governors.resize(state_.settlements.size(), 0);
     if (state_.circumscription.size() < state_.settlements.size()) state_.circumscription.resize(state_.settlements.size(), -1.0f);
+    compute_polity_mods();   // what each realm's knowledge does for it this year
     territory_year();
     economy_year(yr);
     figures_year(yr);
@@ -653,7 +654,7 @@ void Simulation::economy_year(int32_t yr) {
         const float tier = ctl >= kCoreControl ? 1.0f : ctl >= kProvinceControl ? 0.6f : 0.3f;
         income[o - 1] += cell_tilled_[c] * float(P.income_rate) * tier;
     }
-    for (uint32_t p = 0; p < np; ++p) income[p] *= state_.polities[p].tax;   // harder taxes, more taken
+    for (uint32_t p = 0; p < np; ++p) income[p] *= state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));   // harder taxes, more taken
     income_ = income;
     // Hunger in the land this year costs a ruler (unless they feed the hungry).
     std::vector<uint32_t> famine(np, 0);
@@ -703,7 +704,7 @@ void Simulation::economy_year(int32_t yr) {
         float leg_target = 0.3f + 0.25f * circ + 0.15f * cohesion;
         if (po.level == 1) leg_target -= 0.4f * (1.0f - circ);   // in open land, followers drift off
         leg_target -= 0.3f * (po.tax - 1.0f);                       // heavy taxes are resented
-        po.admin *= 0.996f;                                         // reforms wear off (half in ~170 years)
+        po.admin *= 1.0f - 0.004f / (1.0f + polity_mod(p, TE_ADMIN));   // reforms wear off (half in ~170 years; slower with records)
         if (ruler) leg_target += (float(ruler->talent[TL_CHARISMA]) / 255.0f - 0.15f) * 0.3f;
         if (po.treasury > 2.0f * income[p] && income[p] > 0) leg_target += 0.08f;
         else if (po.treasury < 0) leg_target -= 0.1f;
@@ -767,7 +768,8 @@ void Simulation::economy_year(int32_t yr) {
             }
         }
         const float admin = po.ruler ? float(state_.figures[po.ruler - 1].talent[TL_ADMIN]) : 40.0f;
-        po.reach = kLevelReach[po.level] * (0.7f + 0.6f * po.legitimacy) * (0.85f + admin / 300.0f) * (1.0f + 0.4f * po.admin);
+        po.reach = kLevelReach[po.level] * (0.7f + 0.6f * po.legitimacy) * (0.85f + admin / 300.0f) *
+                   (1.0f + 0.4f * po.admin + 0.2f * polity_mod(p, TE_ADMIN)) * (1.0f + polity_mod(p, TE_REACH));
         // Taxes weigh on the people (a little stress in the land it holds).
     }
 }
@@ -1160,9 +1162,11 @@ void Simulation::wars_year(int32_t yr) {
             if (rng.uniform() >= p) continue;
             // Battle.
             const uint32_t dr = D.ruler ? D.ruler - 1 : UINT32_MAX;
-            const float sa = A.army * (1.0f + ra.talent[TL_WAR] / 200.0f) * float(std::exp(0.3 * rng.normal()));
-            const float sd = D.army * 1.3f * (1.0f + (dr != UINT32_MAX ? F[dr].talent[TL_WAR] : 40) / 200.0f) *
+            // Arms and drill (bronze, chariots, iron) count; walls help the defender.
+            const float sa = A.army * (1.0f + ra.talent[TL_WAR] / 200.0f) * (1.0f + polity_mod(a, TE_WAR)) *
                              float(std::exp(0.3 * rng.normal()));
+            const float sd = D.army * 1.3f * (1.0f + (dr != UINT32_MAX ? F[dr].talent[TL_WAR] : 40) / 200.0f) *
+                             (1.0f + polity_mod(d, TE_WAR) + 0.5f * polity_mod(d, TE_DEFENCE)) * float(std::exp(0.3 * rng.normal()));
             const bool won = rng.uniform() < sa * sa / std::max(sa * sa + sd * sd, 1.0f);
             const float dead = 0.12f * std::min(A.army, D.army) * float(0.5 + rng.uniform());
             A.army *= won ? 0.9f : 0.7f;

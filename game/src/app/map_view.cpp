@@ -14,6 +14,7 @@ const char* map_mode_name(MapMode m) {
         case MapMode::Terrain: return "Terrain";
         case MapMode::Population: return "Population";
         case MapMode::Polities: return "Polities";
+        case MapMode::Technology: return "Technology";
         case MapMode::Cultures: return "Cultures";
         case MapMode::Languages: return "Languages";
         case MapMode::Families: return "Language families";
@@ -320,6 +321,16 @@ void MapView::cell_colours(MapMode mode, const MapData& d, std::vector<uint32_t>
                 col[c] = ctl >= 0.55f ? own : ctl >= 0.3f ? lerp(own, {0.85f, 0.85f, 0.8f}, 0.3f) : lerp(own, {0.85f, 0.85f, 0.8f}, 0.55f);
                 break;
             }
+            case MapMode::Technology: {
+                static const Rgb ages[4] = {{0.50f, 0.46f, 0.40f}, {0.78f, 0.42f, 0.22f}, {0.88f, 0.70f, 0.25f}, {0.38f, 0.48f, 0.62f}};
+                const uint8_t a = c < d.age.size() ? d.age[c] : 255;
+                if (a > 3) { col[c] = kNobody; break; }
+                col[c] = ages[a];
+                // Lands where a realm keeps writing: lighter.
+                const uint32_t o = c < d.owner.size() ? d.owner[c] : 0;
+                if (o && o - 1 < d.literate.size() && d.literate[o - 1]) col[c] = lerp(col[c], {1.0f, 1.0f, 0.95f}, 0.45f);
+                break;
+            }
             case MapMode::Cultures: {
                 uint32_t k = c < d.top_culture.size() ? d.top_culture[c] : 0xFFFFFFFFu;
                 if (k == 0xFFFFFFFFu) {
@@ -471,6 +482,16 @@ Legend map_legend(MapMode mode, const MapData& d, const World& w, const NameBook
             if (big.size() > shown) L.note += " " + std::to_string(big.size() - shown) + " smaller polities not listed.";
             break;
         }
+        case MapMode::Technology:
+            L.title = "Metals in use by the largest group in each cell";
+            sw({0.50f, 0.46f, 0.40f}, "stone");
+            sw({0.78f, 0.42f, 0.22f}, "copper");
+            sw({0.88f, 0.70f, 0.25f}, "bronze");
+            sw({0.38f, 0.48f, 0.62f}, "iron");
+            sw(lerp({0.88f, 0.70f, 0.25f}, {1.0f, 1.0f, 0.95f}, 0.45f), "lighter: held by a realm that writes");
+            sw(kNobody, "nobody");
+            L.note = "Ages are regional: they show what people know, not a date.";
+            break;
         case MapMode::Cultures:
             L.title = "Cultures";
             L.note = "Each colour is one culture (the largest in the cell).";

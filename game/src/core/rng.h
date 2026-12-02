@@ -59,6 +59,7 @@ enum SystemId : uint32_t {
     SYS_FIGURE = 16,
     SYS_DATES = 17,
     SYS_COURT = 18,
+    SYS_TECH = 19,
     SYS_TEST = 1000,
 };
 

@@ -162,6 +162,20 @@ int main(int argc, char** argv) {
     CHECK(sl < -40 && sl > -75, "sea level in 10,000 BCE %.1f m", sl);
     CHECK(std::fabs(w.sea_level_at(1950)) < 3, "sea level today %.1f m", w.sea_level_at(1950));
 
+    // --- the technology table (compiled in from data/technologies.txt)
+    {
+        const TechTable& T = techs();
+        bool ok = T.writing >= 0 && T.copper >= 0 && T.bronze >= 0 && T.iron >= 0 && T.common_count() <= kMaxCommonTech &&
+                  T.special_count() <= kMaxSpecialTech;
+        for (size_t i = 0; i < T.size(); ++i)
+            for (const auto& all : T[i].needs)
+                for (int id : all) ok = ok && id >= 0 && size_t(id) < T.size() && size_t(id) != i;
+        bool threw = false;
+        try { TechTable bad("tech x\nneeds nothing_like_this\n"); } catch (const std::exception&) { threw = true; }
+        CHECK(ok && threw, "technology table: %zu techs (%d common, %d specialist), prerequisites valid, bad data refused",
+              T.size(), T.common_count(), T.special_count());
+    }
+
     // --- determinism
     uint64_t h1 = run(w, 1, 200, 7, true), h8 = run(w, 8, 200, 7, true), h3 = run(w, 3, 200, 7, true);
     CHECK(h1 == h8 && h1 == h3, "200 years with walkers: same hash on 1, 3 and 8 threads (%016llx)",
@@ -540,6 +554,21 @@ int main(int argc, char** argv) {
         for (const Event& e : st.events)
             if (e.type == EV_RULER && (e.cell >= st.figures.size() || e.culture2 >= st.polities.size())) rulers_logged = false;
         CHECK(rulers_logged, "every new ruler in the chronicle names a real person and polity");
+        // Technology (Phase 8): knowledge sits where it should, and the chronicle names real techs and peoples.
+        {
+            const TechTable& T = techs();
+            const bool sizes = st.groups.tech.size() >= st.groups.slots() * kMaxCommonTech && st.culture_tech.size() == st.cultures.size() &&
+                               st.org_tech.size() >= st.orgs.size() * kMaxSpecialTech && st.tech_first.size() == T.size();
+            const int pot = T[size_t(T.find("pottery"))].slot;
+            size_t potters = 0;
+            for (size_t c = 0; c < st.culture_tech.size(); ++c) potters += st.culture_tech[c] >> pot & 1;
+            bool named = true;
+            for (const Event& e : st.events)
+                if ((e.type == EV_INVENTION || e.type == EV_TECH_ADOPTED || e.type == EV_TECH_LOST) &&
+                    (e.culture2 >= T.size() || e.culture >= st.cultures.size() || (e.cell2 && e.cell2 - 1 >= st.figures.size())))
+                    named = false;
+            CHECK(sizes && potters > 0 && named, "technology: knowledge stored per group, people and keeper; %zu peoples make pottery", potters);
+        }
         std::string pp = "sim8_test_polity.sav";
         sim.save(pp);
         Simulation back(w, 1, 2, earth);

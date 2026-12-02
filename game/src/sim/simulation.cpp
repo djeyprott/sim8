@@ -35,11 +35,13 @@ Simulation::Simulation(const World& world, uint64_t seed, int threads, ClimatePa
     scheduler_.add("population", Y, 0, [this] { population_year(); });
     scheduler_.add("raids", Y, 0, [this] { raids_year(); });
     scheduler_.add("polities", Y, 0, [this] { polity_year(); });
+    scheduler_.add("technology", Y, 0, [this] { tech_year(); });
     scheduler_.add("culture", 5 * Y, 0, [this] { culture_step(); });     // every 5 years
     scheduler_.add("statistics", 10 * Y, 0, [this] { stats_step(); });   // every 10 years
     climate_year();      // the climate of the first year
     population_init();   // people at 10,000 BCE
     polity_init();
+    tech_init();
 }
 
 uint32_t Simulation::log_event(const Event& e0) {
@@ -472,6 +474,14 @@ uint64_t Simulation::hash() const {
     h.vec(state_.circumscription);
     h.vec(state_.rule_years);
     h.vec(state_.relations);
+    h.vec(g.tech);
+    h.vec(state_.culture_tech);
+    h.vec(state_.culture_tech_ev);
+    h.vec(state_.org_tech);
+    h.vec(state_.org_tech_ev);
+    h.vec(state_.org_script);
+    h.vec(state_.scripts);
+    h.vec(state_.tech_first);
     if (hash_extra) hash_extra(h);
     return h.h;
 }
@@ -538,6 +548,14 @@ void Simulation::save(const std::string& path) const {
     w.put("CIRC", state_.circumscription);
     w.put("RULE", state_.rule_years);
     w.put("RELS", state_.relations);
+    w.put("GTEC", g.tech);
+    w.put("CTEC", state_.culture_tech);
+    w.put("CTEV", state_.culture_tech_ev);
+    w.put("OTEC", state_.org_tech);
+    w.put("OTEV", state_.org_tech_ev);
+    w.put("OSCR", state_.org_script);
+    w.put("SCRP", state_.scripts);
+    w.put("TFST", state_.tech_first);
     w.write(path, kSaveMagic, kSaveVersion);
 }
 
@@ -605,6 +623,14 @@ void Simulation::load(const std::string& path) {
     s.circumscription = r.get<float>("CIRC");
     s.rule_years = r.get<float>("RULE");
     s.relations = r.get<Relation>("RELS");
+    s.groups.tech = r.get<uint8_t>("GTEC");
+    s.culture_tech = r.get<uint64_t>("CTEC");
+    s.culture_tech_ev = r.get<uint32_t>("CTEV");
+    s.org_tech = r.get<uint8_t>("OTEC");
+    s.org_tech_ev = r.get<uint32_t>("OTEV");
+    s.org_script = r.get<uint32_t>("OSCR");
+    s.scripts = r.get<Script>("SCRP");
+    s.tech_first = r.get<uint32_t>("TFST");
     std::vector<double> settings = r.get<double>("CSET");
     if (settings.size() >= 2) {   // the game's climate settings travel with the save
         climate_.earth_likeness = settings[0];

@@ -67,7 +67,13 @@ enum EventType : uint16_t {
     EV_PROPHET = 46,          // cell = the prophet, culture = their people, cell2 = where
     EV_CIVIL_WAR = 47,        // culture2 = polity, cell = claimant who won, cell2 = who lost, amount = dead, flags 1 = the land split
     EV_SERVES_CONQUEROR = 48, // culture2 = organization, culture = the conquering polity, cell = its leader
-    EV_TYPE_COUNT = 49,
+    // Phase 8: technology. culture2 = the tech; amount2 = polity + 1 for specialist knowledge (0 = a people's).
+    EV_INVENTION = 49,        // culture = the people, cell = where, cell2 = inventor figure + 1 (0 = unnamed),
+                              // amount = script + 1 (writing), flags 1 = the first anywhere, 2 = after hearing of it elsewhere
+    EV_TECH_ADOPTED = 50,     // culture = the people, cell = where, amount = script + 1 (writing)
+    EV_TECH_LOST = 51,        // culture = the people, cell = where, flags 1 = too few people to keep it,
+                              // 2 = it can no longer be practised there, 4 = its keepers are gone
+    EV_TYPE_COUNT = 52,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).
