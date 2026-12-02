@@ -61,6 +61,7 @@ struct Snapshot {
     std::vector<Polity> polities;
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
+    std::vector<Relation> relations;
     uint64_t seed = 0;
     size_t cultures = 0;
     GlobalClimate global;
@@ -202,6 +203,7 @@ private:
         s->polities = st.polities;
         s->figures = st.figures;
         s->orgs = st.orgs;
+        s->relations = st.relations;
         s->map.owner = st.cell_owner;
         s->map.control = st.cell_control;
         s->map.overlord.resize(st.polities.size());
@@ -405,6 +407,7 @@ int main(int argc, char** argv) {
                            snap->religions);
             names.set_powers(&snap->polities, &snap->figures, &snap->orgs);
             names.set_events(&snap->chron->events);
+            names.set_traits(&snap->culture_traits);
             if (snap->version != drawn_version || mode != drawn_mode) {
                 map->cell_colours(mode, snap->map, cell_cols);
                 MapView::fill(map->coarse_lookup(), cell_cols, rgba);
@@ -1050,7 +1053,7 @@ int main(int argc, char** argv) {
                 const ChronicleData& cd = *snap->chron;
                 const ChronicleInputs in{*world, names, cd.events, cd.pool, snap->culture_list, snap->culture_traits,
                                          snap->languages, snap->changes, snap->settlements, snap->religions,
-                                         snap->polities, snap->figures, snap->orgs,
+                                         snap->polities, snap->figures, snap->orgs, snap->relations,
                                          cd.entity_stats, int32_t(snap->map.year), snap->map.day, cd.version};
                 chronicle.draw(in);
             }

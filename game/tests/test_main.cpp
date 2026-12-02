@@ -517,6 +517,25 @@ int main(int argc, char** argv) {
         CHECK(bad_days == 0 && before_cause == 0 && backwards == 0 && dated > 100,
               "dates: no event before a cause from the same year (%zu checked), no one dies before birth (%zu lives)",
               dated, lives);
+        // Courts (Phase 7): relationships point at real living people, officers serve live bodies, leaders lead.
+        bool rel_ok = std::is_sorted(st.relations.begin(), st.relations.end(), [](const Relation& a, const Relation& b) {
+            return a.from < b.from || (a.from == b.from && a.to < b.to);
+        });
+        std::vector<int> per(st.figures.size(), 0);
+        for (const Relation& r : st.relations) {
+            if (r.from >= st.figures.size() || r.to >= st.figures.size() || r.from == r.to || std::fabs(r.opinion) > 100.0f) rel_ok = false;
+            else if (++per[r.from] > kMaxRelations) rel_ok = false;
+        }
+        size_t orgs_alive = 0, led = 0;
+        for (const Organization& o : st.orgs) {
+            if (o.ended != kAlive || o.kind == OK_ROYAL_HOUSE || !o.polity) continue;
+            if (st.polities[o.polity - 1].flags & PF_ENDED) continue;
+            ++orgs_alive;
+            led += o.leader && st.figures[o.leader - 1].died == kAlive;
+        }
+        CHECK(rel_ok && orgs_alive > 0 && led + 2 >= orgs_alive,
+              "courts: %zu relationships in order and capped; %zu of %zu standing organizations have a living leader",
+              st.relations.size(), led, orgs_alive);
         bool rulers_logged = true;
         for (const Event& e : st.events)
             if (e.type == EV_RULER && (e.cell >= st.figures.size() || e.culture2 >= st.polities.size())) rulers_logged = false;

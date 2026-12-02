@@ -25,7 +25,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 8;
+constexpr uint32_t kSaveVersion = 9;
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -73,7 +73,7 @@ struct PolityParams {
     double tribute_share = 0.3;       // of a tributary's income
     double war_rate = 0.02;          // per neighbouring pair per year, before modifiers
     double breakaway_rate = 0.004;    // per governor per year, before modifiers
-    double coup_rate = 0.04;          // per organization per year, before modifiers
+    double coup_rate = 0.02;          // per organization per year, before modifiers
     double kingdom_tradition = 250;   // years of rule at the capital before a kingdom can form
     double state_tradition = 3000;    // ... and a state (kingdoms add two a year, chiefdoms one)
     double tradition_decay = 0.9995;  // per year where no one rules firmly (half-life ~1,400 years)
@@ -254,6 +254,7 @@ struct SimState {
     std::vector<uint32_t> governors;                  // per settlement: figure + 1
     std::vector<float> circumscription;               // per settlement: how hemmed-in (0..1), -1 = not measured
     std::vector<float> rule_years;                    // per cell: tradition of rule (years held firmly, fading slowly)
+    std::vector<Relation> relations;                  // what figures think of each other, sorted by (from, to)
 };
 
 class Simulation {
@@ -290,6 +291,8 @@ public:
     const PolityParams& polity_params() const { return pol_; }
     // Children of a figure (by either parent), oldest first.
     std::vector<uint32_t> children_of(uint32_t f) const;
+    // What one figure thinks of another (-100..100; 0 when they have no feelings either way).
+    float opinion(uint32_t from, uint32_t to) const;
     size_t live_groups() const;
 
     Lexicon lexicon() const { return Lexicon(state_.seed, &state_.languages, &state_.sound_changes); }
@@ -348,6 +351,25 @@ private:
                         std::vector<CauseLink> causes, uint8_t level);
     uint32_t new_org(uint8_t kind, uint32_t polity, uint32_t leader, uint32_t cause);
     void give_family(uint32_t figure);
+    // Courts (court.cpp), every year
+    void court_year(int32_t yr);
+    void orgs_year(int32_t yr);
+    void elites_year(uint32_t p, int32_t yr);
+    void ruler_decides(uint32_t p, int32_t yr);
+    void court_feelings(uint32_t p);
+    void org_decides(uint32_t o, int32_t yr);
+    void prophets_year(int32_t yr);
+    void relate(uint32_t from, uint32_t to, float delta, uint32_t cause);
+    void frustrate(uint32_t f, float amount, uint32_t cause);
+    void frighten(uint32_t f, float amount, uint32_t cause);
+    void index_members();
+    uint32_t add_officer(uint32_t org, uint8_t rank);
+    void org_succession(uint32_t org, uint32_t cause);
+    uint32_t found_org(uint8_t kind, uint32_t polity1, uint32_t culture, uint32_t leader, uint32_t hq1, uint32_t parent1,
+                       std::vector<CauseLink> causes);
+    void dynasty_changed(uint32_t p);
+    bool merge_priesthood(uint32_t o, uint32_t polity1, uint32_t cause);
+    void dissolve_org(uint32_t org, uint32_t cause);
     void set_ruler(uint32_t p, uint32_t f, uint8_t how, uint32_t cause);
     void figure_dies(uint32_t f, uint8_t how, uint32_t cause);
     void succession(uint32_t p, uint32_t cause);
@@ -386,6 +408,8 @@ private:
     std::vector<float> cell_people_, cell_tilled_;   // per cell: people; farmers and herders
     std::vector<float> dist_;             // territory search
     std::vector<uint32_t> touched_;
+    std::vector<float> income_;           // per polity: this year's take (rebuilt by economy_year)
+    std::vector<std::vector<uint32_t>> org_members_;   // per organization: its living members (rebuilt when needed)
 };
 
 }  // namespace sim8

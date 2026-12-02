@@ -471,6 +471,7 @@ uint64_t Simulation::hash() const {
     h.vec(state_.governors);
     h.vec(state_.circumscription);
     h.vec(state_.rule_years);
+    h.vec(state_.relations);
     if (hash_extra) hash_extra(h);
     return h.h;
 }
@@ -536,6 +537,7 @@ void Simulation::save(const std::string& path) const {
     w.put("GOVS", state_.governors);
     w.put("CIRC", state_.circumscription);
     w.put("RULE", state_.rule_years);
+    w.put("RELS", state_.relations);
     w.write(path, kSaveMagic, kSaveVersion);
 }
 
@@ -602,6 +604,7 @@ void Simulation::load(const std::string& path) {
     s.governors = r.get<uint32_t>("GOVS");
     s.circumscription = r.get<float>("CIRC");
     s.rule_years = r.get<float>("RULE");
+    s.relations = r.get<Relation>("RELS");
     std::vector<double> settings = r.get<double>("CSET");
     if (settings.size() >= 2) {   // the game's climate settings travel with the save
         climate_.earth_likeness = settings[0];

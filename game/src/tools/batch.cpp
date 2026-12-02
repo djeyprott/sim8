@@ -93,6 +93,9 @@ int main(int argc, char** argv) {
     std::vector<double> first_state(seeds, 1e9), first_state_circ(seeds, -1), states_fallen(seeds, 0), violent(seeds, 0),
         reign(seeds, 0), crises(seeds, 0), ruled_share(seeds, 0), largest_lat(seeds, 0), largest_lon(seeds, 0);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
+    // Phase 7: courts.
+    std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
+    double crisis_by_law[SL_COUNT] = {}, succ_by_law[SL_COUNT] = {};
     std::atomic<int> next{0}, done{0};
     std::mutex print_mu;
     auto worker = [&] {
@@ -169,6 +172,30 @@ int main(int argc, char** argv) {
                     }
                 }
                 ruled_share[k] = ruled / std::max(1.0, rows[k].back().stats.world);
+                int lf = 0, ex = 0;
+                for (const Figure& f : st.figures) {
+                    lf += f.died == kAlive;
+                    ex += f.exceptional != EX_NONE;
+                }
+                living_figures[k] = lf;
+                const double span = std::max(1.0, double(sim.year()) - double(first_state[k] < 1e8 ? first_state[k] : sim.year() - 1));
+                exceptional_per_century[k] = 100.0 * ex / std::max(span, 100.0);
+                int lasting = 0, served = 0;
+                for (const Organization& o : st.orgs)
+                    if (o.kind == OK_PRIESTHOOD || o.kind == OK_NOBLE_HOUSE) {
+                        const int32_t end = o.ended == kAlive ? int32_t(sim.year()) : o.ended;
+                        if (end - o.founded < 100) continue;
+                        ++lasting;
+                        served += o.dynasties >= 2;
+                    }
+                outlived[k] = lasting ? double(served) / lasting : 0;
+                for (const Event& e : st.events) {
+                    if (e.type == EV_COUP && !(e.flags & 1)) coups[k] += 1;
+                    if ((e.type == EV_RULER && e.flags != 4) || e.type == EV_SUCCESSION_CRISIS) {
+                        const uint8_t law = st.polities[e.culture2].law;
+                        if (law < SL_COUNT) (e.type == EV_RULER ? succ_by_law : crisis_by_law)[law] += 1;
+                    }
+                }
             }
             for (const Row& r : rows[k]) {
                 double share = r.stats.farmers_by_continent[CT_EUROPE] / std::max(1.0, r.stats.by_continent[CT_EUROPE]);
@@ -324,6 +351,20 @@ int main(int argc, char** argv) {
         check(quantile(reign, 0.5) >= 10 && quantile(reign, 0.5) <= 30, "median reign 10-30 years", quantile(reign, 0.5));
         check(quantile(crises, 0.5) >= 0.05 && quantile(crises, 0.5) <= 0.35, "succession crises: 5-35% of successions",
               quantile(crises, 0.5));
+        // Phase 7: courts.
+        std::printf("\n       succession crises by law:");
+        for (int l = 0; l < SL_COUNT; ++l)
+            std::printf("  %s %.0f%% (%.0f)", succession_law_name(uint8_t(l)), 100.0 * crisis_by_law[l] / std::max(1.0, succ_by_law[l]),
+                        succ_by_law[l]);
+        std::printf("\n       successful coups per run: median %.0f\n", quantile(coups, 0.5));
+        const double tan = crisis_by_law[SL_TANISTRY] / std::max(1.0, succ_by_law[SL_TANISTRY]);
+        const double eld = crisis_by_law[SL_ELDEST_SON] / std::max(1.0, succ_by_law[SL_ELDEST_SON]);
+        check(tan > eld, "the strongest-kinsman law brings more crises than eldest-son inheritance", tan - eld);
+        check(quantile(outlived, 0.5) >= 0.3, "priesthoods and noble houses outlive dynasties (lasting ones serving 2+ ruling houses)",
+              quantile(outlived, 0.5));
+        check(quantile(exceptional_per_century, 0.5) >= 0.5 && quantile(exceptional_per_century, 0.5) <= 15,
+              "exceptional figures are rare: 0.5-15 a century worldwide", quantile(exceptional_per_century, 0.5));
+        check(quantile(living_figures, 1.0) <= 50000, "living figures stay within budget (50k)", quantile(living_figures, 1.0));
     }
     std::vector<uint64_t> h = hashes;
     std::sort(h.begin(), h.end());

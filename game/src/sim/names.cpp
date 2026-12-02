@@ -16,6 +16,7 @@ NameBook::NameBook(const Simulation& sim)
                sim.state().settlements, sim.state().religions) {
     set_powers(&sim.state().polities, &sim.state().figures, &sim.state().orgs);
     set_events(&sim.state().events);
+    set_traits(&sim.state().culture_traits);
 }
 
 std::string NameBook::culture(uint32_t c, int32_t year) const {
@@ -165,11 +166,33 @@ std::string NameBook::organization(uint32_t o, int32_t year) const {
     const uint32_t l = og.culture < cultures_.size() ? cultures_[og.culture].language : 0;
     const std::string n = lex_.name(l, og.name_a, og.name_b, year);
     switch (og.kind) {
-        case OK_ROYAL_HOUSE: return "the house of " + n;
+        case OK_ROYAL_HOUSE:
+        case OK_NOBLE_HOUSE: return "the house of " + n;
         case OK_WARRIOR_BAND: return "the " + n + " warband";
         case OK_PRIESTHOOD: return "the " + n + " priesthood";
+        case OK_SECT: {
+            // Named for its founder, as the founder was called: the name does not drift with the language.
+            int32_t when = std::min(year, og.founded);
+            if (figures_ && og.founder && og.founder <= figures_->size()) when = std::min(year, (*figures_)[og.founder - 1].born + 20);
+            return "the followers of " + lex_.name(l, og.name_a, C_COUNT, when);
+        }
+        case OK_HOUSEHOLD: return "the household of " + n;
+        case OK_REBELS: return "the " + n + " rebels";
         default: return n;
     }
+}
+
+std::string NameBook::figure_full(uint32_t f) const {
+    // Naming customs: a father's (or mother's) name where descent counts; a house name where kin does.
+    if (!figures_ || f >= figures_->size()) return "?";
+    const Figure& fg = (*figures_)[f];
+    std::string s = figure(f);
+    const float* t = traits_ && size_t(fg.culture + 1) * kTraits <= traits_->size() ? &(*traits_)[size_t(fg.culture) * kTraits] : nullptr;
+    const bool matri = t && t[T_DESCENT] < -0.3f;
+    const uint32_t parent = matri ? fg.mother : fg.father;
+    if (parent && (!t || t[T_KINSHIP] < 0.4f)) s += std::string(fg.sex ? ", daughter of " : ", son of ") + figure(parent - 1);
+    else if (fg.house && orgs_ && fg.house - 1 < orgs_->size()) s += ", of " + organization(fg.house - 1);
+    return s;
 }
 
 }  // namespace sim8

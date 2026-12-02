@@ -7,8 +7,9 @@ resources; procedural peoples, languages, religions, states and historical figur
 - **Design:** [docs/design.md](docs/design.md): every system, decision and the build plan.
 - **Baking tools:** [bake/](bake/): Python tools that turn real-world data into the
   game's binary world file (`.s8w`).
-- **Game:** [game/](game/): C++ with Dear ImGui. Phases 0 to 6 are done: engine, map viewer,
-  random climate, foragers, farming, cultures and languages, the chronicle, and raids, rulers and the first states. Windows builds are in the
+- **Game:** [game/](game/): C++ with Dear ImGui. Phases 0 to 7 are done: engine, map viewer,
+  random climate, foragers, farming, cultures and languages, the chronicle, raids, rulers and the first states,
+  and courts and organizations. Windows builds are in the
   [`game-latest` release](https://github.com/djeyprott/sim8/releases/tag/game-latest).
 
 ## Baking a world
@@ -133,4 +134,13 @@ Output is deterministic for a given frequency, seed, rotation count and raster.
 
   ![Polities in 2000 BCE: along the Nile, Mesopotamia, the Indus, the Ganges, China, the Sahel and the Niger](docs/images/app_phase6_polities.png)
 
-- Next: Phase 7, figures and organizations in depth; Phase 8, technology.
+- Game Phase 7: courts and organizations. People like and resent each other for reasons the chronicle can
+  show, and carry thwarted ambition and fear. Warbands, priesthoods, noble houses, sects and governors'
+  households have leaders, officers, power, loyalty and grievances; they back claimants in succession wars,
+  plot coups, split, get banned, and outlive the dynasties they serve. Rulers build monuments, reform, raise
+  taxes, execute and dismiss; too many elites for too few offices strains the treasury. Prophets and other
+  exceptional figures turn up about six times a century.
+
+  ![A chief's page: a warband leader who lost a civil war for a kingdom's throne and broke away with a chiefdom of his own](docs/images/app_phase7_figure.png)
+
+- Next: Phase 8, technology.

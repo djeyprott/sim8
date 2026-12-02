@@ -1,7 +1,7 @@
 # sim8 game (C++)
 
-Phases 0 to 6 of the build plan: the engine skeleton, the world-file loader, the random climate,
-forager population and migration, farming, herding and settlements, cultures and languages, the chronicle, raids and polities, and the app.
+Phases 0 to 7 of the build plan: the engine skeleton, the world-file loader, the random climate,
+forager population and migration, farming, herding and settlements, cultures and languages, the chronicle, raids and polities, courts and organizations, and the app.
 
 | Path | What it is |
 |---|---|
@@ -20,6 +20,7 @@ forager population and migration, farming, herding and settlements, cultures and
 | `src/sim/names.*` | Names with meanings for cultures, languages, families, settlements and gods |
 | `src/sim/events.*` | Event records and their descriptions |
 | `src/sim/polity.h`, `polity.cpp` | Polities, figures, organizations: formation, control, economy, succession, wars, breakaways |
+| `src/sim/court.cpp` | Relationships, ambition and fear, organizations' leaders and officers, elites and offices, rulers' and organizations' decisions, prophets |
 | `src/sim/conflict.cpp` | Raids, grudges and feuds between peoples |
 | `src/sim/chronicle.*` | Participants, causes, the consequences and entity → events indices |
 | `src/sim/stats.*` | Totals by continent for reports |

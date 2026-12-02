@@ -26,6 +26,7 @@ struct ChronicleInputs {
     const std::vector<Polity>& polities;
     const std::vector<Figure>& figures;
     const std::vector<Organization>& orgs;
+    const std::vector<Relation>& relations;
     const std::vector<EntityStat>& entity_stats;
     int32_t now;        // current year
     int day;            // and day of the year

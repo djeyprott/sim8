@@ -27,9 +27,10 @@ std::string people(float n) {
     return b;
 }
 
-constexpr const char* kListKinds[] = {"Polities", "Rulers", "Cultures", "Settlements", "Languages", "Families", "Religions"};
-constexpr uint8_t kListTypes[] = {ET_POLITY, ET_FIGURE, ET_CULTURE, ET_SETTLEMENT, ET_LANGUAGE, ET_FAMILY, ET_RELIGION};
-constexpr int kListCount = 7;
+constexpr const char* kListKinds[] = {"Polities", "Rulers", "Notable people", "Organizations", "Cultures", "Settlements",
+                                      "Languages", "Families", "Religions"};
+constexpr uint8_t kListTypes[] = {ET_POLITY, ET_FIGURE, ET_FIGURE, ET_ORG, ET_CULTURE, ET_SETTLEMENT, ET_LANGUAGE, ET_FAMILY, ET_RELIGION};
+constexpr int kListCount = 9;
 
 }  // namespace
 
@@ -137,7 +138,7 @@ void ChronicleView::draw(const ChronicleInputs& in) {
     ImGui::TextDisabled("%zu events, %zu cultures, %zu languages, %zu settlements", in.events.size(), in.cultures.size(),
                         in.languages.size(), in.settlements.size());
 
-    const float list_w = std::max(220.0f, ImGui::GetContentRegionAvail().x * 0.3f);
+    const float list_w = std::max(300.0f, ImGui::GetContentRegionAvail().x * 0.3f);
     ImGui::BeginChild("chron_list", ImVec2(list_w, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX);
     draw_list(in);
     ImGui::EndChild();
@@ -180,9 +181,22 @@ void ChronicleView::draw_list(const ChronicleInputs& in) {
                     add(p, (po.flags & PF_ENDED) ? -po.peak_pop : po.pop, in.names.polity_title(p));
                 }
                 break;
-            case ET_FIGURE:   // everyone who ever ruled, by the people they ruled at the end (or at most)
+            case ET_ORG:   // every organization but the ruling families, by members
+                for (uint32_t o = 0; o < in.orgs.size(); ++o) {
+                    const Organization& og = in.orgs[o];
+                    if (og.kind == OK_ROYAL_HOUSE) continue;
+                    add(o, og.ended == kAlive ? std::max(og.members, 1.0f) : -std::max(og.members, 1.0f), org_kind_name(og.kind));
+                }
+                break;
+            case ET_FIGURE:   // everyone who ever ruled (or, for "Notable people", the exceptional)
                 for (uint32_t f = 0; f < in.figures.size(); ++f) {
                     const Figure& fg = in.figures[f];
+                    if (list_kind_ == 2) {
+                        if (!fg.exceptional) continue;
+                        const float newest = float(fg.born - kStartYear + 1);   // newest first; the dead greyed
+                        add(f, fg.died == kAlive ? newest : -newest, exceptional_name(fg.exceptional));
+                        continue;
+                    }
                     if (fg.role != FR_RULER && fg.role != FR_FORMER_RULER) continue;
                     const float sz = fg.polity && fg.polity - 1 < in.polities.size() ? in.polities[fg.polity - 1].peak_pop : 1.0f;
                     add(f, fg.died == kAlive && fg.role == FR_RULER ? sz : -sz,
@@ -235,8 +249,23 @@ void ChronicleView::draw_list(const ChronicleInputs& in) {
             if (gone) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
             ImGui::PushID(r);
             const bool sel = has_page_ && !cur_.is_event && cur_.entity == it.ref;
-            const std::string line = it.label + "  " + (it.size != 0 ? people(std::fabs(it.size)) : std::string());
-            if (ImGui::Selectable(line.c_str(), sel)) open_entity(it.ref);
+            // The count sits at the right edge, so a long name cannot push it out of view.
+            const std::string count = it.size != 0 ? people(std::fabs(it.size)) : std::string();
+            const float cw = count.empty() ? 0.0f : ImGui::CalcTextSize(count.c_str()).x;
+            const float x0 = ImGui::GetCursorPosX();
+            const float right = x0 + ImGui::GetContentRegionAvail().x;
+            if (ImGui::Selectable(("##row" + std::to_string(r)).c_str(), sel)) open_entity(it.ref);
+            ImGui::SameLine();
+            ImGui::SetCursorPosX(x0);
+            ImGui::PushClipRect(ImGui::GetCursorScreenPos(),
+                                ImVec2(ImGui::GetWindowPos().x + right - cw - 8.0f - ImGui::GetScrollX(), ImGui::GetCursorScreenPos().y + ImGui::GetTextLineHeight()), true);
+            ImGui::TextUnformatted(it.label.c_str());
+            ImGui::PopClipRect();
+            if (!count.empty()) {
+                ImGui::SameLine();
+                ImGui::SetCursorPosX(right - cw);
+                ImGui::TextUnformatted(count.c_str());
+            }
             ImGui::PopID();
             if (gone) ImGui::PopStyleColor();
         }
@@ -635,6 +664,12 @@ void ChronicleView::draw_polity(const ChronicleInputs& in, uint32_t p) {
         ImGui::Text("%s people in %u cells (%.0fk km2); at most %s", people(po.pop).c_str(), po.cells, po.area / 1000.0f,
                     people(po.peak_pop).c_str());
         ImGui::Text("Legitimacy %.2f · %.0f warriors · stores %.0f", po.legitimacy, po.army, po.treasury);
+        if (po.level >= 2) {
+            const float offices = 20.0f * po.level * (1.0f + po.cells / 10.0f);
+            ImGui::Text("%.0f people of rank for %.0f offices%s · taxes %s · administration %.0f%%", po.elites, offices,
+                        po.elites > 1.3f * offices ? " (too many: the disappointed turn against the throne)" : "",
+                        po.tax > 1.05f ? "heavy" : "customary", po.admin * 100.0f);
+        }
         if (po.ruler) {
             ImGui::TextUnformatted("Ruler:");
             ImGui::SameLine();
@@ -711,9 +746,10 @@ void ChronicleView::draw_polity(const ChronicleInputs& in, uint32_t p) {
 void ChronicleView::draw_figure(const ChronicleInputs& in, uint32_t f) {
     if (f >= in.figures.size()) return;
     const Figure& fg = in.figures[f];
-    ImGui::Text("%s", in.names.figure(f).c_str());
+    ImGui::Text("%s", in.names.figure_full(f).c_str());
     ImGui::SameLine();
-    ImGui::TextDisabled("\"%s\" · %s", in.names.figure_meaning(f).c_str(), fg.sex ? "woman" : "man");
+    ImGui::TextDisabled("\"%s\" · %s%s%s", in.names.figure_meaning(f).c_str(), fg.sex ? "woman" : "man",
+                        fg.exceptional ? " · " : "", fg.exceptional ? exceptional_name(fg.exceptional) : "");
     // Age in whole years, counting the birthday.
     auto age_at = [&](int32_t y, int d) { return int(y - fg.born) - (d < fg.born_day ? 1 : 0); };
     if (fg.died == kAlive)
@@ -742,7 +778,82 @@ void ChronicleView::draw_figure(const ChronicleInputs& in, uint32_t f) {
         ImGui::SameLine();
         entity_link(in, {ET_POLITY, fg.polity - 1});
     }
-    ImGui::SeparatorText("Family");
+    if (fg.org && fg.org - 1 < in.orgs.size()) {
+        static const char* ranks[] = {"member of", "officer of", "deputy of", "leader of"};
+        ImGui::Text("%s", ranks[std::min<int>(fg.rank, 3)]);
+        ImGui::SameLine();
+        entity_link(in, {ET_ORG, fg.org - 1});
+    }
+    // What drives them now (state, not history: it changes as the years pass).
+    if (fg.died == kAlive && (fg.frustration > 0.05f || fg.fear > 0.05f)) {
+        ImGui::SeparatorText("On their mind");
+        if (fg.frustration > 0.05f) {
+            ImGui::Text("Thwarted ambition %.0f%%", fg.frustration * 100.0f);
+            if (fg.frustration_ev) {
+                ImGui::SameLine();
+                ImGui::TextUnformatted("since");
+                ImGui::SameLine();
+                event_link(in, fg.frustration_ev - 1);
+            }
+        }
+        if (fg.fear > 0.05f) {
+            ImGui::Text("Fear %.0f%%", fg.fear * 100.0f);
+            if (fg.fear_ev) {
+                ImGui::SameLine();
+                ImGui::TextUnformatted("since");
+                ImGui::SameLine();
+                event_link(in, fg.fear_ev - 1);
+            }
+        }
+    }
+    {   // Relationships, both ways.
+        std::vector<const Relation*> mine, theirs;
+        for (const Relation& r : in.relations) {
+            if (r.from == f) mine.push_back(&r);
+            else if (r.to == f) theirs.push_back(&r);
+        }
+        auto by_strength = [](const Relation* a, const Relation* b) { return std::fabs(a->opinion) > std::fabs(b->opinion); };
+        std::sort(mine.begin(), mine.end(), by_strength);
+        std::sort(theirs.begin(), theirs.end(), by_strength);
+        auto feeling = [](float op) {
+            return op >= 60    ? "loves"
+                   : op >= 25  ? "likes"
+                   : op >= 8   ? "thinks well of"
+                   : op > -8   ? "is indifferent to"
+                   : op > -25  ? "distrusts"
+                   : op > -60  ? "dislikes"
+                               : "hates";
+        };
+        auto faint = [](const Relation* r) { return std::fabs(r->opinion) < 5.0f; };
+        mine.erase(std::remove_if(mine.begin(), mine.end(), faint), mine.end());
+        theirs.erase(std::remove_if(theirs.begin(), theirs.end(), faint), theirs.end());
+        auto row = [&](const Relation* r, uint32_t other, bool outward) {
+            if (outward) {
+                ImGui::Text("%s", feeling(r->opinion));
+                ImGui::SameLine(ImGui::CalcTextSize("is indifferent to").x + 20.0f);
+            }
+            entity_link(in, {ET_FIGURE, other});
+            if (!outward) {
+                ImGui::SameLine();
+                ImGui::Text("%s them", feeling(r->opinion));
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("(%+.0f)", r->opinion);
+            if (r->cause) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("because");
+                ImGui::SameLine();
+                event_link(in, r->cause - 1);
+            }
+        };
+        if (!mine.empty() || !theirs.empty()) ImGui::SeparatorText("Relationships");
+        for (size_t k = 0; k < mine.size() && k < 16; ++k) row(mine[k], mine[k]->to, true);
+        for (size_t k = 0; k < theirs.size() && k < 16; ++k) row(theirs[k], theirs[k]->from, false);
+    }
+    std::vector<uint32_t> kids;
+    for (uint32_t k = f + 1; k < in.figures.size(); ++k)
+        if (in.figures[k].father == f + 1 || in.figures[k].mother == f + 1) kids.push_back(k);
+    if (fg.father || fg.mother || fg.spouse || !kids.empty()) ImGui::SeparatorText("Family");
     auto kin = [&](const char* label, uint32_t k1) {
         if (!k1) return;
         ImGui::TextUnformatted(label);
@@ -752,9 +863,6 @@ void ChronicleView::draw_figure(const ChronicleInputs& in, uint32_t f) {
     kin("Father", fg.father);
     kin("Mother", fg.mother);
     kin(fg.sex ? "Husband" : "Wife", fg.spouse);
-    std::vector<uint32_t> kids;
-    for (uint32_t k = f + 1; k < in.figures.size(); ++k)
-        if (in.figures[k].father == f + 1 || in.figures[k].mother == f + 1) kids.push_back(k);
     for (uint32_t k : kids) {
         ImGui::TextUnformatted(in.figures[k].sex ? "Daughter" : "Son");
         ImGui::SameLine(90);
@@ -806,8 +914,52 @@ void ChronicleView::draw_org(const ChronicleInputs& in, uint32_t o) {
         ImGui::SameLine();
         entity_link(in, {ET_POLITY, og.polity - 1});
     }
-    if (og.kind != OK_ROYAL_HOUSE) ImGui::Text("Power %.2f · loyalty to the ruler %.2f", og.power, og.loyalty);
-    if (og.kind == OK_ROYAL_HOUSE) {
+    if (og.hq && og.hq - 1 < in.settlements.size()) {
+        ImGui::TextUnformatted("Seat:");
+        ImGui::SameLine();
+        entity_link(in, {ET_SETTLEMENT, og.hq - 1});
+    }
+    if (og.parent) {
+        ImGui::TextUnformatted("Split from");
+        ImGui::SameLine();
+        entity_link(in, {ET_ORG, og.parent - 1});
+    }
+    if (og.kind != OK_ROYAL_HOUSE) {
+        ImGui::Text("%s · leaders %s · %.0f members · wealth %.0f", org_status_name(og.status), org_rule_name(og.rule), og.members,
+                    og.wealth);
+        ImGui::Text("Power %.2f · loyalty to the ruler %.2f · cohesion %.2f · has served %u ruling houses", og.power, og.loyalty,
+                    og.cohesion, og.dynasties);
+        if (og.grievance) {
+            ImGui::TextUnformatted("Grievance:");
+            ImGui::SameLine();
+            event_link(in, og.grievance - 1);
+        }
+        static const char* wants[] = {"wealth", "influence", "piety", "independence"};
+        std::string agenda;
+        for (int k = 0; k < kAgenda; ++k)
+            if (og.agenda[k] > 30) agenda += std::string(agenda.empty() ? "" : ", ") + wants[k];
+        if (!agenda.empty()) ImGui::Text("Wants %s", agenda.c_str());
+        // Officers.
+        bool any = false;
+        static const char* ranks[] = {"member", "officer", "deputy", "leader"};
+        for (uint32_t f = 0; f < in.figures.size(); ++f) {
+            const Figure& x = in.figures[f];
+            if (x.org != o + 1 || x.died != kAlive) continue;
+            if (!any) ImGui::SeparatorText("Officers");
+            any = true;
+            ImGui::TextDisabled("%-8s", ranks[std::min<int>(x.rank, 3)]);
+            ImGui::SameLine(90);
+            entity_link(in, {ET_FIGURE, f});
+        }
+        std::vector<uint32_t> splinters;
+        for (uint32_t x = 0; x < in.orgs.size(); ++x)
+            if (in.orgs[x].parent == o + 1) splinters.push_back(x);
+        if (!splinters.empty()) {
+            ImGui::SeparatorText("Split off from it");
+            for (uint32_t x : splinters) entity_link(in, {ET_ORG, x});
+        }
+    }
+    if (og.kind == OK_ROYAL_HOUSE || og.kind == OK_NOBLE_HOUSE) {
         ImGui::SeparatorText("Members");
         int n = 0;
         for (uint32_t f = 0; f < in.figures.size() && n < 120; ++f)

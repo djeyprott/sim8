@@ -46,6 +46,20 @@ const char* event_type_name(uint16_t type) {
         case EV_MARRIAGE: return "Royal marriage";
         case EV_ORG_FOUNDED: return "Organization founded";
         case EV_FISCAL_CRISIS: return "Fiscal crisis";
+        case EV_MONUMENT: return "Monument";
+        case EV_REFORM: return "Reform";
+        case EV_TAXES: return "Taxes";
+        case EV_EXECUTION: return "Execution";
+        case EV_DISMISSAL: return "Dismissal";
+        case EV_LEADER: return "New leader";
+        case EV_SCHISM: return "Schism";
+        case EV_BANNED: return "Banned";
+        case EV_TRANSFORMED: return "Transformed";
+        case EV_ORG_DISSOLVED: return "Dissolved";
+        case EV_BACKS_CLAIMANT: return "Takes sides";
+        case EV_PROPHET: return "Prophet";
+        case EV_CIVIL_WAR: return "Civil war";
+        case EV_SERVES_CONQUEROR: return "New master";
         default: return "Event";
     }
 }
@@ -154,8 +168,12 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
                           pol(e.culture2).c_str(), at.c_str(), e.flags & 1 ? "victorious" : "crushed", e.amount);
             break;
         case EV_COUP:
-            std::snprintf(b, sizeof b, "%s of %s overthrows %s and takes %s", fig(e.cell).c_str(), org(e.culture).c_str(),
-                          fig(e.cell2).c_str(), pol(e.culture2).c_str());
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "%s of %s plots against %s and is found out", fig(e.cell).c_str(), org(e.culture).c_str(),
+                              fig(e.cell2).c_str());
+            else
+                std::snprintf(b, sizeof b, "%s of %s overthrows %s and takes %s", fig(e.cell).c_str(), org(e.culture).c_str(),
+                              fig(e.cell2).c_str(), pol(e.culture2).c_str());
             break;
         case EV_POLITY_ENDS:
             if (e.culture)
@@ -173,6 +191,71 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_FISCAL_CRISIS:
             std::snprintf(b, sizeof b, "%s cannot pay its warriors: %.0f desert", Pol(e.culture2).c_str(), e.amount);
             break;
+        case EV_MONUMENT: {
+            const std::string town = nb ? nb->settlement(e.cell2) : "the capital";
+            std::snprintf(b, sizeof b, "%s raises a great monument at %s", fig(e.cell).c_str(), town.c_str());
+            break;
+        }
+        case EV_REFORM:
+            std::snprintf(b, sizeof b, "%s reorders the officials of %s", fig(e.cell).c_str(), pol(e.culture2).c_str());
+            break;
+        case EV_TAXES:
+            std::snprintf(b, sizeof b, "%s %s the taxes of %s", fig(e.cell).c_str(), e.flags & 1 ? "lowers" : "raises",
+                          pol(e.culture2).c_str());
+            break;
+        case EV_EXECUTION:
+            std::snprintf(b, sizeof b, "%s has %s put to death", fig(e.cell).c_str(), fig(e.cell2).c_str());
+            break;
+        case EV_DISMISSAL:
+            std::snprintf(b, sizeof b, "%s strips %s of command%s%s", fig(e.cell).c_str(), fig(e.cell2).c_str(),
+                          e.culture ? " of " : "", e.culture ? org(e.culture - 1).c_str() : "");
+            break;
+        case EV_LEADER: {
+            static const char* how[] = {"inherits the leadership of", "is chosen to lead", "is appointed to lead"};
+            std::snprintf(b, sizeof b, "%s %s %s", fig(e.cell).c_str(), how[std::min<int>(e.flags, 2)], org(e.culture2).c_str());
+            break;
+        }
+        case EV_SCHISM:
+            std::snprintf(b, sizeof b, "%s splits from %s: %s", fig(e.cell).c_str(), org(e.culture).c_str(), org(e.culture2).c_str());
+            break;
+        case EV_BANNED:
+            std::snprintf(b, sizeof b, "%s bans %s%s", fig(e.cell).c_str(), org(e.culture2).c_str(),
+                          e.flags & 1 ? ", which goes underground" : "");
+            break;
+        case EV_TRANSFORMED: {
+            static const char* kinds[] = {"the ruling house", "a warband", "the established priesthood", "a noble house",
+                                          "a sect", "a household", "a rebel band"};
+            std::string o = org(e.culture2);
+            if (!o.empty()) o[0] = char(std::toupper(static_cast<unsigned char>(o[0])));
+            std::snprintf(b, sizeof b, "%s becomes %s", o.c_str(), kinds[std::clamp(int(e.amount), 0, 6)]);
+            break;
+        }
+        case EV_ORG_DISSOLVED: {
+            std::string o = org(e.culture2);
+            if (!o.empty()) o[0] = char(std::toupper(static_cast<unsigned char>(o[0])));
+            std::snprintf(b, sizeof b, "%s is no more", o.c_str());
+            break;
+        }
+        case EV_BACKS_CLAIMANT: {
+            std::string o = org(e.culture2);
+            if (!o.empty()) o[0] = char(std::toupper(static_cast<unsigned char>(o[0])));
+            std::snprintf(b, sizeof b, "%s backs %s for the throne of %s", o.c_str(), fig(e.cell).c_str(), pol(e.culture).c_str());
+            break;
+        }
+        case EV_PROPHET:
+            std::snprintf(b, sizeof b, "%s begins to preach to %s at %s", fig(e.cell).c_str(), cul(e.culture).c_str(),
+                          where(w, e.cell2).c_str());
+            break;
+        case EV_CIVIL_WAR:
+            std::snprintf(b, sizeof b, "Civil war in %s: %s defeats %s (%.0f dead)%s", pol(e.culture2).c_str(), fig(e.cell).c_str(),
+                          fig(e.cell2).c_str(), e.amount, e.flags & 1 ? ", and the land is split" : "");
+            break;
+        case EV_SERVES_CONQUEROR: {
+            std::string o = org(e.culture2);
+            if (!o.empty()) o[0] = char(std::toupper(static_cast<unsigned char>(o[0])));
+            std::snprintf(b, sizeof b, "%s now serves %s", o.c_str(), pol(e.culture).c_str());
+            break;
+        }
         case EV_DROUGHT:
         case EV_WET_ERA:
             std::snprintf(b, sizeof b, "%s around %s: rainfall %+.0f%% across %.0f km, for about %u years",

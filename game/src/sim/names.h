@@ -46,6 +46,8 @@ public:
     int polity_level(uint32_t p, int32_t year = INT32_MAX) const;         // tiers of rule then
     std::string figure(uint32_t f, int32_t year = INT32_MAX) const;        // "Ulfar II the Conqueror"
     std::string figure_meaning(uint32_t f) const;                          // "wolf spear"
+    std::string figure_full(uint32_t f) const;   // with their people's naming custom: "Ulfar, son of Bram"
+    void set_traits(const std::vector<float>* traits) { traits_ = traits; }
     std::string organization(uint32_t o, int32_t year = INT32_MAX) const;  // "the house of Ulfar"
     const Lexicon& lexicon() const { return lex_; }
 
@@ -60,6 +62,7 @@ private:
     const std::vector<Figure>* figures_ = nullptr;
     const std::vector<Organization>* orgs_ = nullptr;
     const std::vector<Event>* events_ = nullptr;
+    const std::vector<float>* traits_ = nullptr;
     mutable std::vector<std::vector<std::pair<int32_t, int8_t>>> levels_;   // per polity: (year, new level), from the chronicle
     mutable size_t levels_for_ = 0;
     Lexicon lex_;

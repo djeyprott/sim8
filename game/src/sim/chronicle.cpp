@@ -114,7 +114,7 @@ int participants(const Event& e, Participant* out, int max) {
         case EV_COUP:
             add(ET_POLITY, e.culture2, "polity");
             add(ET_FIGURE, e.cell, "took power");
-            add(ET_FIGURE, e.cell2, "overthrown");
+            add(ET_FIGURE, e.cell2, e.flags & 1 ? "target" : "overthrown");
             add(ET_ORG, e.culture, "organization");
             break;
         case EV_POLITY_ENDS:
@@ -129,8 +129,67 @@ int participants(const Event& e, Participant* out, int max) {
             break;
         case EV_ORG_FOUNDED:
             add(ET_ORG, e.culture2, "organization");
-            add(ET_POLITY, e.culture, "polity");
             add(ET_FIGURE, e.cell, "founder");
+            add(ET_POLITY, e.culture, "polity");
+            break;
+        case EV_MONUMENT:
+            add(ET_FIGURE, e.cell, "builder");
+            add(ET_POLITY, e.culture2, "polity");
+            add(ET_SETTLEMENT, e.cell2, "where");
+            break;
+        case EV_REFORM:
+        case EV_TAXES:
+            add(ET_FIGURE, e.cell, "ruler");
+            add(ET_POLITY, e.culture2, "polity");
+            break;
+        case EV_EXECUTION:
+            add(ET_FIGURE, e.cell, "ruler");
+            add(ET_FIGURE, e.cell2, "executed");
+            add(ET_POLITY, e.culture2, "polity");
+            break;
+        case EV_DISMISSAL:
+            add(ET_FIGURE, e.cell, "ruler");
+            add(ET_FIGURE, e.cell2, "dismissed");
+            if (e.culture) add(ET_ORG, e.culture - 1, "organization");
+            add(ET_POLITY, e.culture2, "polity");
+            break;
+        case EV_LEADER:
+            add(ET_FIGURE, e.cell, "new leader");
+            add(ET_ORG, e.culture2, "organization");
+            if (e.cell2) add(ET_FIGURE, e.cell2 - 1, "before");
+            break;
+        case EV_SCHISM:
+            add(ET_ORG, e.culture2, "splinter");
+            add(ET_ORG, e.culture, "split from");
+            add(ET_FIGURE, e.cell, "leader");
+            break;
+        case EV_BANNED:
+            add(ET_ORG, e.culture2, "banned");
+            add(ET_FIGURE, e.cell, "ruler");
+            add(ET_POLITY, e.culture, "polity");
+            break;
+        case EV_TRANSFORMED:
+        case EV_ORG_DISSOLVED:
+            add(ET_ORG, e.culture2, "organization");
+            break;
+        case EV_BACKS_CLAIMANT:
+            add(ET_ORG, e.culture2, "organization");
+            add(ET_FIGURE, e.cell, "claimant");
+            add(ET_POLITY, e.culture, "polity");
+            break;
+        case EV_PROPHET:
+            add(ET_FIGURE, e.cell, "prophet");
+            add(ET_CULTURE, e.culture, "people");
+            break;
+        case EV_CIVIL_WAR:
+            add(ET_POLITY, e.culture2, "polity");
+            add(ET_FIGURE, e.cell, "victor");
+            add(ET_FIGURE, e.cell2, "defeated");
+            break;
+        case EV_SERVES_CONQUEROR:
+            add(ET_ORG, e.culture2, "organization");
+            add(ET_POLITY, e.culture, "new master");
+            if (e.cell) add(ET_FIGURE, e.cell, "leader");
             break;
         default: break;
     }

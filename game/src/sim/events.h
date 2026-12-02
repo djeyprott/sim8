@@ -52,7 +52,22 @@ enum EventType : uint16_t {
     EV_MARRIAGE = 32,         // cell, cell2 = the two figures, culture, culture2 = their polities + 1
     EV_ORG_FOUNDED = 33,      // culture2 = organization, culture = polity, cell = founder (figure)
     EV_FISCAL_CRISIS = 34,    // culture2 = polity, amount = warriors who deserted
-    EV_TYPE_COUNT = 35,
+    // Phase 7: the court. Actions only: each names who did it.
+    EV_MONUMENT = 35,         // cell = ruler, culture2 = polity, cell2 = settlement, amount = cost
+    EV_REFORM = 36,           // cell = ruler, culture2 = polity
+    EV_TAXES = 37,            // cell = ruler, culture2 = polity, flags 1 = lowered
+    EV_EXECUTION = 38,        // cell = ruler, cell2 = the executed, culture2 = polity
+    EV_DISMISSAL = 39,        // cell = ruler, cell2 = the dismissed, culture2 = polity, culture = organization + 1 (0 = governor)
+    EV_LEADER = 40,           // culture2 = organization, cell = new leader, cell2 = previous + 1, flags = OrgRule used
+    EV_SCHISM = 41,           // culture = old organization, culture2 = the splinter, cell = its leader
+    EV_BANNED = 42,           // culture2 = organization, culture = polity, cell = ruler, flags 1 = went underground
+    EV_TRANSFORMED = 43,      // culture2 = organization, amount = new kind, amount2 = old kind
+    EV_ORG_DISSOLVED = 44,    // culture2 = organization
+    EV_BACKS_CLAIMANT = 45,   // culture2 = organization, cell = claimant, culture = polity
+    EV_PROPHET = 46,          // cell = the prophet, culture = their people, cell2 = where
+    EV_CIVIL_WAR = 47,        // culture2 = polity, cell = claimant who won, cell2 = who lost, amount = dead, flags 1 = the land split
+    EV_SERVES_CONQUEROR = 48, // culture2 = organization, culture = the conquering polity, cell = its leader
+    EV_TYPE_COUNT = 49,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

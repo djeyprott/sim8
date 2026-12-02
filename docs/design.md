@@ -1346,6 +1346,8 @@ Modelled **explicitly as an institution** and described matter-of-factly:
 
 **Done when:** courts produce believable intrigue, organizations outlive dynasties, and figure biographies read well in the legends browser.
 
+**Status (Dec 2026): done, first version.** Figures hold up to 16 relationships each (opinion plus the event that caused it; close kin keep a settled fondness), and carry frustration and fear with their causes. Organizations have officers and leadership rules (hereditary, elected, appointed), power, loyalty, cohesion, wealth, grievances and agendas. Elites grow against a fixed number of offices, Turchin-style, and their upkeep strains the treasury. Rulers choose each year between monuments, reforms, tax changes, executions, dismissals, patronage and banning sects; organizations plot coups, split, and sects can become the established priesthood. Succession crises are fought out by organizations backing claimants, sometimes as civil wars. When a realm falls, its priests and nobles serve the conqueror (priesthoods of the same gods merge). Prophets and other exceptional figures appear about 6 times a century. Across 4 seeds over 9,000 years: crises run 11% under eldest-son inheritance and 17% under the strongest kinsman; 99% of lasting priesthoods and noble houses serve two or more ruling houses; about 117 successful coups a run; about 3,000 living figures at a time. Left for later: branches within organizations, merchant and craft bodies, and full persecution policy (Phase 10).
+
 ### Phase 8 — Technology
 
 - Technology web in data files, knowledge carriers (groups and organizations), proficiency, practice and loss.
