@@ -150,11 +150,16 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
         if (sp.fit(size_t(std::countr_zero(m)), temp, precip, elev) > 0.5f) { bonus += float(fp.animal_bonus); break; }
     const float arable = std::clamp(1.0f - float(w.rugg[c]) / 600.0f, 0.05f, 1.0f) * usable * float(fp.arable_share);
     const float soil = std::clamp(float(w.soil[2 * c + 1]) / 150.0f, 0.4f, 1.4f);
-    float cap = w.area[c] * arable * float(fp.farm_density) * best * bonus * soil;
+    // The wet tropics feed fewer farmers than their warmth promises: leached soils, malaria, tsetse.
+    const float wet_tropics = std::clamp((temp - 21.0f) / 4.0f, 0.0f, 1.0f) * std::clamp((precip - 600.0f) / 600.0f, 0.0f, 1.0f);
+    float cap = w.area[c] * arable * float(fp.farm_density) * best * bonus * soil * (1.0f - float(fp.tropical_burden) * wet_tropics);
     if (flood > 0) {
         const float plain = std::min(float(fp.flood_share), usable) *
                             std::clamp(std::log10(w.upar[c] / float(fp.flood_catchment)) + 0.5f, 0.5f, 1.5f);
-        cap += w.area[c] * plain * float(fp.flood_density) * flood * bonus;
+        // Flood farming is what makes a dry valley rich (Nile, Mesopotamia, Indus); where the rains alone
+        // feed the fields, a floodplain adds little more.
+        const float dry = std::clamp((1000.0f - precip) / 700.0f, 0.0f, 1.0f);
+        cap += w.area[c] * plain * float(fp.flood_density) * flood * bonus * dry;
     }
     return cap;
 }

@@ -35,7 +35,7 @@ struct ClimateParams {
     double earth_likeness = 0.5;
     double glacial_response_years = 60;     // how fast the glacial dial follows its target
     double monsoon_response_years = 200;
-    double random_glacial_memory = 2500, random_glacial_mean = 0.8, random_glacial_sigma = 0.25;
+    double random_glacial_memory = 2500, random_glacial_mean = 0.0, random_glacial_sigma = 0.15;   // departure from Earth's path
     double random_monsoon_memory = 1500, random_monsoon_mean = 0.4, random_monsoon_sigma = 0.45;
     double shift_rate = 1.0 / 2500;         // abrupt shifts (Younger-Dryas-like) per year, Earth-like end
     double ice_melt_years = 2500;           // ice sheets melt fast...
@@ -70,13 +70,14 @@ struct PolityParams {
     double feud_threshold = 8.0;      // grudge at which a feud begins (it ends below a quarter of this)
     double grudge_decay = 0.9;        // per year
     double formation_rate = 0.006;    // per settlement per decade, at full conditions
+    double chiefdom_density = 1.5;    // people per km2 around a settlement before a chiefdom can form there
     double income_rate = 0.03;        // person-years of food taken per farmer or herder per year (in the core)
     double tribute_share = 0.3;       // of a tributary's income
     double war_rate = 0.02;          // per neighbouring pair per year, before modifiers
     double breakaway_rate = 0.004;    // per governor per year, before modifiers
     double coup_rate = 0.02;          // per organization per year, before modifiers
     double kingdom_tradition = 250;   // years of rule at the capital before a kingdom can form
-    double state_tradition = 3000;    // ... and a state (kingdoms add two a year, chiefdoms one)
+    double state_tradition = 4000;    // ... and a state (kingdoms add two a year, chiefdoms one)
     double tradition_decay = 0.9995;  // per year where no one rules firmly (half-life ~1,400 years)
 };
 

@@ -152,7 +152,7 @@ needs pottery
 when settled copper
 invent farming town
 boost dense 2
-rate 7e-8
+rate 2.5e-8
 minpop 2000
 effect war 0.05
 major
@@ -165,7 +165,7 @@ needs copper
 when producers copper tin
 invent ruled
 boost town 3
-rate 6e-8
+rate 3e-8
 minpop 2000
 effect war 0.25
 effect raid 0.1
@@ -392,7 +392,7 @@ held scribes
 needs tokens
 when kingdom
 invent state
-rate 3e-6
+rate 1.5e-6
 spread 0.01
 stimulus
 effect reach 0.25

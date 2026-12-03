@@ -1493,13 +1493,14 @@ void Simulation::formation_year(int32_t yr) {
         if (!st.alive || state_.cell_owner[st.cell]) continue;
         if ((yr - kStartYear) % 50 == 0 || state_.circumscription[s] < 0) state_.circumscription[s] = measure_circumscription(s);
         const float dens = cell_people_[st.cell] / w.area[st.cell];
-        if (dens < 0.6f || st.pop < 1500 || !cell_top_[st.cell]) continue;
+        const float need = float(P.chiefdom_density);
+        if (dens < need || st.pop < 1500 || !cell_top_[st.cell]) continue;
         const uint32_t g = cell_top_[st.cell] - 1;
         const uint32_t cu = state_.groups.culture[g];
         const float circ = state_.circumscription[s];
         const float* t = &state_.culture_traits[size_t(cu) * kTraits];
         const float raids = state_.raid_pressure[st.cell];
-        double p = P.formation_rate * (0.1 + 2.0 * circ * circ) * std::clamp((dens - 0.6) / 1.5, 0.0, 1.5) *
+        double p = P.formation_rate * (0.1 + 2.0 * circ * circ) * std::clamp((dens - need) / (2.5 * need), 0.0, 1.5) *
                    (1.0 + std::min(2.0, raids / 4.0)) * std::clamp(1.0 + 0.5 * t[T_HIERARCHY], 0.3, 1.6);
         Rng rng(state_.seed, SYS_POLITY, uint64_t(s) * 31 + 2, uint64_t(yr - kStartYear));
         if (rng.uniform() >= p) continue;

@@ -138,7 +138,8 @@ void Simulation::climate_init() {
     // The global dials start where Earth was in 10,000 BCE.
     GlobalClimate& G = state_.global;
     const double start = double(kStartYear);
-    G.glacial = G.random_glacial = earth_glacial(start);
+    G.glacial = earth_glacial(start);
+    G.random_glacial = 0;
     G.monsoon = G.random_monsoon = earth_monsoon(start);
     G.sea_level = w.sea_level_at(start);
     G.logged_sea_level = 10.0f * std::floor(G.sea_level / 10.0f);
@@ -191,15 +192,18 @@ void Simulation::global_climate_year() {
             const double phi = std::exp(-1.0 / memory);
             v = float(std::clamp(mean + phi * (v - mean) + std::sqrt(1 - phi * phi) * sigma * rng.normal(), lo, hi));
         };
-        wander(G.random_glacial, climate_.random_glacial_memory, climate_.random_glacial_mean,
-               climate_.random_glacial_sigma, 0.0, 1.0);
+        // The random part is a slow departure from Earth's own path (warmer or colder), not a different
+        // average climate: a less Earth-like game wanders further from Earth, but not always colder.
+        wander(G.random_glacial, climate_.random_glacial_memory, 0.0, climate_.random_glacial_sigma, -0.5, 0.5);
         wander(G.random_monsoon, climate_.random_monsoon_memory, climate_.random_monsoon_mean,
                climate_.random_monsoon_sigma, -0.3, 1.3);
         // Abrupt shifts: decades to switch, centuries to a millennium to last.
         if (G.shift != 0 && yr >= G.shift_end) G.shift = 0;
         if (G.shift == 0 && rng.uniform() < climate_.shift_rate * (0.5 + 1.5 * freedom) * s) {
-            const bool cold = rng.uniform() < 0.7;
-            const float size = float(0.15 + 0.30 * rng.uniform());
+            const bool cold = rng.uniform() < 0.6;
+            // Deglaciation can flip hard (Younger Dryas); a settled interglacial wobbles (the 8.2 ka event).
+            const bool settled = earth_glacial(year) >= 0.9;
+            const float size = float(settled ? 0.04 + 0.12 * rng.uniform() : 0.15 + 0.30 * rng.uniform());
             const int len = int(150 + 1150 * rng.uniform());
             G.shift = cold ? -size : size;
             G.shift_end = int32_t(yr) + len;
@@ -210,7 +214,7 @@ void Simulation::global_climate_year() {
             e.culture = uint32_t(len);
             G.shift_event = log_event(e);
         }
-        const float tg = float(std::clamp(pull * earth_glacial(year) + freedom * G.random_glacial + G.shift, 0.0, 1.0));
+        const float tg = float(std::clamp(earth_glacial(year) + freedom * G.random_glacial + G.shift, 0.0, 1.0));
         const float tm = float(pull * earth_monsoon(year) + freedom * G.random_monsoon);
         G.glacial += (tg - G.glacial) * float(1.0 - std::exp(-1.0 / climate_.glacial_response_years)) +
                      float(0.01 * s * rng.normal());

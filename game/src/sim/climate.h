@@ -21,7 +21,7 @@ namespace sim8 {
 
 struct GlobalClimate {           // 40 bytes, no padding (saved and hashed raw)
     float glacial = 1, monsoon = 0;
-    float random_glacial = 1, random_monsoon = 0;   // slow random targets (used as Earth-likeness drops)
+    float random_glacial = 0, random_monsoon = 0;   // slow random departures/targets (used as Earth-likeness drops)
     float shift = 0;             // abrupt shift in progress (added to the glacial target)
     int32_t shift_end = 0;
     uint32_t shift_event = 0;

@@ -57,7 +57,8 @@ private:
 };
 
 struct FarmParams {
-    double farm_density = 0.7;       // people per km^2 of farmed arable land, best crop, average soil
+    double farm_density = 2.5;       // people per km^2 of farmed arable land, best crop, average soil
+    double tropical_burden = 0.5;    // share of that lost in the hot, wet tropics (soils, malaria, tsetse)
     double arable_share = 0.33;      // share of flat, usable land that early farmers could till
     double flood_density = 10.0;     // on river floodplains (flood-recession and simple irrigation)
     double flood_share = 0.12;       // share of a big river's cell that is floodplain

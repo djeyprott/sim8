@@ -1404,6 +1404,10 @@ By 1000 BCE there are now about 800 cultures, of which about 150 are under 1,000
 
 **Rulers on the day (Dec 2026).** A new ruler (by succession, a chosen successor, a coup or a civil war) now takes up the reins on the date of their accession; until then the realm still shows the old one. The app also hides whatever is dated later in the current year: events, deaths and falls of realms appear on their day, and realms founded later in the year appear on their founding day.
 
+**Europe's population (Dec 2026).** Europe held only about 3 million people by 1000 BCE (real estimates: roughly 10–30 million). There were two causes. First, the random glacial dial wandered around a cold value, with large cold shifts even in the Holocene, so the simulated Europe ran 4–7 °C colder than the baked climate. It now wanders around Earth's own glacial path, and shifts after the ice age are milder. Second, rain-fed farming was far too thin next to river-valley farming. Rain-fed density rose from 0.7 to 2.5 people per km²; wet tropical land carries half that; flood farming adds most in dry valleys. With those changes Europe reaches about 8–9 million by 1000 BCE, the world about 69 million, and half of Europe farms by about 5500 BCE.
+
+Denser populations made states arise too early, so chiefdoms now need 1.5 people per km² around a settlement (was 0.6), and a state needs 4,000 tradition (was 3,000). The first state now forms around 3800 BCE in the typical run. Copper, bronze and writing rates were halved. Technology timing is not being tuned for now: the batch reports the four technology timings but does not fail on them (iron is often still missing by 1000 BCE). Known issue: farming reaches southern Africa too early.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.
