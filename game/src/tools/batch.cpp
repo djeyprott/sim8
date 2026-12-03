@@ -99,6 +99,12 @@ int main(int argc, char** argv) {
     std::vector<double> first_copper(seeds, 1e9), first_bronze(seeds, 1e9), first_writing(seeds, 1e9), first_iron(seeds, 1e9);
     std::vector<double> writing_indep(seeds, 0), writing_stim(seeds, 0), island_losses(seeds, 0), all_losses(seeds, 0);
     double crisis_by_law[SL_COUNT] = {}, succ_by_law[SL_COUNT] = {};
+    // Trends sampled every century: shares of the world's people, so that no single lucky event decides a check.
+    enum { TR_STATE, TR_COPPER, TR_BRONZE, TR_WRITING, TR_IRON, TR_COUNT };
+    static const char* kTrendName[TR_COUNT] = {"under states", "copper", "bronze", "writing", "iron"};
+    struct Sample { int64_t year; double share[TR_COUNT]; };
+    std::vector<std::vector<Sample>> trends(seeds);
+    std::vector<double> fifth_state(seeds, 1e9), early_states_circ(seeds, -1);
     std::atomic<int> next{0}, done{0};
     std::mutex print_mu;
     auto worker = [&] {
@@ -106,9 +112,40 @@ int main(int argc, char** argv) {
             auto t0 = std::chrono::steady_clock::now();
             Simulation sim(world, first_seed + uint64_t(k), 1, climate);
             rows[k].push_back({sim.year(), population_stats(sim), sim.state().global.glacial, sim.state().global.sea_level});
-            for (int y = 0; y < years; y += every) {
-                sim.run_years(std::min(every, years - y));
-                rows[k].push_back({sim.year(), population_stats(sim), sim.state().global.glacial, sim.state().global.sea_level});
+            auto sample = [&] {
+                const SimState& st = sim.state();
+                const TechTable& T = techs();
+                Sample smp{sim.year(), {}};
+                double world_pop = 0;
+                const Groups& g = st.groups;
+                const int slot[TR_COUNT] = {-1, T[T.copper].slot, T[T.bronze].slot, -1, T[T.iron].slot};
+                for (size_t i = 0; i < g.slots(); ++i) {
+                    if (g.pop[i] <= 0) continue;
+                    world_pop += g.pop[i];
+                    for (int t : {TR_COPPER, TR_BRONZE, TR_IRON})
+                        if (g.tech[i * kMaxCommonTech + size_t(slot[t])] >= 64) smp.share[t] += g.pop[i];
+                }
+                std::vector<uint8_t> writes(st.polities.size(), 0);
+                const int ws = T[T.writing].slot;
+                for (size_t o = 0; o < st.orgs.size(); ++o)
+                    if (st.orgs[o].ended == kAlive && st.orgs[o].polity && st.org_tech[o * kMaxSpecialTech + size_t(ws)] >= 64)
+                        writes[st.orgs[o].polity - 1] = 1;
+                for (size_t p = 0; p < st.polities.size(); ++p) {
+                    const Polity& po = st.polities[p];
+                    if (po.flags & PF_ENDED) continue;
+                    if (po.level >= 3) smp.share[TR_STATE] += po.pop;
+                    if (writes[p]) smp.share[TR_WRITING] += po.pop;
+                }
+                for (double& x : smp.share) x /= std::max(1.0, world_pop);
+                trends[k].push_back(smp);
+            };
+            for (int y = 0; y < years;) {
+                const int step = std::min({100 - y % 100, every - y % every, years - y});
+                sim.run_years(step);
+                y += step;
+                if (y % 100 == 0 || y == years) sample();
+                if (y % every == 0 || y == years)
+                    rows[k].push_back({sim.year(), population_stats(sim), sim.state().global.glacial, sim.state().global.sea_level});
             }
             hashes[k] = sim.hash();
             // Independent farming hearths: macro-regions where a staple crop was domesticated first.
@@ -146,6 +183,8 @@ int main(int argc, char** argv) {
                 const SimState& st = sim.state();
                 std::vector<double> reigns;
                 int deaths = 0, killed = 0, succ = 0, cris = 0;
+                std::vector<uint32_t> states_seen;   // the first five realms to become states
+                double circ_sum = 0;
                 for (const Event& e : st.events) {
                     if (e.type == EV_POLITY_LEVEL && e.amount == 3 && e.amount2 < 3 && e.year < first_state[k]) {
                         first_state[k] = e.year;
@@ -154,10 +193,18 @@ int main(int argc, char** argv) {
                         const int32_t r = world.rgid[p.capital_cell];
                         first_state_macro[k] = r >= 0 ? world.rgmr[r] : -1;
                     }
+                    if (e.type == EV_POLITY_LEVEL && e.amount == 3 && states_seen.size() < 5 &&
+                        std::find(states_seen.begin(), states_seen.end(), e.culture2) == states_seen.end()) {
+                        states_seen.push_back(e.culture2);
+                        const Polity& p = st.polities[e.culture2];
+                        circ_sum += p.capital < st.circumscription.size() ? st.circumscription[p.capital] : 0;
+                        if (states_seen.size() == 5) fifth_state[k] = e.year;
+                    }
                     if (e.type == EV_RULER_DIED) { ++deaths; killed += e.flags != 0; reigns.push_back(e.amount2); }
                     if (e.type == EV_RULER && e.flags != 4) ++succ;
                     if (e.type == EV_SUCCESSION_CRISIS) ++cris;
                 }
+                if (!states_seen.empty()) early_states_circ[k] = circ_sum / double(states_seen.size());
                 violent[k] = deaths ? double(killed) / deaths : 0;
                 reign[k] = quantile(reigns, 0.5);
                 crises[k] = succ ? double(cris) / succ : 0;
@@ -279,6 +326,43 @@ int main(int argc, char** argv) {
         std::printf("\n");
     }
 
+    // Trends: the median share of the world's people at each 500-year mark, and when each seed first crosses a share.
+    auto crossing = [&](int k, int t, double share) {
+        for (const Sample& x : trends[k])
+            if (x.share[t] >= share) return double(x.year);
+        return 1e9;
+    };
+    auto crossings = [&](int t, double share) {
+        std::vector<double> v;
+        for (int k = 0; k < seeds; ++k) v.push_back(crossing(k, t, share));
+        return v;
+    };
+    auto shares_at = [&](int t, int bce) {   // each seed's share at the given year BCE (the last sample by then)
+        std::vector<double> v;
+        for (int k = 0; k < seeds; ++k) {
+            double x = 0;
+            for (const Sample& smp : trends[k])
+                if (smp.year <= 1 - bce) x = smp.share[t];
+            v.push_back(x);
+        }
+        return v;
+    };
+    auto yr_or = [](double y) { return y < 1e8 ? format_year(int64_t(y)) : std::string("not yet"); };
+    std::printf("\n%-10s", "share of people (median %)");
+    for (int t = 0; t < TR_COUNT; ++t) std::printf(" %12s", kTrendName[t]);
+    std::printf("\n");
+    for (size_t r = 0; r < trends[0].size(); ++r) {
+        if ((1 - trends[0][r].year) % 500 != 0 || trends[0][r].year < -5999) continue;   // 6000 BCE is year -5999
+        std::printf("%-26s", format_year(trends[0][r].year).c_str());
+        for (int t = 0; t < TR_COUNT; ++t) {
+            std::vector<double> v;
+            for (int k = 0; k < seeds; ++k)
+                if (r < trends[k].size()) v.push_back(100 * trends[k][r].share[t]);
+            std::printf(" %12.2f", quantile(v, 0.5));
+        }
+        std::printf("\n");
+    }
+
     if (!csv_path.empty()) {
         if (FILE* f = std::fopen(csv_path.c_str(), "w")) {
             std::fprintf(f, "seed,year,population,groups,cultures_alive,cultures_total,famines,migrations,islands");
@@ -375,10 +459,21 @@ int main(int argc, char** argv) {
             std::printf("         seed %llu: %s at circ %.2f; largest at %.0f,%.0f; %.0f%% of people ruled; %.0f kingdoms or states fallen\n",
                         (unsigned long long)(first_seed + k), first_state[k] < 1e8 ? format_year(int64_t(first_state[k])).c_str() : "none",
                         first_state_circ[k], largest_lat[k], largest_lon[k], 100 * ruled_share[k], states_fallen[k]);
-        check(quantile(first_state, 0.5) >= -4500 && quantile(first_state, 0.5) <= -2500,
-              "the first state forms around 3500-3000 BCE in the typical run (4500-2500)", quantile(first_state, 0.5));
-        check(quantile(first_state_circ, 0.5) >= 0.5, "first states rise in hemmed-in places (circumscription 0.5+)",
-              quantile(first_state_circ, 0.5));
+        std::printf("       five states have arisen by:");
+        for (int k = 0; k < seeds; ++k) std::printf(" %s", yr_or(fifth_state[k]).c_str());
+        std::printf("\n");
+        // Measures built from many realms, not the first lucky one (the first state is shown above, but not checked).
+        check(quantile(fifth_state, 0.5) >= -3700 && quantile(fifth_state, 0.5) <= -1700,
+              "five states have arisen by about 2700 BCE (Egypt, Sumer's cities, Elam, the Indus) (3700-1700)",
+              quantile(fifth_state, 0.5));
+        if (years >= 8000) {
+            const double s2 = quantile(shares_at(TR_STATE, 2000), 0.5), s1 = quantile(shares_at(TR_STATE, 1000), 0.5);
+            check(s2 >= 0.03 && s2 <= 0.30, "a few percent to a quarter of people live under states in 2000 BCE (3-30%)", s2);
+            if (years >= 9000)
+                check(s1 >= 0.08 && s1 <= 0.50 && s1 > s2, "and more of them by 1000 BCE (8-50%, and rising)", s1);
+        }
+        check(quantile(early_states_circ, 0.5) >= 0.5, "the first five states rise in hemmed-in places (circumscription 0.5+, their average)",
+              quantile(early_states_circ, 0.5));
         check(quantile(states_fallen, 0) >= 1, "kingdoms and states fall as well as rise, in every run", quantile(states_fallen, 0));
         std::vector<int> lm = leader_macro, fm = first_state_macro;
         std::sort(lm.begin(), lm.end());
@@ -414,16 +509,16 @@ int main(int argc, char** argv) {
                         (unsigned long long)(first_seed + k), yr(first_copper[k]).c_str(), yr(first_bronze[k]).c_str(),
                         yr(first_writing[k]).c_str(), yr(first_iron[k]).c_str(), writing_indep[k], writing_stim[k], all_losses[k],
                         island_losses[k]);
-        note(quantile(first_copper, 0.5) >= -6500 && quantile(first_copper, 0.5) <= -4000, "copper working first appears around 5000 BCE (6500-4000)",
-              quantile(first_copper, 0.5));
-        note(quantile(first_bronze, 0.5) >= -4500 && quantile(first_bronze, 0.5) <= -2500, "bronze first appears around 3300 BCE (4500-2500)",
-              quantile(first_bronze, 0.5));
-        note(quantile(first_writing, 0.5) >= -4200 && quantile(first_writing, 0.5) <= -2500, "writing first appears around 3200 BCE (4200-2500)",
-              quantile(first_writing, 0.5));
-        if (years >= 9000)
-            note(quantile(first_iron, 0.5) >= -3200 && quantile(first_iron, 0.5) <= -1000,
-                  "ironworking first appears around 1200 BCE (3200-1000: a single invention, so it varies widely)",
-                  quantile(first_iron, 0.5));
+        // How widely each is known, not who was first. Rough bands: in the real world metals and writing stayed regional
+        // for millennia. Reported, not counted as failures, while technology timing is set aside.
+        if (years >= 9000) {
+            const double cu = quantile(shares_at(TR_COPPER, 3000), 0.5), br = quantile(shares_at(TR_BRONZE, 1500), 0.5),
+                         wr = quantile(shares_at(TR_WRITING, 1000), 0.5), fe = quantile(shares_at(TR_IRON, 1000), 0.5);
+            note(cu >= 0.05 && cu <= 0.50, "copper is known to 5-50% of people in 3000 BCE (rough)", cu);
+            note(br >= 0.05 && br <= 0.50, "bronze is known to 5-50% of people in 1500 BCE (rough)", br);
+            note(wr >= 0.05 && wr <= 0.30, "5-30% of people live in realms that write in 1000 BCE (rough)", wr);
+            note(fe >= 0.01 && fe <= 0.30, "iron is known to 1-30% of people in 1000 BCE (rough)", fe);
+        }
         check(quantile(writing_indep, 0) >= 1 && quantile(writing_indep, 0.5) <= 6,
               "writing is invented independently in a few places (1-6 by the end of the run, median)", quantile(writing_indep, 0.5));
         int with_island = 0;

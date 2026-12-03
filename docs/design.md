@@ -1408,6 +1408,8 @@ By 1000 BCE there are now about 800 cultures, of which about 150 are under 1,000
 
 Denser populations made states arise too early, so chiefdoms now need 1.5 people per km² around a settlement (was 0.6), and a state needs 4,000 tradition (was 3,000). The first state now forms around 3800 BCE in the typical run. Copper, bronze and writing rates were halved. Technology timing is not being tuned for now: the batch reports the four technology timings but does not fail on them (iron is often still missing by 1000 BCE). Known issue: farming reaches southern Africa too early.
 
+**Steadier calibration checks (Dec 2026).** Checks that hung on one lucky event (the first state, the first copper) swung by a thousand years between seeds and compilers. The batch now samples every century how much of the world's people live under states, know copper, bronze or iron, or live in realms that write, and checks those shares and the year five states have arisen. Five states arise by 2540–3071 BCE across four seeds, against 3630–4861 BCE for the first state alone. People under states: about 7% in 2000 BCE, 13% in 1000 BCE. The first five states' capitals average 0.69 circumscription. The technology shares are reported but not failed while technology timing is set aside. They show that metals spread far too widely once invented: about 84% of people know copper by 3000 BCE, and bronze reaches 81% by 1500 BCE.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.
