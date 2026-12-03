@@ -545,7 +545,40 @@ void Simulation::polity_year() {
     }
     const std::vector<uint32_t> old_owner = state_.cell_owner;
     const std::vector<float> old_control = state_.cell_control;
+    const size_t np0 = state_.polities.size(), nf0 = state_.figures.size();
+    std::vector<uint32_t> old_ruler(np0);
+    for (size_t p = 0; p < np0; ++p) old_ruler[p] = state_.polities[p].ruler;
+    std::vector<uint8_t> old_role(nf0);
+    for (size_t f = 0; f < nf0; ++f) old_role[f] = state_.figures[f].role;
     polity_year_core();
+    // A new ruler takes up the reins on the day of their accession (the latest this year, if several),
+    // so until then the realm's page still shows the old one, dead or deposed as the chronicle tells.
+    for (uint32_t p = 0; p < np0; ++p) {
+        Polity& po = state_.polities[p];
+        if (po.ruler == old_ruler[p] || !po.ruler || (po.flags & PF_ENDED)) continue;
+        uint16_t day = 0;
+        for (size_t i = state_.events.size(); i-- > 0;) {
+            const Event& e = state_.events[i];
+            if (e.year != yr) break;
+            if (e.type == EV_RULER && e.culture2 == p && e.cell + 1 == po.ruler) { day = e.day; break; }
+        }
+        RulerChange rc;
+        rc.polity = p;
+        rc.ruler = po.ruler;
+        rc.day = day;
+        rc.new_fig = po.ruler;
+        rc.new_role = state_.figures[po.ruler - 1].role;
+        if (po.ruler - 1 < nf0) state_.figures[po.ruler - 1].role = old_role[po.ruler - 1];
+        if (old_ruler[p] && old_ruler[p] - 1 < nf0) {
+            rc.old_fig = old_ruler[p];
+            rc.old_role = state_.figures[old_ruler[p] - 1].role;
+            state_.figures[old_ruler[p] - 1].role = old_role[old_ruler[p] - 1];
+        }
+        po.ruler = old_ruler[p];
+        state_.ruler_changes.push_back(rc);
+    }
+    std::stable_sort(state_.ruler_changes.begin(), state_.ruler_changes.end(),
+                     [](const RulerChange& a, const RulerChange& b) { return a.day < b.day; });
     // Hold back each change of hands until its day.
     for (uint32_t c = 0; c < n; ++c) {
         const uint32_t now = state_.cell_owner[c], was = old_owner[c];
@@ -566,9 +599,18 @@ void Simulation::polity_year() {
 }
 
 void Simulation::apply_border_changes(bool all) {
+    const uint16_t today = uint16_t(day());
+    auto& r = state_.ruler_changes;
+    size_t j = 0;
+    for (; j < r.size() && (all || r[j].day <= today); ++j) {
+        const RulerChange& rc = r[j];
+        state_.polities[rc.polity].ruler = rc.ruler;
+        if (rc.new_fig) state_.figures[rc.new_fig - 1].role = rc.new_role;
+        if (rc.old_fig) state_.figures[rc.old_fig - 1].role = rc.old_role;
+    }
+    r.erase(r.begin(), r.begin() + std::ptrdiff_t(j));
     auto& v = state_.border_changes;
     if (v.empty()) return;
-    const uint16_t today = uint16_t(day());
     size_t k = 0;
     for (; k < v.size() && (all || v[k].day <= today); ++k) {
         state_.cell_owner[v[k].cell] = v[k].owner;

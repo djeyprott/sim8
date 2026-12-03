@@ -212,6 +212,21 @@ private:
         s->religions = st.religions;
         s->polities = st.polities;
         s->figures = st.figures;
+        {   // Deaths and falls dated later this year are still to come.
+            const int64_t yr_now = int64_t(sim_.year());
+            const uint16_t today = uint16_t(sim_.day());
+            for (Figure& f : s->figures)
+                if (f.died == yr_now && f.died_day > today) f.died = kAlive;
+            for (size_t i = st.events.size(); i-- > 0;) {
+                const Event& e = st.events[i];
+                if (e.year < yr_now - 1) break;
+                if (e.year == yr_now && e.day > today && e.type == EV_POLITY_ENDS && e.culture2 < s->polities.size()) {
+                    Polity& po = s->polities[e.culture2];
+                    po.flags &= uint8_t(~PF_ENDED);
+                    po.ended = kAlive;
+                }
+            }
+        }
         s->orgs = st.orgs;
         s->relations = st.relations;
         s->culture_tech = st.culture_tech;
@@ -259,6 +274,14 @@ private:
             } else {
                 auto c = std::make_shared<ChronicleData>();
                 c->events = st.events;
+                // What is dated later this year has not happened yet: hidden until its day.
+                const int64_t yr_now = int64_t(sim_.year());
+                const uint16_t today = uint16_t(sim_.day());
+                for (size_t i = c->events.size(); i-- > 0;) {
+                    Event& e = c->events[i];
+                    if (e.year < yr_now - 1) break;
+                    if (e.year == yr_now && e.day > today) e.type = 0;
+                }
                 c->pool = st.cause_pool;
                 c->entity_stats = st.entity_stats;
                 c->version = prev ? prev->version + 1 : 1;

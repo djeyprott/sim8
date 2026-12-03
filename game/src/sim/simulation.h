@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 11;
+constexpr uint32_t kSaveVersion = 12;
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -136,6 +136,14 @@ struct BorderChange {       // 16 bytes: a cell changing hands on its day (saved
     uint16_t day = 0, pad = 0;
 };
 static_assert(sizeof(BorderChange) == 16, "BorderChange must stay 16 bytes with no padding");
+
+struct RulerChange {        // 20 bytes: a new ruler taking up the reins on their day (saved raw)
+    uint32_t polity = 0, ruler = 0;          // ruler = figure + 1
+    uint32_t new_fig = 0, old_fig = 0;       // figure + 1 whose roles change that day (0 = none)
+    uint8_t new_role = 0, old_role = 0;
+    uint16_t day = 0;
+};
+static_assert(sizeof(RulerChange) == 20, "RulerChange must stay 20 bytes with no padding");
 
 struct Culture {            // 48 bytes, no padding (saved and hashed raw)
     uint32_t parent = 0;    // id + 1, 0 = one of the starting cultures
@@ -267,6 +275,7 @@ struct SimState {
     std::vector<float> rule_years;                    // per cell: tradition of rule (years held firmly, fading slowly)
     std::vector<Relation> relations;                  // what figures think of each other, sorted by (from, to)
     std::vector<BorderChange> border_changes;         // cells changing hands later this year, by day
+    std::vector<RulerChange> ruler_changes;           // rulers taking up the reins later this year, by day
 
     // technology (Phase 8)
     std::vector<uint64_t> culture_tech;               // per culture: common techs its people hold

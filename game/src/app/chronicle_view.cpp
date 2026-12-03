@@ -202,6 +202,7 @@ void ChronicleView::draw_list(const ChronicleInputs& in) {
             case ET_POLITY:
                 for (uint32_t p = 0; p < in.polities.size(); ++p) {
                     const Polity& po = in.polities[p];
+                    if (po.cause && po.cause - 1 < in.events.size() && in.events[po.cause - 1].type == 0) continue;   // not founded yet
                     add(p, (po.flags & PF_ENDED) ? -po.peak_pop : po.pop, in.names.polity_title(p));
                 }
                 break;

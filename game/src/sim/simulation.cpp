@@ -476,6 +476,7 @@ uint64_t Simulation::hash() const {
     h.vec(state_.rule_years);
     h.vec(state_.relations);
     h.vec(state_.border_changes);
+    h.vec(state_.ruler_changes);
     h.vec(g.tech);
     h.vec(state_.culture_tech);
     h.vec(state_.culture_tech_ev);
@@ -551,6 +552,7 @@ void Simulation::save(const std::string& path) const {
     w.put("RULE", state_.rule_years);
     w.put("RELS", state_.relations);
     w.put("BRDR", state_.border_changes);
+    w.put("RLCH", state_.ruler_changes);
     w.put("GTEC", g.tech);
     w.put("CTEC", state_.culture_tech);
     w.put("CTEV", state_.culture_tech_ev);
@@ -627,6 +629,7 @@ void Simulation::load(const std::string& path) {
     s.rule_years = r.get<float>("RULE");
     s.relations = r.get<Relation>("RELS");
     s.border_changes = r.get<BorderChange>("BRDR");
+    s.ruler_changes = r.get<RulerChange>("RLCH");
     s.groups.tech = r.get<uint8_t>("GTEC");
     s.culture_tech = r.get<uint64_t>("CTEC");
     s.culture_tech_ev = r.get<uint32_t>("CTEV");

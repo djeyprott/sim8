@@ -1402,6 +1402,8 @@ By 1000 BCE there are now about 800 cultures, of which about 150 are under 1,000
 - **Borders move on their days.** The polity system now works out the year's politics on 1 January. Each change of hands is held back until its day: a new realm's lands arrive on the day of its founding and a fallen realm's on the day of its fall. Other growth, decline and conquest is spread over the year. Changes waiting for their day are saved with the game.
 - **Realm names sit inside their borders.** In the Polities map mode, each realm's name is drawn at the largest size that fits within its territory, and dropped when it would be too small to read.
 
+**Rulers on the day (Dec 2026).** A new ruler (by succession, a chosen successor, a coup or a civil war) now takes up the reins on the date of their accession; until then the realm still shows the old one. The app also hides whatever is dated later in the current year: events, deaths and falls of realms appear on their day, and realms founded later in the year appear on their founding day.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.
