@@ -570,6 +570,8 @@ void Simulation::save(const std::string& path) const {
 
 void Simulation::load(const std::string& path) {
     SectionReader r(path, kSaveMagic, kSaveVersion);
+    dom_scanned_ = 0;   // the species' bred-for latitudes are rebuilt from the loaded chronicle
+    for (auto& o : dom_origins_) o.clear();
     if (r.version < kSaveVersion)
         throw std::runtime_error("this save is from an older version of sim8");
     if (r.get_value<uint64_t>("WRLD") != world_.file_hash)

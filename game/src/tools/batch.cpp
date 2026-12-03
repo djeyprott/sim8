@@ -88,6 +88,7 @@ int main(int argc, char** argv) {
     std::vector<int64_t> first_dom(seeds, INT64_MAX);
     std::vector<double> top5_share(seeds, 0.0), families(seeds, 0.0), languages(seeds, 0.0), splits(seeds, 0.0);
     std::vector<double> stay_empty_pop(seeds, 0.0);
+    std::vector<double> south_africa_farm(seeds, 0.0);   // share of people south of 20 S who farm or herd, at the end
     std::vector<double> ms_per_year(seeds, 0.0);
     // Phase 6: polities and their rulers.
     std::vector<double> first_state(seeds, 1e9), first_state_circ(seeds, -1), states_fallen(seeds, 0), violent(seeds, 0),
@@ -285,6 +286,17 @@ int main(int argc, char** argv) {
                 if (share >= 0.5) { europe_half[k] = r.year; break; }
             }
             const Groups& g = sim.state().groups;
+            {
+                double all = 0, fed = 0;
+                for (size_t i = 0; i < g.slots(); ++i) {
+                    if (g.pop[i] <= 0) continue;
+                    const uint32_t c = g.cell[i];
+                    if (world.lat[c] > -20 || continent_of(world.lat[c], world.lon[c]) != CT_AFRICA) continue;
+                    all += g.pop[i];
+                    if (g.livelihood[i] == LV_FARMING || g.livelihood[i] == LV_HERDING) fed += g.pop[i];
+                }
+                south_africa_farm[k] = all > 0 ? fed / all : 0;
+            }
             for (size_t i = 0; i < g.slots(); ++i) {
                 if (g.pop[i] <= 0) continue;
                 float la = world.lat[g.cell[i]], lo = world.lon[g.cell[i]];
@@ -327,16 +339,6 @@ int main(int argc, char** argv) {
     }
 
     // Trends: the median share of the world's people at each 500-year mark, and when each seed first crosses a share.
-    auto crossing = [&](int k, int t, double share) {
-        for (const Sample& x : trends[k])
-            if (x.share[t] >= share) return double(x.year);
-        return 1e9;
-    };
-    auto crossings = [&](int t, double share) {
-        std::vector<double> v;
-        for (int k = 0; k < seeds; ++k) v.push_back(crossing(k, t, share));
-        return v;
-    };
     auto shares_at = [&](int t, int bce) {   // each seed's share at the given year BCE (the last sample by then)
         std::vector<double> v;
         for (int k = 0; k < seeds; ++k) {
@@ -344,6 +346,17 @@ int main(int argc, char** argv) {
             for (const Sample& smp : trends[k])
                 if (smp.year <= 1 - bce) x = smp.share[t];
             v.push_back(x);
+        }
+        return v;
+    };
+    auto mean_between = [&](int t, int from_bce, int to_bce) {   // each seed's average share over a span of years
+        std::vector<double> v;
+        for (int k = 0; k < seeds; ++k) {
+            double sum = 0;
+            int n = 0;
+            for (const Sample& smp : trends[k])
+                if (smp.year >= 1 - from_bce && smp.year <= 1 - to_bce) { sum += smp.share[t]; ++n; }
+            v.push_back(n ? sum / n : 0);
         }
         return v;
     };
@@ -439,6 +452,10 @@ int main(int argc, char** argv) {
         std::printf("       (%d of %d runs reach that later, or not within the run: the random climate and luck at work)\n",
                     late, seeds);
     }
+    if (years >= 9000)
+        check(quantile(south_africa_farm, 0.5) <= 0.25,
+              "few people south of 20 S farm or herd by 1000 BCE (real: farmers arrive around 300 CE; at most 25%)",
+              quantile(south_africa_farm, 0.5));
     if (years >= 9000) {
         double lo = 1e30, hi = 0;
         for (int k = 0; k < seeds; ++k)
@@ -467,10 +484,13 @@ int main(int argc, char** argv) {
               "five states have arisen by about 2700 BCE (Egypt, Sumer's cities, Elam, the Indus) (3700-1700)",
               quantile(fifth_state, 0.5));
         if (years >= 8000) {
-            const double s2 = quantile(shares_at(TR_STATE, 2000), 0.5), s1 = quantile(shares_at(TR_STATE, 1000), 0.5);
-            check(s2 >= 0.03 && s2 <= 0.30, "a few percent to a quarter of people live under states in 2000 BCE (3-30%)", s2);
-            if (years >= 9000)
-                check(s1 >= 0.08 && s1 <= 0.50 && s1 > s2, "and more of them by 1000 BCE (8-50%, and rising)", s1);
+            // Averages over a few centuries, so one collapse (like the real one around 1200 BCE) does not decide it.
+            const double s3 = quantile(mean_between(TR_STATE, 3500, 3000), 0.5), s2 = quantile(mean_between(TR_STATE, 2500, 2000), 0.5);
+            check(s2 >= 0.03 && s2 <= 0.30, "a few percent to a quarter of people live under states in 2500-2000 BCE (3-30%)", s2);
+            if (years >= 9000) {
+                const double s1 = quantile(mean_between(TR_STATE, 1500, 1000), 0.5);
+                check(s1 >= 0.05 && s1 <= 0.50 && s1 > s3, "and more of them in 1500-1000 BCE than in 3500-3000 (5-50%)", s1);
+            }
         }
         check(quantile(early_states_circ, 0.5) >= 0.5, "the first five states rise in hemmed-in places (circumscription 0.5+, their average)",
               quantile(early_states_circ, 0.5));

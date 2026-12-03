@@ -395,6 +395,7 @@ void Simulation::population_year() {
     const uint32_t n = w.n;
     Groups& G = state_.groups;
     const PopulationParams& P = pop_;
+    update_adaptation(yr);   // the latitudes each crop and herd is bred for by now
     compute_capacity();   // wild food per cell (foragers)
     compute_cell_geo();   // coasts, rivers, dry land, metals within reach (for what people can know and do)
 
@@ -475,7 +476,20 @@ void Simulation::population_year() {
                 double chance = P.learn_chance;
                 if ((cur == LV_FORAGING || cur == LV_AQUATIC) && forage0[c] > 0)
                     chance *= std::min(1.0, double(farm0[c]) / double(forage0[c]));
-                if (rng.uniform() < chance) known_next_[g] = G.known[g] | others;
+                // Farmers with crops that work take a new one up slowly: it needs local varieties bred for it.
+                else if (cur == LV_FARMING || cur == LV_HERDING)
+                    chance *= P.farmer_learn_factor;
+                // Only what can be raised here is taken up (wheat seed means nothing in the rainforest).
+                if (rng.uniform() < chance) known_next_[g] = G.known[g] | usable_species(w, species_, farm_, c, T, R, others);
+            }
+            // ...and what is never raised here is lost within a few generations (seed and stock not kept).
+            if (G.known[g] & ~species_.start_known()) {
+                Rng rng(state_.seed, SYS_LEARNING, g | (1ull << 40), yr);
+                if (rng.uniform() < P.forget_chance) {
+                    uint64_t lost = G.known[g] & ~usable_species(w, species_, farm_, c, T, R, G.known[g]);
+                    if (staple_next_[g] >= 0) lost &= ~(1ull << staple_next_[g]);   // never what they live on now
+                    known_next_[g] &= ~lost;
+                }
             }
 
             // Cultivation: rich land lets foragers stay put, crowding pushes them to tend wild plants
@@ -791,7 +805,10 @@ void Simulation::population_year() {
     });
     moves.apply([&](const Move& mv) {
         const uint32_t culture = G.culture[mv.group];
-        const uint64_t known = G.known[mv.group];
+        // Movers take the seed and stock they will raise where they go; the rest is left behind.
+        const uint32_t dest = mv.kind == 2 ? G.cell[mv.to] : mv.to;
+        uint64_t known = usable_species(w, species_, farm_, dest, state_.temp[dest], state_.precip[dest], G.known[mv.group]);
+        if (G.staple[mv.group] >= 0) known |= G.known[mv.group] & (1ull << G.staple[mv.group]);   // and what they live on
         const uint8_t lv = G.livelihood[mv.group];
         if (mv.kind == 2) {          // absorbed into the farmers of the same cell
             G.pop[mv.to] += mv.amount;
@@ -916,6 +933,29 @@ void Simulation::population_year() {
         if (s > top_pop[c]) { top_pop[c] = s; top[c] = G.culture[i]; }
     }
     settlements_year(settled, top);
+}
+
+void Simulation::update_adaptation(int64_t yr) {
+    const auto& ev = state_.events;
+    if (dom_scanned_ > ev.size()) {
+        dom_scanned_ = 0;
+        for (auto& o : dom_origins_) o.clear();
+    }
+    for (; dom_scanned_ < ev.size(); ++dom_scanned_) {
+        const Event& e = ev[dom_scanned_];
+        if (e.type == EV_DOMESTICATION && e.culture2 < 64 && e.cell < world_.n)
+            dom_origins_[e.culture2].push_back({world_.lat[e.cell], e.year});
+    }
+    for (size_t b = 0; b < species_.size() && b < 64; ++b) {
+        if (dom_origins_[b].empty()) continue;   // never tamed (or known from the start): no limit
+        float lo = 90, hi = -90;
+        for (const auto& [lat, y] : dom_origins_[b]) {
+            const float r = float(pop_.adapt_degrees + double(yr - y) / pop_.adapt_years_per_degree);
+            lo = std::min(lo, lat - r);
+            hi = std::max(hi, lat + r);
+        }
+        species_.set_adapted(b, lo, hi);
+    }
 }
 
 void Simulation::domestication_year(const std::vector<float>& best) {

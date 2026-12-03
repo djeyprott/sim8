@@ -33,6 +33,7 @@ struct SpeciesInfo {
     bool irrigable = false;         // grows on river floodplains whatever the rain (rice)
     bool start_known = false;       // already domesticated in 10,000 BCE (dog)
     bool needs_farmers = false;     // only people who already farm or herd tame it (most livestock)
+    bool cool_season = false;       // grows in the cool, wet season (wheat, barley): fails in the lowland tropics
 };
 
 class SpeciesTable {
@@ -46,7 +47,13 @@ public:
     const char* name(size_t bit) const;           // what it becomes ("wheat", "taurine cattle")
 
     // 0..1: how well a domesticated species does in this climate (soft edges).
-    float fit(size_t bit, float temp, float precip, float elev) const;
+    // lat: in the tropics, cool-season crops need height (Ethiopia's wheat) or fail.
+    // Also 0 outside the band of latitude the species has been bred for so far (see set_adapted).
+    float fit(size_t bit, float temp, float precip, float elev, float lat) const;
+    // The latitudes a domesticated species' varieties suit by now: they start near where it was tamed and widen
+    // as farmers breed it for other day lengths and seasons (why crops spread east-west faster than north-south).
+    void set_adapted(size_t bit, float lo, float hi) { lat_lo_[bit] = lo; lat_hi_[bit] = hi; }
+    float adapted(size_t bit, float lat) const;   // 0..1 (soft edges)
 
 private:
     std::vector<SpeciesInfo> info_;
@@ -54,6 +61,7 @@ private:
     uint64_t masks_[5] = {};
     uint64_t start_known_ = 0;
     uint64_t needs_farmers_ = 0;
+    float lat_lo_[64], lat_hi_[64];
 };
 
 struct FarmParams {
@@ -74,5 +82,9 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
                     float precip, float land, float ice, uint64_t known, int* best_staple = nullptr);
 float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
                     float precip, float land, float ice, uint64_t known, int* best_animal = nullptr);
+// The crops and animals in `known` that could be raised in this cell at all (rain-fed, on a floodplain or as
+// pasture): seed and stock that are never raised are lost within a few generations.
+uint64_t usable_species(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
+                        float precip, uint64_t known);
 
 }  // namespace sim8

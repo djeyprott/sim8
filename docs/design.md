@@ -1410,6 +1410,17 @@ Denser populations made states arise too early, so chiefdoms now need 1.5 people
 
 **Steadier calibration checks (Dec 2026).** Checks that hung on one lucky event (the first state, the first copper) swung by a thousand years between seeds and compilers. The batch now samples every century how much of the world's people live under states, know copper, bronze or iron, or live in realms that write, and checks those shares and the year five states have arisen. Five states arise by 2540–3071 BCE across four seeds, against 3630–4861 BCE for the first state alone. People under states: about 7% in 2000 BCE, 13% in 1000 BCE. The first five states' capitals average 0.69 circumscription. The technology shares are reported but not failed while technology timing is set aside. They show that metals spread far too widely once invented: about 84% of people know copper by 3000 BCE, and bronze reaches 81% by 1500 BCE.
 
+**Farming's spread (Dec 2026).** Farming reached southern Africa by about 3000 BCE (real: around 300 CE), growing wheat and Asian rice, neither of which reached there before colonial times. Crop knowledge had travelled freely: every group took up whatever its neighbours knew, and migrants carried every crop they knew. Four rules now hold it back:
+
+- **Seed is kept only where it can be raised.** A group learns only the crops and herds that can be raised where it lives. Migrants take only those they can raise where they go, and the ones a group can't use are lost within a few generations (2% a year). A group never loses the crop or herd it lives on.
+- **Established farmers adopt new crops slowly**, at 0.3 of the base rate, because a new crop needs local varieties bred for it. Foragers taking up farming are unchanged.
+- **Wheat, barley, legumes and flax are cool-season crops.** They fail in the lowland tropics (within about 24° of the equator and below about 2,200 m), though the Ethiopian highlands still suit them.
+- **Crops are bred for latitudes slowly.** Each crop and herd starts suited to within 10° of latitude of where it was domesticated, and spreads a degree further every 250 years. This is Diamond's point that crops spread east–west faster than north–south. It also paces wheat into northern Europe and maize northward.
+
+Yams (4,500) and sorghum (5,000) are now harder to domesticate, so both arrive around 3000 BCE.
+
+Results across four seeds: no farmers south of 20°S by 1000 BCE in the typical run, and Asian rice and wheat are gone from tropical Africa. Farmers reach south-central Africa between about 1500 BCE and not yet, depending on luck with yams. The world holds about 47M people by 1000 BCE (Africa 9M, Asia 21M, Europe 7M), and half of Europe still farms by about 5500 BCE. With fewer people, the chiefdom density threshold went back down to 1.0 per km² and state tradition to 3,000. The batch checks farming south of 20°S, and judges the share of people under states by averages over 500 years.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

@@ -70,14 +70,14 @@ struct PolityParams {
     double feud_threshold = 8.0;      // grudge at which a feud begins (it ends below a quarter of this)
     double grudge_decay = 0.9;        // per year
     double formation_rate = 0.006;    // per settlement per decade, at full conditions
-    double chiefdom_density = 1.5;    // people per km2 around a settlement before a chiefdom can form there
+    double chiefdom_density = 1.0;    // people per km2 around a settlement before a chiefdom can form there
     double income_rate = 0.03;        // person-years of food taken per farmer or herder per year (in the core)
     double tribute_share = 0.3;       // of a tributary's income
     double war_rate = 0.02;          // per neighbouring pair per year, before modifiers
     double breakaway_rate = 0.004;    // per governor per year, before modifiers
     double coup_rate = 0.02;          // per organization per year, before modifiers
     double kingdom_tradition = 250;   // years of rule at the capital before a kingdom can form
-    double state_tradition = 4000;    // ... and a state (kingdoms add two a year, chiefdoms one)
+    double state_tradition = 3000;    // ... and a state (kingdoms add two a year, chiefdoms one)
     double tradition_decay = 0.9995;  // per year where no one rules firmly (half-life ~1,400 years)
 };
 
@@ -104,8 +104,12 @@ struct PopulationParams {
     double farm_mobility = 0.15;         // relative to foragers
     double herd_mobility = 1.5;
     double learn_chance = 0.01;          // per year, picking up a crop or animal from a group in the same cell
+    double farmer_learn_factor = 0.3;   // ... for people who already farm or herd
+    double forget_chance = 0.02;         // per year, losing the crops and animals that cannot be raised where one lives
     double absorb_rate = 0.05;           // per year, foragers marrying into the farmers who outnumber them
     double domestication_pace = 0.4;     // multiplies every species' progress (calibration)
+    double adapt_degrees = 10;           // a newly tamed species suits this far in latitude from its home...
+    double adapt_years_per_degree = 250; // ...and is bred a degree further every so many years
     double settled_density = 0.10;       // wild food per km^2 at which foragers can stay put (for domestication)
     double settlement_size = 1000;       // a village this big becomes a named settlement
     double settlement_primacy = 0.5;
@@ -437,6 +441,10 @@ private:
     PopulationParams pop_;
     PolityParams pol_;
     SpeciesTable species_;
+    // Where and when each species was domesticated (from the chronicle), for the latitudes it is bred for.
+    std::vector<std::pair<float, int32_t>> dom_origins_[64];
+    size_t dom_scanned_ = 0;
+    void update_adaptation(int64_t yr);
     FarmParams farm_;
     SimState state_;
 
