@@ -322,6 +322,13 @@ void Simulation::population_year() {
     }
     for (size_t i = 0; i < slots; ++i)
         if (G.pop[i] > 0) cell_pop_[G.cell[i]] += G.pop[i];
+    // Farmers and foragers per cell as the year begins (how much foragers see of farming).
+    std::vector<float> farm0(n, 0.0f), forage0(n, 0.0f);
+    for (size_t i = 0; i < slots; ++i) {
+        if (G.pop[i] <= 0) continue;
+        if (G.livelihood[i] == LV_FARMING || G.livelihood[i] == LV_HERDING) farm0[G.cell[i]] += G.pop[i];
+        else forage0[G.cell[i]] += G.pop[i];
+    }
 
     const size_t chunks = JobSystem::chunk_count(slots, kGroupChunk);
     farm_cap_.assign(slots, 0.0f);
@@ -374,7 +381,12 @@ void Simulation::population_year() {
                     others |= G.known[i];
             if (others & ~G.known[g]) {
                 Rng rng(state_.seed, SYS_LEARNING, g, yr);
-                if (rng.uniform() < P.learn_chance) known_next_[g] = G.known[g] | others;
+                // Foragers take up farming slowly while the farmers among them are few: where farmers come,
+                // they mostly grow, spread and take the foragers in, rather than teach them.
+                double chance = P.learn_chance;
+                if ((cur == LV_FORAGING || cur == LV_AQUATIC) && forage0[c] > 0)
+                    chance *= std::min(1.0, double(farm0[c]) / double(forage0[c]));
+                if (rng.uniform() < chance) known_next_[g] = G.known[g] | others;
             }
 
             // Cultivation: rich land lets foragers stay put, crowding pushes them to tend wild plants
@@ -721,8 +733,28 @@ void Simulation::population_year() {
             arrive(g, mv.to, 0);
             return;
         }
-        // A folk migration founds a daughter culture, which keeps what its parent knew.
-        // Its causes: whatever built up the group's stress, weighted.
+        // Colonists stay who they are: a small band, or one settling among its own people, joins them.
+        bool kin_near = false;
+        for (uint32_t i = cell_head_[mv.to]; i != kNone; i = group_next_[i])
+            if (G.pop[i] > 0 && G.culture[i] == culture) { kin_near = true; break; }
+        // (foraging bands are small, so a hundred is already a people on the move)
+        const float need = float(P.folk_culture_min) * (lv == LV_FORAGING || lv == LV_AQUATIC ? 0.33f : 1.0f);
+        if (kin_near || mv.amount < need) {
+            for (uint32_t i = cell_head_[mv.to]; i != kNone; i = group_next_[i])
+                if (G.pop[i] > 0 && G.culture[i] == culture && G.livelihood[i] == lv) {
+                    G.pop[i] += mv.amount;
+                    G.known[i] |= known;
+                    merge_tech(&G.tech[size_t(i) * kMaxCommonTech], &G.tech[size_t(mv.group) * kMaxCommonTech]);
+                    return;
+                }
+            float dev[kTraits];
+            std::copy_n(&G.dev[size_t(mv.group) * kTraits], kTraits, dev);
+            const uint32_t g = new_group(mv.to, culture, mv.amount, lv, known, G.language[mv.group], dev, mv.group);
+            arrive(g, mv.to, 0);
+            return;
+        }
+        // A large folk migration into land beyond its own people's founds a daughter culture, which keeps what
+        // its parent knew. Its causes: whatever built up the group's stress, weighted.
         std::vector<CauseLink> causes;
         for (int k = 0; k < 3; ++k) {
             const uint32_t ce = G.stress_ev[size_t(mv.group) * 3 + k];

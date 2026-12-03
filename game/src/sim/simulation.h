@@ -93,6 +93,7 @@ struct PopulationParams {
     double sea_hop_cost = 30.0;           // crossing one sea cell (coastal foragers only)
     double migration_stress = 0.35;       // stress above which folk migrations can happen
     double migration_chance = 0.06;      // per year at maximum stress
+    double folk_culture_min = 300;       // migrants needed to found a new people (fewer, or among kin: same people)
     double start_fill = 0.6;             // share of capacity filled at 10,000 BCE
     // Farming and herding (design doc: "Livelihoods", "Domestication and the spread of farming")
     double farm_max_growth = 0.010;      // settled farmers have children closer together, but disease holds them back

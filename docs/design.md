@@ -1388,6 +1388,14 @@ The same runs also gave:
 
 Better yields mean more people and so more folk migrations, so the batch bound on migrations was raised from 200 to 250 a century. Because iron is a single rare invention, its check accepts 3200–1000 BCE.
 
+**Culture retune (Dec 2026).** Folk migrations had been making a new culture and language for every farming band that moved: about 5,000 a millennium by 1000 BCE, leaving 1,600 cultures under 1,000 people. The changes:
+
+- **Colonists stay who they are.** A folk migration now founds a new culture only with at least 300 farmers or herders (or 100 foragers), and only when it lands where none of its own people live.
+- **Small minorities blend in faster.** A few hundred people living among a dominant culture are absorbed within a few generations.
+- **Foragers take up farming more slowly while the farmers among them are few.** Farming therefore spreads more by farmers growing and absorbing foragers.
+
+By 1000 BCE there are now about 800 cultures, of which about 150 are under 1,000 people, and folk migrations run at about 10–20 a century. Every batch target still passes.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

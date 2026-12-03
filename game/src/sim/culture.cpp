@@ -327,7 +327,9 @@ void Simulation::culture_step() {
             if (cp[k] >= 0.2f * total) continue;
             Rng rng(state_.seed, SYS_CULTURE, i, uint64_t(yr) * 3 + 1);
             const float wary = std::max(0.0f, -(traits[size_t(old) * kTraits + T_OPENNESS] + G.dev[size_t(i) * kTraits + T_OPENNESS]));
-            if (rng.uniform() >= 0.02 * (1.0 - 0.5 * wary)) continue;
+            // A few hundred people among many blend in within a few generations; a large minority holds out.
+            const double small = std::max(0.0, 1.0 - double(cp[k]) / 1000.0);
+            if (rng.uniform() >= (0.02 + 0.25 * small) * (1.0 - 0.5 * wary)) continue;
             for (int t = 0; t < kTraits; ++t) {
                 const float mine = traits[size_t(old) * kTraits + t] + G.dev[size_t(i) * kTraits + t];
                 G.dev[size_t(i) * kTraits + t] = 0.5f * (mine - traits[size_t(dom) * kTraits + t]);
