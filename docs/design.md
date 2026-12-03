@@ -1396,6 +1396,12 @@ Better yields mean more people and so more folk migrations, so the batch bound o
 
 By 1000 BCE there are now about 800 cultures, of which about 150 are under 1,000 people, and folk migrations run at about 10–20 a century. Every batch target still passes.
 
+**Starting peoples, borders on the day, realm names (Dec 2026).**
+
+- **Each seed draws its own peoples of 10,000 BCE.** Homelands grow from seeded centres, which are placed in proportion to the food the land offers, and each grows at its own pace, slowed by rough ground. Language-family areas are drawn the same way, and peoples fill their land unevenly. The number of peoples and families still follows the inhabited regions (about 620 and 68).
+- **Borders move on their days.** The polity system now works out the year's politics on 1 January. Each change of hands is held back until its day: a new realm's lands arrive on the day of its founding and a fallen realm's on the day of its fall. Other growth, decline and conquest is spread over the year. Changes waiting for their day are saved with the game.
+- **Realm names sit inside their borders.** In the Polities map mode, each realm's name is drawn at the largest size that fits within its territory, and dropped when it would be too small to read.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

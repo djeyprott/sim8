@@ -31,18 +31,9 @@ Grudge* Simulation::grudge(uint32_t a, uint32_t b, bool create) {
     return &*it;
 }
 
-void Simulation::raids_year() {
-    const World& w = world_;
-    const uint32_t n = w.n;
-    Groups& G = state_.groups;
-    const int32_t yr = int32_t(year());
-    if (state_.raid_pressure.size() != n) state_.raid_pressure.assign(n, 0.0f);
-    if (state_.cell_owner.size() != n) {
-        state_.cell_owner.assign(n, 0);
-        state_.cell_control.assign(n, 0.0f);
-    }
-
-    // Who lives where this year (shared with the polity system).
+void Simulation::build_cell_people() {
+    const uint32_t n = world_.n;
+    const Groups& G = state_.groups;
     cell_top_.assign(n, 0);
     cell_people_.assign(n, 0.0f);
     cell_tilled_.assign(n, 0.0f);
@@ -54,6 +45,20 @@ void Simulation::raids_year() {
         if (G.livelihood[g] == LV_FARMING || G.livelihood[g] == LV_HERDING) cell_tilled_[c] += p;
         if (!cell_top_[c] || p > G.pop[cell_top_[c] - 1]) cell_top_[c] = uint32_t(g) + 1;
     }
+}
+
+void Simulation::raids_year() {
+    const World& w = world_;
+    const uint32_t n = w.n;
+    Groups& G = state_.groups;
+    const int32_t yr = int32_t(year());
+    if (state_.raid_pressure.size() != n) state_.raid_pressure.assign(n, 0.0f);
+    if (state_.cell_owner.size() != n) {
+        state_.cell_owner.assign(n, 0);
+        state_.cell_control.assign(n, 0.0f);
+    }
+
+    build_cell_people();   // who lives where this year (shared with the polity system)
     for (float& r : state_.raid_pressure) r *= 0.85f;
 
     auto martial = [&](uint32_t cu) { return state_.culture_traits[size_t(cu) * kTraits + T_MARTIAL]; };

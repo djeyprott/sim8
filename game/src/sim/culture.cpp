@@ -198,16 +198,14 @@ uint32_t Simulation::new_culture(uint32_t parent, uint32_t cell, uint32_t cause,
 }
 
 void Simulation::culture_init() {
-    const World& w = world_;
     const size_t n_cult = state_.cultures.size();
     state_.culture_traits.assign(n_cult * kTraits, 0.0f);
-    // One proto-language per macro-region: the language families of 10,000 BCE.
+    // One proto-language per family area (drawn for each game): the language families of 10,000 BCE.
     std::vector<int32_t> proto_of_macro;
     for (size_t k = 0; k < n_cult; ++k) {
         Culture& cu = state_.cultures[k];
         const uint32_t cell = cu.origin_cell;
-        const int32_t r = w.rgid[cell];
-        const int32_t macro = r >= 0 ? w.rgmr[size_t(r)] : 0;
+        const int32_t macro = k < start_family_.size() ? int32_t(start_family_[k]) : 0;
         if (size_t(macro) >= proto_of_macro.size()) proto_of_macro.resize(size_t(macro) + 1, -1);
         if (proto_of_macro[size_t(macro)] < 0) proto_of_macro[size_t(macro)] = int32_t(new_language(0, uint32_t(k), 0));
         Rng rng(state_.seed, SYS_CULTURE, k, 1);

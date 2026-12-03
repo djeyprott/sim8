@@ -531,7 +531,53 @@ void Simulation::polity_init() {
     state_.rule_years.assign(n, 0.0f);
 }
 
+// The year's politics are worked out on 1 January, and the borders they draw move on their days:
+// a new realm's lands on the day it is founded, a fallen one's on the day it falls, the rest
+// (growth, decline, conquest) on days spread through the year.
 void Simulation::polity_year() {
+    const int32_t yr = int32_t(year());
+    const uint32_t n = world_.n;
+    apply_border_changes(true);   // whatever is left of last year's
+    build_cell_people();          // who lives where (as the raids saw it, a day ago)
+    if (state_.cell_owner.size() != n) {
+        state_.cell_owner.assign(n, 0);
+        state_.cell_control.assign(n, 0.0f);
+    }
+    const std::vector<uint32_t> old_owner = state_.cell_owner;
+    const std::vector<float> old_control = state_.cell_control;
+    polity_year_core();
+    // Hold back each change of hands until its day.
+    for (uint32_t c = 0; c < n; ++c) {
+        const uint32_t now = state_.cell_owner[c], was = old_owner[c];
+        if (now == was) continue;
+        uint16_t day = 0;
+        uint32_t ev = 0;
+        if (now && state_.polities[now - 1].founded == yr) ev = state_.polities[now - 1].cause;
+        if (!ev && was && state_.polities[was - 1].ended == yr) ev = find_event(EV_POLITY_ENDS, was - 1);
+        if (ev && state_.events[ev - 1].year == yr) day = state_.events[ev - 1].day;
+        else day = uint16_t(1 + Rng(state_.seed, SYS_DATES, 0x100000000ull + c, uint64_t(yr - kStartYear)).below(kDaysPerYear - 1));
+        state_.border_changes.push_back({c, now, state_.cell_control[c], day, 0});
+        state_.cell_owner[c] = was;
+        state_.cell_control[c] = old_control[c];
+    }
+    std::stable_sort(state_.border_changes.begin(), state_.border_changes.end(),
+                     [](const BorderChange& a, const BorderChange& b) { return a.day < b.day; });
+    apply_border_changes(false);   // those due today
+}
+
+void Simulation::apply_border_changes(bool all) {
+    auto& v = state_.border_changes;
+    if (v.empty()) return;
+    const uint16_t today = uint16_t(day());
+    size_t k = 0;
+    for (; k < v.size() && (all || v[k].day <= today); ++k) {
+        state_.cell_owner[v[k].cell] = v[k].owner;
+        state_.cell_control[v[k].cell] = v[k].control;
+    }
+    v.erase(v.begin(), v.begin() + std::ptrdiff_t(k));
+}
+
+void Simulation::polity_year_core() {
     const int32_t yr = int32_t(year());
     if (state_.governors.size() < state_.settlements.size()) state_.governors.resize(state_.settlements.size(), 0);
     if (state_.circumscription.size() < state_.settlements.size()) state_.circumscription.resize(state_.settlements.size(), -1.0f);

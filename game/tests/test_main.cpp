@@ -420,7 +420,8 @@ int main(int argc, char** argv) {
             }
             if (!cs.empty() && cs[0].event != ev[i].cause) ++bad_links;                      // the main one leads
         }
-        CHECK(bad_links == 0 && multi > 0, "causes: %zu events with several weighted causes, %zu bad links", multi, bad_links);
+        // (several weighted causes are checked again in the longer run below, where folk migrations are common)
+        CHECK(bad_links == 0, "causes: %zu events with several weighted causes, %zu bad links", multi, bad_links);
         ChronicleIndex ix;
         ix.build(ev, st.cause_pool, st.languages);
         size_t missing = 0, checked = 0;
@@ -555,6 +556,11 @@ int main(int argc, char** argv) {
         for (const Event& e : st.events)
             if (e.type == EV_RULER && (e.cell >= st.figures.size() || e.culture2 >= st.polities.size())) rulers_logged = false;
         CHECK(rulers_logged, "every new ruler in the chronicle names a real person and polity");
+        {   // Events with several weighted causes (folk migrations, famines, inventions driven by need...).
+            size_t multi = 0;
+            for (const Event& e : st.events) multi += causes_of(e, st.cause_pool).size() > 1;
+            CHECK(multi > 0, "by %s, %zu events have several weighted causes", format_year(int64_t(sim.year())).c_str(), multi);
+        }
         // Technology (Phase 8): knowledge sits where it should, and the chronicle names real techs and peoples.
         {
             const TechTable& T = techs();

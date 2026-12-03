@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 10;
+constexpr uint32_t kSaveVersion = 11;
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -129,6 +129,13 @@ struct Oscillator {
     float value = 0;
     uint32_t pad = 0;
 };
+
+struct BorderChange {       // 16 bytes: a cell changing hands on its day (saved raw)
+    uint32_t cell = 0, owner = 0;
+    float control = 0;
+    uint16_t day = 0, pad = 0;
+};
+static_assert(sizeof(BorderChange) == 16, "BorderChange must stay 16 bytes with no padding");
 
 struct Culture {            // 48 bytes, no padding (saved and hashed raw)
     uint32_t parent = 0;    // id + 1, 0 = one of the starting cultures
@@ -259,6 +266,7 @@ struct SimState {
     std::vector<float> circumscription;               // per settlement: how hemmed-in (0..1), -1 = not measured
     std::vector<float> rule_years;                    // per cell: tradition of rule (years held firmly, fading slowly)
     std::vector<Relation> relations;                  // what figures think of each other, sorted by (from, to)
+    std::vector<BorderChange> border_changes;         // cells changing hands later this year, by day
 
     // technology (Phase 8)
     std::vector<uint64_t> culture_tech;               // per culture: common techs its people hold
@@ -351,6 +359,9 @@ private:
     // Polities, figures, organizations (polity.cpp), every year
     void polity_init();
     void polity_year();
+    void polity_year_core();
+    void apply_border_changes(bool all);   // all = whatever is left; else those due today
+    void build_cell_people();
     void territory_year();
     void economy_year(int32_t yr);
     void figures_year(int32_t yr);
@@ -463,6 +474,7 @@ private:
     std::vector<int32_t> mass_;                       // per cell: land mass id this year (-1 = sea)
     std::vector<float> mass_area_;                    // per land mass: km2
     int horse_bit_ = -1;
+    std::vector<uint32_t> start_family_;              // per starting culture: its language family area (set-up only)
 };
 
 }  // namespace sim8

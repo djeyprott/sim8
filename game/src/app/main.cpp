@@ -6,6 +6,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <map>
 #include <atomic>
 #include <bit>
 #include <iterator>
@@ -372,6 +373,11 @@ int main(int argc, char** argv) {
     std::vector<uint32_t> cell_cols;
     std::vector<uint8_t> sharp_rgba;
     uint64_t sharp_version = 0;
+    // Realm names placed inside their borders (map px), rebuilt with each snapshot.
+    struct RealmLabel { float x, y, size; std::string text; };
+    std::vector<RealmLabel> labels;
+    uint64_t label_version = ~0ull;
+    float label_w = 0;
     MapMode sharp_mode = MapMode::Count;
     uint64_t drawn_version = 0;
     MapMode mode = MapMode::Terrain, drawn_mode = MapMode::Count;
@@ -673,8 +679,7 @@ int main(int argc, char** argv) {
                     const int n = screen_xs(x, xs, 4);
                     std::string label;
                     if (!capital_of.empty()) {
-                        if (view_zoom >= 1.5f || snap->polities[capital_of[sid] - 1].pop > 150000)
-                            label = names.polity_short(capital_of[sid] - 1);
+                        // (realms are named inside their borders, below)
                     } else if (view_zoom >= 3.0f) {   // names when zoomed in
                         const uint32_t speaker = st.culture < snap->culture_list.size() ? snap->culture_list[st.culture].language : 0xFFFFFFFFu;
                         label = names.settlement(uint32_t(&st - snap->settlements.data()), speaker);
@@ -687,6 +692,95 @@ int main(int argc, char** argv) {
                             dl->AddText(ImVec2(p.x + r + 4, p.y - 7), IM_COL32(0, 0, 0, 220), label.c_str());
                             dl->AddText(ImVec2(p.x + r + 3, p.y - 8), IM_COL32(255, 250, 235, 255), label.c_str());
                         }
+                    }
+                }
+            }
+            if (mode == MapMode::Polities) {
+                // Each realm's name, as large as fits inside its borders (worked out once per snapshot).
+                ImFont* font = ImGui::GetFont();
+                if (label_version != snap->version || label_w != W) {
+                    label_version = snap->version;
+                    label_w = W;
+                    labels.clear();
+                    const World& wd = *world;
+                    const float spacing = W / 360.0f * std::sqrt(41252.96f / float(wd.n)) * 1.05f;   // cell spacing in map px
+                    const float rowh = spacing;
+                    struct Pt { int row; float x; };
+                    std::vector<std::vector<Pt>> by(snap->polities.size());
+                    for (uint32_t c = 0; c < wd.n && c < snap->map.owner.size(); ++c) {
+                        const uint32_t o = snap->map.owner[c];
+                        if (!o || o - 1 >= by.size()) continue;
+                        float x, y;
+                        map->map_xy(c, x, y);
+                        by[o - 1].push_back({int(std::floor(y / rowh)), x});
+                    }
+                    for (uint32_t p = 0; p < by.size(); ++p) {
+                        auto& pts = by[p];
+                        if (pts.size() < 3 || (snap->polities[p].flags & PF_ENDED)) continue;
+                        std::sort(pts.begin(), pts.end(), [](const Pt& a, const Pt& b) { return a.row < b.row || (a.row == b.row && a.x < b.x); });
+                        // Runs of cells along each row: [start, end] in map px.
+                        std::map<int, std::vector<std::pair<float, float>>> runs;
+                        for (size_t i = 0; i < pts.size();) {
+                            const int row = pts[i].row;
+                            const float lat = 90.0f - (float(row) + 0.5f) * rowh / H * 180.0f;
+                            const float sx = spacing / std::max(0.2f, std::cos(lat * 3.14159265f / 180.0f));
+                            float a = pts[i].x, b = pts[i].x;
+                            size_t j = i + 1;
+                            for (; j < pts.size() && pts[j].row == row; ++j) {
+                                if (pts[j].x - b > 1.7f * sx) {
+                                    runs[row].push_back({a - 0.5f * sx, b + 0.5f * sx});
+                                    a = pts[j].x;
+                                }
+                                b = pts[j].x;
+                            }
+                            runs[row].push_back({a - 0.5f * sx, b + 0.5f * sx});
+                            i = j;
+                        }
+                        const std::string name = names.polity_short(p);
+                        const ImVec2 unit = font->CalcTextSizeA(100.0f, FLT_MAX, 0.0f, name.c_str());
+                        if (unit.x <= 0) continue;
+                        float best = 0, bx = 0, byy = 0;
+                        for (const auto& [row, list] : runs)
+                            for (const auto& run : list) {
+                                float a = run.first, b = run.second;
+                                for (int m = 0; m <= 8; ++m) {
+                                    if (m > 0) {   // grow one row up and one down, keeping to the realm
+                                        bool ok = true;
+                                        for (int r2 : {row - m, row + m}) {
+                                            auto it = runs.find(r2);
+                                            float ba = 0, bb = 0, bo = 0;
+                                            if (it != runs.end())
+                                                for (const auto& q : it->second) {
+                                                    const float o = std::min(b, q.second) - std::max(a, q.first);
+                                                    if (o > bo) { bo = o; ba = std::max(a, q.first); bb = std::min(b, q.second); }
+                                                }
+                                            if (bo <= 0) { ok = false; break; }
+                                            a = ba;
+                                            b = bb;
+                                        }
+                                        if (!ok) break;
+                                    }
+                                    const float size = 0.9f * std::min((b - a) / unit.x, float(2 * m + 1) * rowh / unit.y) * 100.0f;
+                                    if (size > best) {
+                                        best = size;
+                                        bx = 0.5f * (a + b);
+                                        byy = (float(row) + 0.5f) * rowh;
+                                    }
+                                }
+                            }
+                        if (best > 0) labels.push_back({bx, byy, best, name});
+                    }
+                }
+                for (const RealmLabel& L : labels) {
+                    const float size = std::min(L.size * scale, 72.0f);
+                    if (size < 9.0f) continue;
+                    const ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.0f, L.text.c_str());
+                    float xs[4];
+                    const int nx = screen_xs(L.x, xs, 4);
+                    for (int i = 0; i < nx; ++i) {
+                        const ImVec2 at(xs[i] - ts.x / 2, sy(L.y) - ts.y / 2);
+                        dl->AddText(font, size, ImVec2(at.x + 1, at.y + 1), IM_COL32(0, 0, 0, 200), L.text.c_str());
+                        dl->AddText(font, size, at, IM_COL32(255, 250, 235, 235), L.text.c_str());
                     }
                 }
             }

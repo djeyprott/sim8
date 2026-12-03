@@ -2,6 +2,7 @@
 // folk migrations, and the starting population of 10,000 BCE.
 // (design doc: "Population and migration")
 #include <algorithm>
+#include <queue>
 #include <bit>
 #include <cmath>
 
@@ -276,22 +277,110 @@ void Simulation::population_init() {
         }
     }
 
-    // One group per settled cell; its culture is its region's.
-    const int regions = w.regions();
-    state_.cultures.assign(size_t(regions), Culture{});
-    std::vector<uint8_t> culture_seen(size_t(regions), 0);
-    for (uint32_t c = 0; c < n; ++c) {
-        if (!reached[c]) continue;
-        int32_t r = w.rgid[c];
-        if (r < 0) continue;
-        if (!culture_seen[r]) {
-            culture_seen[r] = 1;
-            state_.cultures[r].origin_cell = c;
-            state_.cultures[r].founded = int32_t(kStartYear);
+    // The peoples of 10,000 BCE: each game draws its own. Culture homelands grow outward from seeded
+    // centres at their own pace, so borders differ from game to game; families of languages the same way.
+    std::vector<uint32_t> home;   // cells people can live in
+    for (uint32_t c = 0; c < n; ++c)
+        if (reached[c]) home.push_back(c);
+    auto tile = [&](size_t want, uint64_t salt, std::vector<uint32_t>& owner) -> std::vector<uint32_t> {
+        Rng rng(state_.seed, SYS_POPULATION, salt, 0);
+        std::vector<uint32_t> centres;
+        std::vector<uint8_t> taken(n, 0);
+        double total = 0;
+        for (uint32_t c : home) total += std::sqrt(std::max(state_.capacity[c], 0.0f)) + 1e-3;
+        for (size_t tries = 0; centres.size() < want && tries < want * 50; ++tries) {
+            // A centre drawn in proportion to how many people the land could feed (softened), not too near another.
+            double u = rng.uniform() * total;
+            uint32_t pick = home.back();
+            for (uint32_t c : home) {
+                u -= std::sqrt(std::max(state_.capacity[c], 0.0f)) + 1e-3;
+                if (u <= 0) { pick = c; break; }
+            }
+            if (taken[pick]) continue;
+            centres.push_back(pick);
+            taken[pick] = 1;
+            for (int i = 0; i < w.neighbour_count(pick); ++i) {
+                const int32_t m = w.nbrs[6 * pick + i];
+                if (m >= 0) taken[m] = 1;
+            }
         }
-        float p = float(pop_.start_fill) * state_.capacity[c];
+        // Grow them outward; each has its own pace, and rough or high ground slows everyone.
+        std::vector<float> pace(centres.size()), dist(n, 1e30f);
+        owner.assign(n, kNone);
+        using Item = std::pair<float, uint32_t>;
+        std::priority_queue<Item, std::vector<Item>, std::greater<Item>> q;
+        for (size_t k = 0; k < centres.size(); ++k) {
+            pace[k] = float(std::exp(0.35 * rng.normal()));
+            dist[centres[k]] = 0;
+            owner[centres[k]] = uint32_t(k);
+            q.push({0.0f, centres[k]});
+        }
+        while (!q.empty()) {
+            const auto [d, c] = q.top();
+            q.pop();
+            if (d > dist[c]) continue;
+            for (int i = 0; i < w.neighbour_count(c); ++i) {
+                const int32_t m = w.nbrs[6 * c + i];
+                if (m < 0) continue;
+                float step = 1.0f + float(w.rugg[m]) / 600.0f;
+                uint32_t to = uint32_t(m);
+                if (!reached[m]) {   // across one cell of sea, at a price
+                    if (state_.land[m] >= 0.5f) continue;
+                    step = 4.0f;
+                    to = kNone;
+                    for (int j = 0; j < w.neighbour_count(uint32_t(m)); ++j) {
+                        const int32_t t = w.nbrs[6 * m + j];
+                        if (t >= 0 && reached[t] && owner[t] == kNone && dist[t] > d + step * 2 / pace[owner[c]]) {
+                            dist[t] = d + step * 2 / pace[owner[c]];
+                            owner[t] = owner[c];
+                            q.push({dist[t], uint32_t(t)});
+                        }
+                    }
+                    continue;
+                }
+                const float nd = d + step / pace[owner[c]];
+                if (nd < dist[to]) {
+                    dist[to] = nd;
+                    owner[to] = owner[c];
+                    q.push({nd, to});
+                }
+            }
+        }
+        return centres;
+    };
+    // As many peoples as the inhabited regions, and families as the inhabited macro-regions.
+    std::vector<uint8_t> reg_seen(size_t(std::max(1, w.regions())), 0), mac_seen(w.rgmr.size() + 64, 0);
+    size_t n_reg = 0, n_mac = 0;
+    for (uint32_t c : home) {
+        const int32_t r = w.rgid[c];
+        if (r < 0) continue;
+        if (!reg_seen[size_t(r)]) { reg_seen[size_t(r)] = 1; ++n_reg; }
+        const int32_t mr = w.rgmr[size_t(r)];
+        if (mr >= 0 && size_t(mr) < mac_seen.size() && !mac_seen[size_t(mr)]) { mac_seen[size_t(mr)] = 1; ++n_mac; }
+    }
+    std::vector<uint32_t> cult_of, fam_of;
+    const std::vector<uint32_t> centres = tile(std::max<size_t>(1, n_reg), 0x4355u, cult_of);
+    tile(std::max<size_t>(8, n_mac), 0x464Du, fam_of);
+    state_.cultures.assign(centres.size(), Culture{});
+    start_family_.assign(centres.size(), 0);
+    for (size_t k = 0; k < centres.size(); ++k) {
+        state_.cultures[k].origin_cell = centres[k];
+        state_.cultures[k].founded = int32_t(kStartYear);
+        start_family_[k] = fam_of[centres[k]] == kNone ? 0 : fam_of[centres[k]];
+    }
+    // People: the land's capacity, unevenly filled (some peoples thriving, some thin on the ground).
+    std::vector<float> thrive(centres.size());
+    {
+        Rng rng(state_.seed, SYS_POPULATION, 0x5448u, 0);
+        for (float& t : thrive) t = float(std::exp(0.3 * rng.normal()));
+    }
+    for (uint32_t c : home) {
+        if (cult_of[c] == kNone) continue;
+        Rng rng(state_.seed, SYS_POPULATION, c, 1);
+        const float f = std::clamp(thrive[cult_of[c]] * float(std::exp(0.2 * rng.normal())), 0.3f, 1.6f);
+        float p = float(pop_.start_fill) * state_.capacity[c] * f;
         if (p < 1.0f) continue;
-        uint32_t g = new_group(c, uint32_t(r), p, cell_aquatic_[c], species_.start_known(), 0);
+        uint32_t g = new_group(c, cult_of[c], p, cell_aquatic_[c], species_.start_known(), 0);
         state_.groups.stores[g] = 0.5f * float(pop_.store_years) * p;
     }
     for (uint32_t c = 0; c < n; ++c)

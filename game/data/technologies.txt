@@ -152,7 +152,7 @@ needs pottery
 when settled copper
 invent farming town
 boost dense 2
-rate 4e-8
+rate 7e-8
 minpop 2000
 effect war 0.05
 major
