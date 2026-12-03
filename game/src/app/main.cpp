@@ -582,9 +582,11 @@ int main(int argc, char** argv) {
                 sharp_ok = true;
                 sharp_version = 0;   // recolour below
             }
-            if (sharp_ok && sharp_key == key && (sharp_version != snap->version || sharp_mode != mode)) {
+            // cell_cols holds the colours of drawn_mode/drawn_version, worked out at the top of the frame; a mode
+            // picked in the buttons above shows from the next frame, so record what was really drawn.
+            if (sharp_ok && sharp_key == key && (sharp_version != drawn_version || sharp_mode != drawn_mode)) {
                 MapView::fill(sharp_lookup, cell_cols, sharp_rgba);
-                if (mode == MapMode::Polities)
+                if (drawn_mode == MapMode::Polities)
                     MapView::outline(sharp_lookup, sharp_w, sharp_h, snap->map.owner, sharp_rgba,
                                      std::clamp(int(fbs * scale / 2.0f), 1, 3), false);
                 if (!sharp_tex) glGenTextures(1, &sharp_tex);
@@ -595,10 +597,10 @@ int main(int argc, char** argv) {
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
                 glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, sharp_w, sharp_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, sharp_rgba.data());
-                sharp_version = snap->version;
-                sharp_mode = mode;
+                sharp_version = drawn_version;
+                sharp_mode = drawn_mode;
             }
-            const bool sharp_now = want_sharp && sharp_ok && sharp_key == key && sharp_version == snap->version && sharp_mode == mode;
+            const bool sharp_now = want_sharp && sharp_ok && sharp_key == key && sharp_version == drawn_version && sharp_mode == drawn_mode;
             if (sharp_now) {
                 dl->AddImage((ImTextureID)(intptr_t)sharp_tex, origin, corner);
             } else {
