@@ -1,0 +1,2 @@
+game/tests/fingerprints.txt text eol=lf
+game/tests/*.sh text eol=lf
