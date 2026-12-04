@@ -214,7 +214,8 @@ std::string Lexicon::proto_root(uint32_t fam, uint16_t idea) const {
     const double p_long = 0.2 + 0.4 * sys.uniform();        // three-syllable roots
 
     Rng rng(seed_, SYS_LANGUAGE, uint64_t(fam) * 4096 + idea, 1);
-    int syllables = 1 + (rng.uniform() < 0.6 ? 1 : 0) + (rng.uniform() < p_long * 0.3 ? 1 : 0);
+    int syllables = 1 + (rng.uniform() < 0.6 ? 1 : 0);   // two statements: the order of + operands is not fixed
+    syllables += rng.uniform() < p_long * 0.3 ? 1 : 0;
     std::string codas;
     for (char c : cons)
         if (std::string("mnslrtkN").find(c) != std::string::npos) codas += c;

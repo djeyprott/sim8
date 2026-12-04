@@ -1,3 +1,4 @@
+#include "core/dmath.h"
 #include "sim/simulation.h"
 
 #include <algorithm>
@@ -20,7 +21,7 @@ constexpr double kEarthRadiusKm = 6371.0;
 // Power-law magnitude >= 1 (Pareto with exponent alpha), capped.
 double pareto(Rng& rng, double alpha, double cap) {
     double u = 1.0 - rng.uniform();   // (0, 1]
-    return std::min(std::pow(u, -1.0 / alpha), cap);
+    return std::min(dm::pow(u, -1.0 / alpha), cap);
 }
 }  // namespace
 
@@ -162,7 +163,7 @@ void Simulation::climate_init() {
         double l = std::sqrt(cx[r] * cx[r] + cy[r] * cy[r] + cz[r] * cz[r]);
         if (l > 0) { cx[r] /= l; cy[r] /= l; cz[r] /= l; }
     }
-    const double min_cos = std::cos(3000.0 / kEarthRadiusKm);
+    const double min_cos = dm::cos(3000.0 / kEarthRadiusKm);
     for (int i = 0; i < climate_.oscillator_pairs && regions > 1; ++i) {
         Rng rng(state_.seed, SYS_OSCILLATION, uint64_t(i), 0);
         Oscillator o;
@@ -189,7 +190,7 @@ void Simulation::global_climate_year() {
         const double pull = std::clamp(climate_.earth_likeness, 0.0, 1.0), freedom = 1.0 - pull;
         Rng rng(state_.seed, SYS_GLOBAL_CLIMATE, 0, yr);
         auto wander = [&](float& v, double memory, double mean, double sigma, double lo, double hi) {
-            const double phi = std::exp(-1.0 / memory);
+            const double phi = dm::exp(-1.0 / memory);
             v = float(std::clamp(mean + phi * (v - mean) + std::sqrt(1 - phi * phi) * sigma * rng.normal(), lo, hi));
         };
         // The random part is a slow departure from Earth's own path (warmer or colder), not a different
@@ -216,16 +217,16 @@ void Simulation::global_climate_year() {
         }
         const float tg = float(std::clamp(earth_glacial(year) + freedom * G.random_glacial + G.shift, 0.0, 1.0));
         const float tm = float(pull * earth_monsoon(year) + freedom * G.random_monsoon);
-        G.glacial += (tg - G.glacial) * float(1.0 - std::exp(-1.0 / climate_.glacial_response_years)) +
+        G.glacial += (tg - G.glacial) * float(1.0 - dm::exp(-1.0 / climate_.glacial_response_years)) +
                      float(0.01 * s * rng.normal());
         G.glacial = std::clamp(G.glacial, 0.0f, 1.0f);
-        G.monsoon += (tm - G.monsoon) * float(1.0 - std::exp(-1.0 / climate_.monsoon_response_years)) +
+        G.monsoon += (tm - G.monsoon) * float(1.0 - dm::exp(-1.0 / climate_.monsoon_response_years)) +
                      float(0.01 * s * rng.normal());
         G.monsoon = std::clamp(G.monsoon, -0.3f, 1.3f);
         // Ice volume follows the glacial dial: melting is fast, growth is slow.
         const float eq = equilibrium_sea_level(G.glacial);
         const double tau = eq > G.sea_level ? climate_.ice_melt_years : climate_.ice_growth_years;
-        G.sea_level += (eq - G.sea_level) * float(1.0 - std::exp(-1.0 / tau));
+        G.sea_level += (eq - G.sea_level) * float(1.0 - dm::exp(-1.0 / tau));
         G.sea_level = std::clamp(G.sea_level, -160.0f, 0.0f);
     }
     // Sea level passing a 10 m step goes in the log.
@@ -263,7 +264,7 @@ void Simulation::climate_year() {
     const double precip_limit = climate_.precip_limit * (1 + 0.75 * freedom);
 
     // 1. Slow regional drift: one stream per (region, year), so any thread order gives the same values.
-    const double phi = std::exp(-1.0 / climate_.memory_years);
+    const double phi = dm::exp(-1.0 / climate_.memory_years);
     const double innov = std::sqrt(1.0 - phi * phi);
     const size_t regions = state_.drift_temp.size();
     std::vector<float> weather_t(regions), weather_p(regions), osc(regions, 0.0f);
@@ -283,7 +284,7 @@ void Simulation::climate_year() {
 
     // 3. Linked oscillations
     {
-        const double ophi = std::exp(-1.0 / climate_.oscillator_memory_years);
+        const double ophi = dm::exp(-1.0 / climate_.oscillator_memory_years);
         const double oin = std::sqrt(1.0 - ophi * ophi);
         for (size_t i = 0; i < state_.oscillators.size(); ++i) {
             Oscillator& o = state_.oscillators[i];
@@ -306,9 +307,9 @@ void Simulation::climate_year() {
             d.cell = landish_cells_[rng.below(uint32_t(landish_cells_.size()))];
             d.radius_km = float(250.0 * std::sqrt(m));
             bool wet = rng.uniform() < 0.3;
-            d.severity = float((wet ? 1.0 : -1.0) * 0.12 * std::pow(m, 0.4));
+            d.severity = float((wet ? 1.0 : -1.0) * 0.12 * dm::pow(m, 0.4));
             d.start = int32_t(yr);
-            d.length = int32_t(8 + 10.0 * std::pow(m, 0.8) * (0.5 + rng.uniform()));
+            d.length = int32_t(8 + 10.0 * dm::pow(m, 0.8) * (0.5 + rng.uniform()));
             Event e;
             e.year = int32_t(yr);
             e.type = wet ? EV_WET_ERA : EV_DROUGHT;
@@ -330,7 +331,7 @@ void Simulation::climate_year() {
         if (rng.uniform() < climate_.volcano_rate) {
             Eruption v;
             v.cell = volcano_cells_[rng.below(uint32_t(volcano_cells_.size()))];
-            v.cooling = float(std::min(0.25 * std::pow(pareto(rng, 1.3, 40.0), 0.8), 2.5));
+            v.cooling = float(std::min(0.25 * dm::pow(pareto(rng, 1.3, 40.0), 0.8), 2.5));
             v.year = int32_t(yr);
             if (v.cooling >= 0.4f) {
                 Event e;
@@ -352,7 +353,7 @@ void Simulation::climate_year() {
         double t = (year - d.start + 0.5) / std::max(1, d.length);
         double env = std::clamp(std::min(t / 0.2, (1.0 - t) / 0.2), 0.0, 1.0);
         spots.push_back({w.pos[3 * d.cell], w.pos[3 * d.cell + 1], w.pos[3 * d.cell + 2],
-                         float(std::cos(d.radius_km / kEarthRadiusKm)), d.radius_km, float(d.severity * env), d.event});
+                         float(dm::cos(d.radius_km / kEarthRadiusKm)), d.radius_km, float(d.severity * env), d.event});
     }
     struct Winter { float lat, cooling; uint32_t event; };
     std::vector<Winter> winters;
@@ -386,7 +387,7 @@ void Simulation::climate_year() {
             for (const Spot& sp : spots) {
                 float dot = px * sp.x + py * sp.y + pz * sp.z;
                 if (dot <= sp.cos_r) continue;
-                float d = float(std::acos(std::min(1.0f, dot)) * kEarthRadiusKm) / sp.r_km;
+                float d = float(dm::acos(std::min(1.0f, dot)) * kEarthRadiusKm) / sp.r_km;
                 float k = (1 - d * d) * (1 - d * d);
                 float eff = sp.eff * k;
                 dp += eff;
@@ -402,7 +403,7 @@ void Simulation::climate_year() {
             dt = std::clamp(float(s) * dt, -tl, tl);
             dp = std::clamp(float(s) * dp, -pl, pl);
             state_.temp[c] = cl.temp + dt;
-            state_.precip[c] = cl.precip * std::exp(dp);
+            state_.precip[c] = cl.precip * dm::exp(dp);
             state_.climate_cause[c] = s > 0 ? cause : 0;
             state_.land[c] = w.land_fraction(uint32_t(c), state_.sea_level);
             state_.ice[c] = replay ? w.ice_at(uint32_t(c), year) : w.ice_at_sea_level(uint32_t(c), state_.sea_level);

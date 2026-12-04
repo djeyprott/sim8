@@ -4,6 +4,7 @@
 // (priesthoods and scribal colleges) carry specialist knowledge, so when they go their learning
 // goes with them while farmers keep farming. Proficiency grows with practice and fades without it,
 // and a people too few or too cut off to keep a craft alive loses it (the Tasmania effect).
+#include "core/dmath.h"
 #include <algorithm>
 #include <cmath>
 #include <queue>
@@ -25,8 +26,8 @@ constexpr float kResourceReach[3] = {1200.0f, 2500.0f, 1500.0f};   // km: copper
 float haversine_km(const World& w, uint32_t a, uint32_t b) {
     const double d2r = 3.14159265358979323846 / 180.0;
     const double la1 = w.lat[a] * d2r, la2 = w.lat[b] * d2r, dl = (w.lon[b] - w.lon[a]) * d2r;
-    const double h = std::sin((la2 - la1) / 2) * std::sin((la2 - la1) / 2) + std::cos(la1) * std::cos(la2) * std::sin(dl / 2) * std::sin(dl / 2);
-    return float(2.0 * 6371.0 * std::asin(std::min(1.0, std::sqrt(h))));
+    const double h = dm::sin((la2 - la1) / 2) * dm::sin((la2 - la1) / 2) + dm::cos(la1) * dm::cos(la2) * dm::sin(dl / 2) * dm::sin(dl / 2);
+    return float(2.0 * 6371.0 * dm::asin(std::min(1.0, std::sqrt(h))));
 }
 
 // Prerequisites by mask: common slots held by the group, specialist slots held by the realm's keepers.
@@ -365,7 +366,7 @@ void Simulation::tech_year() {
             const uint32_t cu = G.culture[g];
             const float* tr = &state_.culture_traits[size_t(cu) * kTraits];
             const float* dv = &G.dev[g * kTraits];
-            const float innov = std::exp(0.8f * std::clamp(tr[T_INNOVATION] + dv[T_INNOVATION], -1.0f, 1.0f));
+            const float innov = dm::exp(0.8f * std::clamp(tr[T_INNOVATION] + dv[T_INNOVATION], -1.0f, 1.0f));
             const float open = 1.0f + 0.5f * std::clamp(tr[T_OPENNESS] + dv[T_OPENNESS], -1.0f, 1.0f);
             uint8_t* t = &G.tech[g * kT];
             Rng rng(state_.seed, SYS_TECH, g, uint64_t(yr - kStartYear));
@@ -732,7 +733,7 @@ void Simulation::special_tech_year(int32_t yr) {
         if (po.level >= 2) conds |= 1u << TCN_KINGDOM;
         if (po.level >= 3) conds |= 1u << TCN_STATE;
         const float* tr = &state_.culture_traits[size_t(po.culture) * kTraits];
-        const float innov = std::exp(0.8f * tr[T_INNOVATION]);
+        const float innov = dm::exp(0.8f * tr[T_INNOVATION]);
         const float open = 1.0f + 0.5f * tr[T_OPENNESS];
         const uint64_t held_common = held_mask(common, T.common_count());
         uint32_t held_special = 0;

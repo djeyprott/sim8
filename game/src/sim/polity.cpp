@@ -10,6 +10,7 @@
 // picks the heir, and crises, breakaways, coups, revolts, wars, tribute and collapse
 // follow from legitimacy, loyalty and strength. Everything is serial (there are few
 // polities), seeded per polity, figure and year.
+#include "core/dmath.h"
 #include <algorithm>
 #include <cmath>
 #include <queue>
@@ -134,7 +135,7 @@ uint32_t Simulation::new_figure(uint32_t culture, uint32_t polity1, int32_t born
         f.pers[k] = int8_t(std::clamp(base + 45.0 * rng.normal(), -100.0, 100.0));
     }
     for (int k = 0; k < kTalents; ++k)   // long-tailed: most near 40, a rare few past 200
-        f.talent[k] = uint8_t(std::clamp(40.0 * std::exp(0.5 * rng.normal()), 0.0, 255.0));
+        f.talent[k] = uint8_t(std::clamp(40.0 * dm::exp(0.5 * rng.normal()), 0.0, 255.0));
     // Names: often a grandparent's.
     const Figure* grand = nullptr;
     if (fa && fa->father && rng.uniform() < 0.3 && state_.figures[fa->father - 1].sex == sex) grand = &state_.figures[fa->father - 1];
@@ -164,9 +165,12 @@ void Simulation::give_family(uint32_t f) {
     const uint32_t mother = me.sex ? f : sp, father = me.sex ? sp : f;
     const int kids = int(rng.below(4)) + (age(me, yr) > 30 ? 1 : 0);
     const int span = std::max(1, std::min(20, age(me, yr) - 18));
-    for (int k = 0; k < kids; ++k)
-        new_figure(me.culture, me.polity, yr - int32_t(rng.below(uint32_t(span))), rng.uniform() < 0.5 ? 0 : 1, father + 1,
-                   mother + 1, me.house);
+    for (int k = 0; k < kids; ++k) {
+        // draws in their own statements: the order of function arguments differs between compilers
+        const int32_t born = yr - int32_t(rng.below(uint32_t(span)));
+        const uint8_t sex = rng.uniform() < 0.5 ? 0 : 1;
+        new_figure(me.culture, me.polity, born, sex, father + 1, mother + 1, me.house);
+    }
 }
 
 uint32_t Simulation::new_org(uint8_t kind, uint32_t p, uint32_t leader, uint32_t cause) {
@@ -680,7 +684,7 @@ void Simulation::territory_year() {
             q.pop();
             if (d > dist_[c]) continue;
             // Control here: weaker over people of another tongue.
-            float ctl = std::exp(-d / reach);
+            float ctl = dm::exp(-d / reach);
             if (cell_top_[c]) {
                 const uint32_t cu = state_.groups.culture[cell_top_[c] - 1];
                 if (cu != po.culture) {
@@ -788,7 +792,7 @@ void Simulation::economy_year(int32_t yr) {
         // prosperity, priests and a ruler's charm help. Shocks (famine, defeat, crises) knock it down.
         const uint32_t cap = po.capital;
         const float circ = cap < state_.circumscription.size() ? std::max(0.0f, state_.circumscription[cap]) : 0.3f;
-        const float cohesion = po.house ? std::exp(-float(yr - state_.orgs[po.house - 1].founded) / 180.0f) : 0.5f;
+        const float cohesion = po.house ? dm::exp(-float(yr - state_.orgs[po.house - 1].founded) / 180.0f) : 0.5f;
         float leg_target = 0.3f + 0.25f * circ + 0.15f * cohesion;
         if (po.level == 1) leg_target -= 0.4f * (1.0f - circ);   // in open land, followers drift off
         leg_target -= 0.3f * (po.tax - 1.0f);                       // heavy taxes are resented
@@ -870,7 +874,7 @@ void Simulation::figures_year(int32_t yr) {
         Rng rng(state_.seed, SYS_FIGURE, f, uint64_t(yr - kStartYear) + 1);
         const int a = age(F[f], yr);
         // Mortality: children die often, adults slowly more with age.
-        const double q = a < 5 ? 0.06 : a < 15 ? 0.012 : 0.008 + 0.0002 * std::exp(0.08 * a);
+        const double q = a < 5 ? 0.06 : a < 15 ? 0.012 : 0.008 + 0.0002 * dm::exp(0.08 * a);
         if (rng.uniform() < q) {
             const bool ruler = F[f].role == FR_RULER;
             const uint32_t p1 = F[f].polity;
@@ -1252,9 +1256,9 @@ void Simulation::wars_year(int32_t yr) {
             const uint32_t dr = D.ruler ? D.ruler - 1 : UINT32_MAX;
             // Arms and drill (bronze, chariots, iron) count; walls help the defender.
             const float sa = A.army * (1.0f + ra.talent[TL_WAR] / 200.0f) * (1.0f + polity_mod(a, TE_WAR)) *
-                             float(std::exp(0.3 * rng.normal()));
+                             float(dm::exp(0.3 * rng.normal()));
             const float sd = D.army * 1.3f * (1.0f + (dr != UINT32_MAX ? F[dr].talent[TL_WAR] : 40) / 200.0f) *
-                             (1.0f + polity_mod(d, TE_WAR) + 0.5f * polity_mod(d, TE_DEFENCE)) * float(std::exp(0.3 * rng.normal()));
+                             (1.0f + polity_mod(d, TE_WAR) + 0.5f * polity_mod(d, TE_DEFENCE)) * float(dm::exp(0.3 * rng.normal()));
             const bool won = rng.uniform() < sa * sa / std::max(sa * sa + sd * sd, 1.0f);
             const float dead = 0.12f * std::min(A.army, D.army) * float(0.5 + rng.uniform());
             A.army *= won ? 0.9f : 0.7f;

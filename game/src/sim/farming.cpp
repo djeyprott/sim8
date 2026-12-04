@@ -1,3 +1,4 @@
+#include "core/dmath.h"
 #include "sim/farming.h"
 
 #include <algorithm>
@@ -173,7 +174,7 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
     float cap = w.area[c] * arable * float(fp.farm_density) * best * bonus * soil * (1.0f - float(fp.tropical_burden) * wet_tropics);
     if (flood > 0) {
         const float plain = std::min(float(fp.flood_share), usable) *
-                            std::clamp(std::log10(w.upar[c] / float(fp.flood_catchment)) + 0.5f, 0.5f, 1.5f);
+                            std::clamp(dm::log10(w.upar[c] / float(fp.flood_catchment)) + 0.5f, 0.5f, 1.5f);
         // Flood farming is what makes a dry valley rich (Nile, Mesopotamia, Indus); where the rains alone
         // feed the fields, a floodplain adds little more.
         const float dry = std::clamp((1000.0f - precip) / 700.0f, 0.0f, 1.0f);

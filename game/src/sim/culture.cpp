@@ -466,7 +466,8 @@ void Simulation::culture_step() {
         std::vector<std::pair<uint64_t, float>> pairs;   // (culture << 32 | language, people)
         for (size_t g = 0; g < slots; ++g)
             if (G.pop[g] > 0) pairs.push_back({(uint64_t(G.culture[g]) << 32) | G.language[g], G.pop[g]});
-        std::sort(pairs.begin(), pairs.end(), [](auto& a, auto& b) { return a.first < b.first; });
+        // stable: groups of one people and tongue add up in group order, the same with every standard library
+        std::stable_sort(pairs.begin(), pairs.end(), [](auto& a, auto& b) { return a.first < b.first; });
         for (size_t i = 0; i < pairs.size();) {
             size_t j = i;
             float s = 0;

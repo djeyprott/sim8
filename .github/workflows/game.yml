@@ -30,6 +30,9 @@ jobs:
         run: ./build/sim8_tests world_f77.s8w
       - name: 1,000-year headless run
         run: ./build/sim8_headless --world world_f77.s8w --years 1000 --report 250
+      - name: "Same history on every computer: fingerprints (GCC here, MSVC on Windows)"
+        timeout-minutes: 15
+        run: bash game/tests/check_fingerprints.sh world_f77.s8w ./build/sim8_headless
       - name: "Batch runner: 4 seeds x 9,000 years against the calibration targets"
         timeout-minutes: 20
         run: ./build/sim8_batch --world world_f77.s8w --seeds 4 --years 9000 --every 1500 --csv batch.csv
@@ -53,6 +56,9 @@ jobs:
         run: ./build/Release/sim8_tests.exe world_f77.s8w
       - name: 1,000-year headless run
         run: ./build/Release/sim8_headless.exe --world world_f77.s8w --years 1000 --report 250 | tee headless.txt
+      - name: "Same history on every computer: fingerprints (must match Linux)"
+        timeout-minutes: 15
+        run: bash game/tests/check_fingerprints.sh world_f77.s8w ./build/Release/sim8_headless.exe
       - name: Package
         run: |
           mkdir -p pkg/sim8

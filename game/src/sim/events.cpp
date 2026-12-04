@@ -1,3 +1,4 @@
+#include "core/dmath.h"
 #include "sim/events.h"
 #include "sim/tech.h"
 
@@ -288,7 +289,7 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_DROUGHT:
         case EV_WET_ERA:
             std::snprintf(b, sizeof b, "%s around %s: rainfall %+.0f%% across %.0f km, for about %u years",
-                          event_type_name(e.type), at.c_str(), (std::exp(e.amount) - 1) * 100, 2 * e.amount2, e.culture);
+                          event_type_name(e.type), at.c_str(), (dm::exp(e.amount) - 1) * 100, 2 * e.amount2, e.culture);
             break;
         case EV_VOLCANIC_WINTER:
             std::snprintf(b, sizeof b, "Eruption at %s: the next summers are %.1f C colder", at.c_str(), e.amount);

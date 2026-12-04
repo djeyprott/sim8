@@ -4,6 +4,7 @@
 // A stream is identified by (seed, system, entity, tick). The same key always
 // produces the same sequence, whichever thread runs it and in whatever order,
 // which is what keeps the simulation deterministic across thread counts.
+#include "core/dmath.h"
 #include <cmath>
 #include <cstdint>
 
@@ -32,7 +33,7 @@ public:
     double normal() {                        // Box-Muller; uses two draws, no cached state
         double u1 = uniform(), u2 = uniform();
         if (u1 < 1e-300) u1 = 1e-300;
-        return std::sqrt(-2.0 * std::log(u1)) * std::cos(6.283185307179586 * u2);
+        return std::sqrt(-2.0 * dm::log(u1)) * dm::cos(6.283185307179586 * u2);
     }
 
 private:

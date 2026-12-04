@@ -1421,6 +1421,14 @@ Yams (4,500) and sorghum (5,000) are now harder to domesticate, so both arrive a
 
 Results across four seeds: no farmers south of 20°S by 1000 BCE in the typical run, and Asian rice and wheat are gone from tropical Africa. Farmers reach south-central Africa between about 1500 BCE and not yet, depending on luck with yams. The world holds about 47M people by 1000 BCE (Africa 9M, Asia 21M, Europe 7M), and half of Europe still farms by about 5500 BCE. With fewer people, the chiefdom density threshold went back down to 1.0 per km² and state tradition to 3,000. The batch checks farming south of 20°S, and judges the share of people under states by averages over 500 years.
 
+**The same history on every computer (Dec 2026).** A seed used to give different histories under GCC, Clang and MSVC, so shared seeds and saves weren't portable, and CI's numbers differed from local ones. There were three causes:
+
+- **Standard maths functions** (`exp`, `log`, `log10`, `pow`, `sin`, `cos`, `asin`, `acos`, `atan2`) round differently between C libraries. Microsoft's CRT even picks a different path on CPUs with FMA. `core/dmath.h` now provides versions built only from `+ - * /` and `sqrt`, which IEEE 754 requires to round the same everywhere, plus exact operations. They are accurate to a few units in the last place. The simulation, the random-number code and the world loader use them. Floating-point contraction stays off (`-ffp-contract=off`, `/fp:precise`).
+- **Evaluation order.** Two calls passed two random draws as arguments to one function, and one expression added two draws. C++ leaves both orders unspecified (GCC evaluates arguments right to left, Clang left to right), so compilers handed out the draws differently. Each draw now has its own statement. A scan found no other statements with two unordered draws.
+- **A sort with ties.** Culture–language pairs were summed after an unstable sort, so the order of additions depended on the standard library. It is now a stable sort.
+
+Verified: GCC/libstdc++ and Clang/libc++ give bit-identical 9,000-year histories for seeds 7 and 3, with one and two threads. Before the fix they parted at year 3,110. `game/tests/fingerprints.txt` holds a 9,000-year state hash. CI checks it on Linux (GCC) and Windows (MSVC) with `tests/check_fingerprints.sh`, and either failing fails the build. A deliberate change to history updates the file with `--update`.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

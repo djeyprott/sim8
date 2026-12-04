@@ -1,3 +1,4 @@
+#include "core/dmath.h"
 #include "world/world.h"
 
 #include <algorithm>
@@ -142,8 +143,8 @@ World World::load(const std::string& path) {
     w.lat.resize(w.n);
     for (uint32_t c = 0; c < w.n; ++c) {
         const float* p = &w.pos[3 * c];
-        w.lon[c] = float(std::atan2(p[1], p[0]) * 57.29577951308232);
-        w.lat[c] = float(std::asin(std::clamp(p[2], -1.0f, 1.0f)) * 57.29577951308232);
+        w.lon[c] = float(dm::atan2(p[1], p[0]) * 57.29577951308232);
+        w.lat[c] = float(dm::asin(std::clamp(p[2], -1.0f, 1.0f)) * 57.29577951308232);
     }
     // Species names from META: {"bit": N, "key": "...", "wild": "...", "becomes": "...", ...} in bit order.
     {

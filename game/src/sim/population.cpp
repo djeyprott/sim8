@@ -1,6 +1,7 @@
 // Population: forager groups, carrying capacity, growth and famine, drift and
 // folk migrations, and the starting population of 10,000 BCE.
 // (design doc: "Population and migration")
+#include "core/dmath.h"
 #include <algorithm>
 #include <queue>
 #include <bit>
@@ -67,7 +68,7 @@ float Simulation::cell_capacity(uint32_t c, bool* aquatic) const {
     if (land < 0.02f || ice > 0.9f) return 0.0f;
     // Plant productivity (Miami model, g/m^2/yr) from this year's climate.
     const double T = state_.temp[c], P = std::max(0.0f, state_.precip[c]);
-    const double npp = std::min(3000.0 * (1.0 - std::exp(-0.000664 * P)), 3000.0 / (1.0 + std::exp(1.315 - 0.119 * T)));
+    const double npp = std::min(3000.0 * (1.0 - dm::exp(-0.000664 * P)), 3000.0 / (1.0 + dm::exp(1.315 - 0.119 * T)));
     const double x = npp / (npp + 900.0);
     const double terrestrial = pop_.terrestrial_density * x * std::sqrt(x);
     // Coasts: sea neighbours (not ice-covered), or the cell's own shore.
@@ -80,7 +81,7 @@ float Simulation::cell_capacity(uint32_t c, bool* aquatic) const {
     double coast = std::max(std::min(1.0, sea / 3.0), std::min(1.0, 2.0 * (1.0 - state_.land[c])));
     const double cold_sea = std::clamp((T + 10.0) / 20.0, 0.5, 1.0);
     const double coastal = pop_.coastal_density * coast * cold_sea;
-    const double river = pop_.river_density * std::clamp(std::log10(std::max(1.0f, w.upar[c]) / 1e4) / 2.0, 0.0, 1.0);
+    const double river = pop_.river_density * std::clamp(dm::log10(std::max(1.0f, w.upar[c]) / 1e4) / 2.0, 0.0, 1.0);
     if (aquatic) *aquatic = coastal + river > terrestrial;
     return float(w.area[c] * land * (terrestrial + coastal + river));
 }
@@ -251,7 +252,7 @@ void Simulation::population_init() {
     std::vector<uint32_t> queue;
     for (const Seed& sd : kSettledSeeds) {
         const double la = sd.lat * 3.14159265358979 / 180, lo = sd.lon * 3.14159265358979 / 180;
-        const double x = std::cos(la) * std::cos(lo), y = std::cos(la) * std::sin(lo), z = std::sin(la);
+        const double x = dm::cos(la) * dm::cos(lo), y = dm::cos(la) * dm::sin(lo), z = dm::sin(la);
         uint32_t best = kNone;
         double bd = -2;
         for (uint32_t c = 0; c < n; ++c) {
@@ -310,7 +311,7 @@ void Simulation::population_init() {
         using Item = std::pair<float, uint32_t>;
         std::priority_queue<Item, std::vector<Item>, std::greater<Item>> q;
         for (size_t k = 0; k < centres.size(); ++k) {
-            pace[k] = float(std::exp(0.35 * rng.normal()));
+            pace[k] = float(dm::exp(0.35 * rng.normal()));
             dist[centres[k]] = 0;
             owner[centres[k]] = uint32_t(k);
             q.push({0.0f, centres[k]});
@@ -372,12 +373,12 @@ void Simulation::population_init() {
     std::vector<float> thrive(centres.size());
     {
         Rng rng(state_.seed, SYS_POPULATION, 0x5448u, 0);
-        for (float& t : thrive) t = float(std::exp(0.3 * rng.normal()));
+        for (float& t : thrive) t = float(dm::exp(0.3 * rng.normal()));
     }
     for (uint32_t c : home) {
         if (cult_of[c] == kNone) continue;
         Rng rng(state_.seed, SYS_POPULATION, c, 1);
-        const float f = std::clamp(thrive[cult_of[c]] * float(std::exp(0.2 * rng.normal())), 0.3f, 1.6f);
+        const float f = std::clamp(thrive[cult_of[c]] * float(dm::exp(0.2 * rng.normal())), 0.3f, 1.6f);
         float p = float(pop_.start_fill) * state_.capacity[c] * f;
         if (p < 1.0f) continue;
         uint32_t g = new_group(c, cult_of[c], p, cell_aquatic_[c], species_.start_known(), 0);
@@ -638,7 +639,7 @@ void Simulation::population_year() {
 
             // This year's luck: harvests, game and fish swing from year to year.
             Rng luck(state_.seed, SYS_POPULATION, g, yr);
-            const float harvest = share * std::exp(float(P.harvest_sigma * luck.normal()));
+            const float harvest = share * dm::exp(float(P.harvest_sigma * luck.normal()));
 
             // Food: growth when there is enough, stores in good years, famine when stores run out.
             float growth = 0, famine = 0, residual = 0;
@@ -970,7 +971,7 @@ void Simulation::domestication_year(const std::vector<float>& best) {
         if (diff <= 0) continue;
         // Each culture has its own luck with each species (seeded): some take far longer.
         Rng rng(state_.seed, SYS_DOMESTICATION, k, 0);
-        const float luck = float(std::exp(0.5 * rng.normal()));
+        const float luck = float(dm::exp(0.5 * rng.normal()));
         float& prog = state_.dom_progress[k];
         prog += best[k] / diff * luck * float(pop_.domestication_pace);
         if (prog >= 1.0f) done.push_back({culture, bit});
@@ -1011,7 +1012,7 @@ void Simulation::settlements_year(const std::vector<float>& settled, const std::
         float largest = 0;
         if (s >= 300.0f) {
             const float villages = s / 150.0f;
-            largest = s / (std::log(villages) + 0.5772f) * float(pop_.settlement_primacy);
+            largest = s / (dm::log(villages) + 0.5772f) * float(pop_.settlement_primacy);
         } else {
             largest = 0.5f * s;
         }

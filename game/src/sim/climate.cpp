@@ -1,3 +1,4 @@
+#include "core/dmath.h"
 #include "sim/climate.h"
 
 #include <algorithm>
@@ -61,13 +62,13 @@ ClimatePalette::ClimatePalette(const World& world) : w_(world) {
         const World::Climate pi = w_.snapshot(pi_, c), mh = w_.snapshot(mh_, c);
         float* v = &anom_[size_t(c) * kVals];
         const float mt = mh.temp - pi.temp, ma = mh.amp - pi.amp, ms = mh.seasonality - pi.seasonality;
-        const float ml = std::log((mh.precip + 10.0f) / (pi.precip + 10.0f));
+        const float ml = dm::log((mh.precip + 10.0f) / (pi.precip + 10.0f));
         for (int i = 0; i < kStages; ++i) {
             const World::Climate x = w_.snapshot(stage_[i], c);
             const float k = stage_m_[i];
             v[4 * i + 0] = x.temp - pi.temp - k * mt;
             v[4 * i + 1] = x.amp - pi.amp - k * ma;
-            v[4 * i + 2] = std::log((x.precip + 10.0f) / (pi.precip + 10.0f)) - k * ml;
+            v[4 * i + 2] = dm::log((x.precip + 10.0f) / (pi.precip + 10.0f)) - k * ml;
             v[4 * i + 3] = x.seasonality - pi.seasonality - k * ms;
         }
         v[4 * kStages + 0] = mt;
@@ -90,7 +91,7 @@ World::Climate ClimatePalette::at(uint32_t c, float glacial, float monsoon) cons
     World::Climate out;
     out.temp = pi.temp + (1 - f) * a[0] + f * b[0] + monsoon * m[0];
     out.amp = std::max(0.0f, pi.amp + (1 - f) * a[1] + f * b[1] + monsoon * m[1]);
-    out.precip = std::max(0.0f, (pi.precip + 10.0f) * std::exp((1 - f) * a[2] + f * b[2] + monsoon * m[2]) - 10.0f);
+    out.precip = std::max(0.0f, (pi.precip + 10.0f) * dm::exp((1 - f) * a[2] + f * b[2] + monsoon * m[2]) - 10.0f);
     out.seasonality = std::clamp(pi.seasonality + (1 - f) * a[3] + f * b[3] + monsoon * m[3], 0.0f, 255.0f);
     return out;
 }

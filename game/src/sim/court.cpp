@@ -14,6 +14,7 @@
 //  - in troubled places, prophets arise and found sects that may be banned, go underground,
 //    or become the established priesthood.
 // All serial, seeded per entity and year.
+#include "core/dmath.h"
 #include <algorithm>
 #include <cmath>
 
@@ -432,7 +433,7 @@ void Simulation::orgs_year(int32_t yr) {
         const Polity& po = state_.polities[p];
         const float* t = &state_.culture_traits[size_t(po.culture) * kTraits];
         const float income = p < income_.size() ? income_[p] : 0.0f;
-        const float cohesion_dyn = po.house ? std::exp(-float(yr - state_.orgs[po.house - 1].founded) / 180.0f) : 0.5f;
+        const float cohesion_dyn = po.house ? dm::exp(-float(yr - state_.orgs[po.house - 1].founded) / 180.0f) : 0.5f;
         const float offices = 20.0f * po.level * (1.0f + po.cells / 10.0f);
         const float disaffected = std::max(0.0f, po.elites / std::max(offices, 1.0f) - 1.0f);
         // Members and wealth.
@@ -924,7 +925,9 @@ void Simulation::prophets_year(int32_t yr) {
         }
         const uint32_t cu = cell_top_[state_.settlements[where].cell] ? state_.groups.culture[cell_top_[state_.settlements[where].cell] - 1]
                                                                        : po.culture;
-        const uint32_t f = new_figure(cu, p + 1, yr - 28 - int32_t(rng.below(15)), rng.uniform() < 0.15 ? 1 : 0, 0, 0, 0);
+        const int32_t born = yr - 28 - int32_t(rng.below(15));   // (draws in order: see new_figure's callers)
+        const uint8_t sex = rng.uniform() < 0.15 ? 1 : 0;
+        const uint32_t f = new_figure(cu, p + 1, born, sex, 0, 0, 0);
         Figure& pf = state_.figures[f];
         pf.pers[P_PIETY] = int8_t(std::max<int>(pf.pers[P_PIETY], 80));
         pf.talent[TL_CHARISMA] = uint8_t(std::max<int>(pf.talent[TL_CHARISMA], 120 + int(rng.below(100))));
