@@ -66,13 +66,22 @@ jobs:
           cat > pkg/sim8/README.txt <<TXT
           sim8 (build from commit ${GITHUB_SHA::7})
 
+          A human history simulator: real Earth geography, procedural peoples, from
+          10,000 BCE. Phases 0-8 are in: climate, foragers, farming and herding,
+          cultures and languages, raids, chiefdoms, kingdoms and states, rulers, courts
+          and organizations, and technology. Next is Phase 9, conflict.
+
           Start a new game from the "New game" panel: pick a seed and how Earth-like the
           climate should be (0 = free: it may warm, stall or slide back into an ice age;
           1 = Earth's broad course with different timing), or replay Earth's real climate.
+          The same seed gives the same history on every computer.
 
-          sim8.exe           the app: map modes (population, cultures, ways of life, climate...);
-                             mouse wheel zooms, drag pans, the map wraps east-west, Home resets; time
-                             controls, cell inspector, events with their causes, profiler.
+          sim8.exe           the app. Map modes: terrain, climate, population, ways of life,
+                             cultures, languages, polities, technology and more; the mouse
+                             wheel zooms, drag pans, the map wraps east-west, Home resets.
+                             Time controls, a cell inspector, the chronicle (events with their
+                             causes; peoples, realms, rulers, organizations and technologies,
+                             each with its own page), saves and a profiler.
                              Looks for world_f77.s8w next to itself, or pass a path.
           sim8_headless.exe  runs without a window: --world FILE --years N --threads N --seed S
                              --save FILE --load FILE --report YEARS; prints population,
@@ -92,10 +101,16 @@ jobs:
           {
             echo "Automatic Windows build of the sim8 game from commit ${GITHUB_SHA::7}."
             echo
-            echo "Download **sim8-windows.zip**, unzip, and run sim8.exe. Phase 4: peoples spread over a"
-            echo "changing map; wild species are domesticated where they grow, farming and herding spread,"
-            echo "and villages grow into settlements. The global climate is random (ice ages can return):"
-            echo "set how Earth-like it is under New game."
+            echo "Download **sim8-windows.zip**, unzip, and run sim8.exe."
+            echo
+            echo "A human history simulator on real Earth geography with procedural peoples, from 10,000 BCE."
+            echo "Phases 0-8 are in: a changing climate (ice ages can return); foragers spreading and migrating;"
+            echo "crops and herds domesticated where they grow wild and spreading with farmers; cultures,"
+            echo "languages and folk religions that drift and split; raids, chiefdoms, kingdoms and states that"
+            echo "rise and fall; rulers, families, priesthoods and noble houses with their plots, coups and"
+            echo "succession crises; and 43 technologies, from pottery to writing and iron. Every event keeps its"
+            echo "causes, and the chronicle has a page for each people, realm, ruler, organization and"
+            echo "technology. The same seed gives the same history on every computer. Next: Phase 9, conflict."
             echo
             echo "Headless check on the build machine:"
             echo '```'
