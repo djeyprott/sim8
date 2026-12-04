@@ -40,6 +40,10 @@ const char* event_type_name(uint16_t type) {
         case EV_RULER_DIED: return "Ruler dies";
         case EV_SUCCESSION_CRISIS: return "Succession crisis";
         case EV_WAR: return "War";
+        case EV_WAR_DECLARED: return "War declared";
+        case EV_BATTLE: return "Battle";
+        case EV_SIEGE: return "Siege";
+        case EV_PEACE: return "Peace";
         case EV_TRIBUTE_ENDS: return "Tribute ends";
         case EV_BREAKAWAY: return "Breakaway";
         case EV_REVOLT: return "Revolt";
@@ -164,6 +168,42 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_TRIBUTE_ENDS:
             std::snprintf(b, sizeof b, "%s stops paying tribute to %s", Pol(e.culture).c_str(), pol(e.culture2).c_str());
             break;
+        case EV_WAR_DECLARED:
+            std::snprintf(b, sizeof b, "%s goes to war against %s, to %s", Pol(e.culture).c_str(), pol(e.culture2).c_str(),
+                          e.flags == 0 ? "conquer it" : "make it pay tribute");
+            break;
+        case EV_BATTLE: {
+            const bool aw = e.flags & 1;
+            const std::string winner = aw ? Pol(e.culture) : Pol(e.culture2), loser = aw ? pol(e.culture2) : pol(e.culture);
+            const std::string name = e.spare && nb ? "The battle of " + nb->settlement(e.spare - 1) : "A battle " + at;
+            const std::string led = e.cell2 ? ", led by " + fig(e.cell2 - 1) + "," : "";
+            std::snprintf(b, sizeof b, "%s: %s%s %s %s (the victors lose %.0f, the beaten %.0f)%s", name.c_str(), winner.c_str(),
+                          led.c_str(), e.flags & 2 ? "routs" : "defeats", loser.c_str(), aw ? e.amount : e.amount2,
+                          aw ? e.amount2 : e.amount, e.flags & 4 ? "; a commander falls" : "");
+            break;
+        }
+        case EV_SIEGE: {
+            static const char* sack[] = {"plunders it", "massacres %.0f of its people", "carries %.0f of its people off as slaves",
+                                         "spares it"};
+            const std::string city = e.spare && nb ? nb->settlement(e.spare - 1) : "the capital " + at;
+            char what[96];
+            std::snprintf(what, sizeof what, sack[(e.flags >> 2) & 3], e.amount);
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "%s %s %s, capital of %s, after %.0f months and %s", Pol(e.culture).c_str(),
+                              e.flags & 2 ? "storms" : "starves out", city.c_str(), pol(e.culture2).c_str(), e.amount2, what);
+            else
+                std::snprintf(b, sizeof b, "%s's assault on %s, capital of %s, fails after %.0f months of siege", Pol(e.culture).c_str(),
+                              city.c_str(), pol(e.culture2).c_str(), e.amount2);
+            break;
+        }
+        case EV_PEACE: {
+            static const char* how[] = {"%s's war on %s ends in failure", "%s makes %s pay tribute", "%s conquers %s",
+                                        "%s and %s make peace, both worn out"};
+            char head[160];
+            std::snprintf(head, sizeof head, how[std::min<int>(e.flags, 3)], Pol(e.culture).c_str(), pol(e.culture2).c_str());
+            std::snprintf(b, sizeof b, "%s (%.0f dead in %.0f months)", head, e.amount, e.amount2);
+            break;
+        }
         case EV_BREAKAWAY:
             std::snprintf(b, sizeof b, "%s breaks away from %s under %s", Pol(e.culture2).c_str(), pol(e.culture).c_str(),
                           fig(e.cell).c_str());

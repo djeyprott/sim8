@@ -96,8 +96,17 @@ int participants(const Event& e, Participant* out, int max) {
             if (e.cell2 != e.cell) add(ET_FIGURE, e.cell2, "rival");
             break;
         case EV_WAR:
+        case EV_WAR_DECLARED:
+        case EV_PEACE:
             add(ET_POLITY, e.culture, "attacker");
             add(ET_POLITY, e.culture2, "defender");
+            if (e.type == EV_WAR_DECLARED) add(ET_FIGURE, e.cell, "commander");
+            break;
+        case EV_BATTLE:
+        case EV_SIEGE:
+            add(ET_POLITY, e.culture, "attacker");
+            add(ET_POLITY, e.culture2, "defender");
+            if (e.cell2) add(ET_FIGURE, e.cell2 - 1, e.type == EV_SIEGE ? "besieger" : "victor");
             break;
         case EV_TRIBUTE_ENDS:
             add(ET_POLITY, e.culture, "tributary");

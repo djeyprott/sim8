@@ -61,9 +61,15 @@ uint32_t Simulation::log_event(const Event& e0) {
         case EV_FAMINE: lo = 150; break;
         case EV_MIGRATION: lo = 120; break;
         case EV_RAID: case EV_WAR: case EV_FEUD_BEGINS: lo = 60; hi = 300; break;
+        case EV_WAR_DECLARED: lo = 50; hi = 150; break;   // in spring, for a summer's campaign
         default: break;
     }
     int day = lo + int(rng.below(uint32_t(hi - lo + 1)));
+    if (forced_day_ >= 0) {   // a war's month sets its own dates
+        e.day = uint16_t(forced_day_);
+        state_.events.push_back(e);
+        return index + 1;
+    }
     auto after = [&](uint32_t cause) {
         if (!cause || cause > state_.events.size()) return;
         const Event& c = state_.events[cause - 1];
@@ -485,6 +491,7 @@ uint64_t Simulation::hash() const {
     h.vec(state_.relations);
     h.vec(state_.border_changes);
     h.vec(state_.ruler_changes);
+    h.vec(state_.wars);
     if (!state_.realm_plans.empty()) h.vec(state_.realm_plans);   // (empty on 31 December: year-end hashes unchanged)
     if (!state_.realm_shifts.empty()) h.vec(state_.realm_shifts);
     h.vec(g.tech);
@@ -563,6 +570,7 @@ void Simulation::save(const std::string& path) const {
     w.put("RELS", state_.relations);
     w.put("BRDR", state_.border_changes);
     w.put("RLCH", state_.ruler_changes);
+    w.put("WARS", state_.wars);
     w.put("RPLN", state_.realm_plans);
     w.put("RSHF", state_.realm_shifts);
     w.put("GTEC", g.tech);
@@ -644,6 +652,7 @@ void Simulation::load(const std::string& path) {
     s.relations = r.get<Relation>("RELS");
     s.border_changes = r.get<BorderChange>("BRDR");
     s.ruler_changes = r.get<RulerChange>("RLCH");
+    if (r.has("WARS")) s.wars = r.get<War>("WARS");
     if (r.has("RPLN")) {
         s.realm_plans = r.get<RealmPlan>("RPLN");
         s.realm_shifts = r.get<RealmShift>("RSHF");

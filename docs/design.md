@@ -1448,6 +1448,25 @@ In seed 1, Egypt farms from about 7000 BCE: barley is tamed locally in the delta
 
 The daily borders step applies these (`realm_plans`, `realm_shifts`, saved as RPLN and RSHF; save version 13). On 31 December each realm is set exactly to its decided values. Nothing in the simulation reads these figures mid-year (technology reads population on 31 December, after the last border change), so histories are bit-identical: the 9,000-year fingerprint is unchanged, and saving and loading mid-year with changes pending gives the same result. Easing cell populations in the app between years was left out: people grow about 0.1% a year, and easing would mean showing last year's figures a year late.
 
+**Phase 9, stage 1: wars fought month by month (Dec 2026).** A war used to be one roll a year. Now a ruler declares war on 1 January (the same yearly decision as before, at half the old rate, since a war is now a whole campaign) and it is fought month by month (`war.cpp`).
+
+- **Aim:** conquest when the attacker is much stronger or has a claim, otherwise tribute.
+- **Armies:** each side fields 85% of its warriors. The commander is the ruler if bold, otherwise the warrior band's leader.
+- **The march:** the attacker marches on the enemy capital along the map's travel costs, about three cells a month. It halts on crossing the border, which gives the defender a chance to come out and fight.
+- **Supply:** an army lives off the land. A cell and its neighbours feed so many soldiers, and a big army in empty country starves.
+- **Seasons:** winter in cold lands and the monsoon in hot, wet ones keep armies in camp. A siege goes on through the winter.
+- **Battles** weigh numbers, morale, the commanders' skill, arms (technology), and the ground (rugged land, rivers). They are named after the nearest town ("the battle of X"). A rout costs the loser far more, and a commander may fall, a bold one more often; a fallen ruler means a succession.
+- **Sieges:** a capital is starved out, after a time set by its walls (rank and defensive technology) and its garrison, or stormed by a bold commander.
+- **The sack is the victor's choice, by character:** plunder, a massacre, the people carried off as slaves, or mercy.
+- **Peace** comes when the capital falls, when the score of victories passes a threshold, or when one side is exhausted. A capital's fall means conquest only if the aim was conquest and the victor has a clear edge (the victim is a chiefdom, or the victor is at least its rank with twice its people); otherwise the beaten realm pays tribute.
+- **Calibration:** walls count for more and sieges take longer.
+
+The war system plays out each coming year's months on 1 January and dates what happens, so the app shows each battle on its day. Effects use the realm-change queue and the forced event day.
+
+New events: war declared, battle, siege, peace. The batch now checks Phase 9 targets: largest realm by 1000 BCE 1.1M km² (target 0.1–3M); fallen kingdoms and states lasted a median of 41 years (target 30–400; before this phase it was 11); median war 15 months; 39% of wars end in conquest; 1.6 battles or sieges per war. The first five states arise around 2900 BCE (state tradition 3,500).
+
+Still to come in Phase 9: civil wars and revolts on the same machinery, steppe raiding and extortion, naval war and piracy, mercenaries, and armies' knock-on effects (refugees, epidemics, technology through war).
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

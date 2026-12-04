@@ -73,11 +73,11 @@ struct PolityParams {
     double chiefdom_density = 1.0;    // people per km2 around a settlement before a chiefdom can form there
     double income_rate = 0.03;        // person-years of food taken per farmer or herder per year (in the core)
     double tribute_share = 0.3;       // of a tributary's income
-    double war_rate = 0.02;          // per neighbouring pair per year, before modifiers
+    double war_rate = 0.01;          // per neighbouring pair per year, before modifiers (a war is a campaign)
     double breakaway_rate = 0.004;    // per governor per year, before modifiers
     double coup_rate = 0.02;          // per organization per year, before modifiers
     double kingdom_tradition = 250;   // years of rule at the capital before a kingdom can form
-    double state_tradition = 3000;    // ... and a state (kingdoms add two a year, chiefdoms one)
+    double state_tradition = 3500;    // ... and a state (kingdoms add two a year, chiefdoms one)
     double tradition_decay = 0.9995;  // per year where no one rules firmly (half-life ~1,400 years)
 };
 
@@ -160,6 +160,28 @@ struct RealmShift {         // 12 bytes: a dated shock to one figure (saved raw)
     uint8_t field = 0, pad = 0;
 };
 static_assert(sizeof(RealmShift) == 12, "RealmShift must stay 12 bytes with no padding");
+
+// Phase 9: a war between two polities, fought month by month while it lasts (design doc: Conflict). Each side has
+// one army in the field (the attacker's marches on the defender's capital; the defender's holds it or comes out to
+// fight). On 1 January the war system plays out the coming year's months; their battles, sieges and peace are dated
+// and shown on their days, like everything else the yearly systems decide.
+enum WarAim : uint8_t { WA_CONQUEST, WA_TRIBUTE };
+enum WarResult : uint8_t { WR_ONGOING, WR_FAILED, WR_TRIBUTE, WR_CONQUERED, WR_EXHAUSTED, WR_GONE };
+struct War {                // 76 bytes (saved raw); side 0 attacks, side 1 defends
+    uint32_t side[2] = {};          // polities
+    uint32_t commander[2] = {};     // figures + 1
+    uint32_t cell[2] = {};          // where each army stands
+    float men[2] = {}, morale[2] = {1, 1}, exhaustion[2] = {};
+    uint32_t declared = 0;          // event + 1
+    int32_t began = 0, ended = kAlive;   // years
+    float score = 0;                // -1..1: + the attacker is winning
+    float dead = 0;
+    uint16_t months = 0, battles = 0;
+    uint8_t aim = WA_CONQUEST, result = WR_ONGOING, siege = 0;   // siege: months at the capital's walls
+    uint8_t flags = 0;              // WF_*
+};
+enum WarFlag : uint8_t { WF_CAPITAL_TAKEN = 1 };
+static_assert(sizeof(War) == 76, "War must stay 76 bytes with no padding");
 
 struct RulerChange {        // 20 bytes: a new ruler taking up the reins on their day (saved raw)
     uint32_t polity = 0, ruler = 0;          // ruler = figure + 1
@@ -298,6 +320,7 @@ struct SimState {
     std::vector<float> circumscription;               // per settlement: how hemmed-in (0..1), -1 = not measured
     std::vector<float> rule_years;                    // per cell: tradition of rule (years held firmly, fading slowly)
     std::vector<Relation> relations;                  // what figures think of each other, sorted by (from, to)
+    std::vector<War> wars;                            // every war fought (ongoing ones have ended == kAlive)
     std::vector<BorderChange> border_changes;         // cells changing hands later this year, by day
     std::vector<RulerChange> ruler_changes;           // rulers taking up the reins later this year, by day
     std::vector<RealmPlan> realm_plans;               // realms' figures moving through this year
@@ -398,6 +421,16 @@ private:
     void apply_border_changes(bool all);   // all = whatever is left; else those due today
     void apply_realm_changes(bool all);    // realms' figures as of today (all = the year's end)
     void realm_shift(uint32_t p, int field, float amount, uint32_t event);   // note a dated shock (during polity_year)
+    void war_year(int32_t yr);             // declare wars and fight this year's months (war.cpp)
+    uint32_t war_commander(uint32_t p) const;
+    uint32_t nearest_town(uint32_t c) const;
+    bool campaigning(uint32_t c, int month) const;
+    void declare_war(uint32_t a, uint32_t d, bool claim, std::vector<CauseLink> causes, int32_t yr);
+    void war_month(uint32_t w, int month, int32_t yr);
+    bool war_battle(uint32_t w, int month, int32_t yr, bool assault);
+    void war_ends(uint32_t w, uint8_t result, int32_t yr, uint32_t last_event);
+    int forced_day_ = -1;                  // >= 0: log events on this day (a war's month)
+    std::vector<float> war_dist_;
     bool recording_shifts_ = false;
     size_t shift_np0_ = 0;
     std::vector<RealmShift> shifts_scratch_;

@@ -93,6 +93,9 @@ int main(int argc, char** argv) {
     // Phase 6: polities and their rulers.
     std::vector<double> first_state(seeds, 1e9), first_state_circ(seeds, -1), states_fallen(seeds, 0), violent(seeds, 0),
         reign(seeds, 0), crises(seeds, 0), ruled_share(seeds, 0), largest_lat(seeds, 0), largest_lon(seeds, 0);
+    // Phase 9: war and empire.
+    std::vector<double> largest_area(seeds, 0), state_life(seeds, 0), war_months(seeds, 0), conquest_share(seeds, 0),
+        fights_per_war(seeds, 0), wars_total(seeds, 0);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -223,6 +226,26 @@ int main(int argc, char** argv) {
                     }
                 }
                 ruled_share[k] = ruled / std::max(1.0, rows[k].back().stats.world);
+                {
+                    std::vector<double> lives, months;
+                    for (const Polity& p : st.polities) {
+                        if (!(p.flags & PF_ENDED)) largest_area[k] = std::max(largest_area[k], double(p.area));
+                        else if (p.peak_level >= 2) lives.push_back(double(p.ended - p.founded));
+                    }
+                    state_life[k] = quantile(lives, 0.5);
+                    double done = 0, conq = 0, fights = 0;
+                    for (const War& w : st.wars) {
+                        if (w.ended == kAlive || w.result == WR_GONE) continue;
+                        done += 1;
+                        conq += w.result == WR_CONQUERED;
+                        months.push_back(w.months);
+                    }
+                    for (const Event& e : st.events) fights += e.type == EV_BATTLE || e.type == EV_SIEGE;
+                    war_months[k] = quantile(months, 0.5);
+                    conquest_share[k] = done ? conq / done : 0;
+                    fights_per_war[k] = done ? fights / done : 0;
+                    wars_total[k] = double(st.wars.size());
+                }
                 int lf = 0, ex = 0;
                 for (const Figure& f : st.figures) {
                     lf += f.died == kAlive;
@@ -502,6 +525,21 @@ int main(int argc, char** argv) {
                                 double(std::unique(fm.begin(), fm.end()) - fm.begin());
         if (seeds >= 3)
             check(distinct >= 3, "variety: the first state and the largest polity are not always in the same places", distinct);
+        // Phase 9: war and empire.
+        std::printf("\n       wars per run: median %.0f; largest realm at the end: median %.0f km2\n", quantile(wars_total, 0.5),
+                    quantile(largest_area, 0.5));
+        if (years >= 9000)
+            check(quantile(largest_area, 0.5) >= 1e5 && quantile(largest_area, 0.5) <= 3e6,
+                  "the largest realm by 1000 BCE covers 0.1-3 million km2 (real: Egypt, Shang, Assyria up to ~1 million)",
+                  quantile(largest_area, 0.5));
+        check(quantile(state_life, 0.5) >= 30 && quantile(state_life, 0.5) <= 400,
+              "fallen kingdoms and states lasted 30-400 years (median)", quantile(state_life, 0.5));
+        check(quantile(war_months, 0.5) >= 2 && quantile(war_months, 0.5) <= 36, "wars last 2-36 months (median)",
+              quantile(war_months, 0.5));
+        check(quantile(conquest_share, 0.5) >= 0.1 && quantile(conquest_share, 0.5) <= 0.6,
+              "10-60% of wars end in conquest", quantile(conquest_share, 0.5));
+        check(quantile(fights_per_war, 0.5) >= 0.5, "wars are fought: at least one battle or siege for every two wars",
+              quantile(fights_per_war, 0.5));
         check(quantile(violent, 0.5) >= 0.05 && quantile(violent, 0.5) <= 0.4, "rulers who die violently: 5-40%",
               quantile(violent, 0.5));
         check(quantile(reign, 0.5) >= 10 && quantile(reign, 0.5) <= 30, "median reign 10-30 years", quantile(reign, 0.5));

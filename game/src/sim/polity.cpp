@@ -784,7 +784,8 @@ void Simulation::polity_year_core() {
             succession(p, state_.figures[po.ruler - 1].death_event);
     }
     court_year(yr);
-    wars_year(yr);
+    wars_year(yr);   // who declares war on whom
+    war_year(yr);    // and this year's months of every war (war.cpp)
     unrest_year(yr);
     if ((yr - kStartYear) % 10 == 0) formation_year(yr);
 }
@@ -1366,6 +1367,9 @@ void Simulation::wars_year(int32_t yr) {
     }
     std::sort(pairs.begin(), pairs.end());
     pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
+    std::vector<uint8_t> at_war(state_.polities.size(), 0);
+    for (const War& wr : state_.wars)
+        if (wr.ended == kAlive) at_war[wr.side[0]] = at_war[wr.side[1]] = 1;
     for (uint64_t pr : pairs) {
         for (int dir = 0; dir < 2; ++dir) {
             const uint32_t a = (dir ? uint32_t(pr) : uint32_t(pr >> 32)) - 1, d = (dir ? uint32_t(pr >> 32) : uint32_t(pr)) - 1;
@@ -1403,85 +1407,15 @@ void Simulation::wars_year(int32_t yr) {
             if (tied) p *= 0.3;
             if (claim) p *= 3.0;
             if (rng.uniform() >= p) continue;
-            // Battle.
-            const uint32_t dr = D.ruler ? D.ruler - 1 : UINT32_MAX;
-            // Arms and drill (bronze, chariots, iron) count; walls help the defender.
-            const float sa = A.army * (1.0f + ra.talent[TL_WAR] / 200.0f) * (1.0f + polity_mod(a, TE_WAR)) *
-                             float(dm::exp(0.3 * rng.normal()));
-            const float sd = D.army * 1.3f * (1.0f + (dr != UINT32_MAX ? F[dr].talent[TL_WAR] : 40) / 200.0f) *
-                             (1.0f + polity_mod(d, TE_WAR) + 0.5f * polity_mod(d, TE_DEFENCE)) * float(dm::exp(0.3 * rng.normal()));
-            const bool won = rng.uniform() < sa * sa / std::max(sa * sa + sd * sd, 1.0f);
-            const float dead = 0.12f * std::min(A.army, D.army) * float(0.5 + rng.uniform());
-            const float a_army0 = A.army, d_army0 = D.army, a_treasury0 = A.treasury;
-            A.army *= won ? 0.9f : 0.7f;
-            D.army *= won ? 0.7f : 0.9f;
-            A.treasury -= 0.3f * A.army;
-            uint8_t outcome = 0;
-            if (won) {
-                const bool annex = sa > 2.5f * sd || (D.pop < 0.5f * A.pop && D.level <= A.level && rng.uniform() < 0.4) ||
-                                   (claim && rng.uniform() < 0.5);
-                outcome = annex ? 2 : 1;
-            }
-            // Fighting near the border.
-            uint32_t where = D.capital_cell;
-            for (size_t e = 0; e < edges; ++e) {
-                const uint32_t x = uint32_t(w.edges[2 * e]), y = uint32_t(w.edges[2 * e + 1]);
-                if ((state_.cell_owner[x] == a + 1 && state_.cell_owner[y] == d + 1) ||
-                    (state_.cell_owner[y] == a + 1 && state_.cell_owner[x] == d + 1)) {
-                    where = state_.cell_owner[x] == d + 1 ? x : y;
-                    break;
-                }
-            }
-            Event e;
-            e.year = yr;
-            e.type = EV_WAR;
-            e.culture = a;
-            e.culture2 = d;
-            e.cell = where;
-            e.amount = dead;
-            e.flags = outcome;
+            if (at_war[a] || at_war[d]) continue;   // one war at a time
+            // War: declared now, fought month by month (war.cpp).
             std::vector<CauseLink> causes;
             if (g && g->feud) causes.push_back({g->feud, 0.5f});
             for (const CauseLink& c : legitimacy_causes(d)) causes.push_back({c.event, 0.5f * c.weight});
             if (A.legitimacy < 0.4f)
                 for (const CauseLink& c : legitimacy_causes(a)) causes.push_back({c.event, 0.3f * c.weight});
-            const uint32_t ev = log_event(e, causes);
-            realm_shift(a, RF_ARMY, A.army - a_army0, ev);
-            realm_shift(d, RF_ARMY, D.army - d_army0, ev);
-            realm_shift(a, RF_TREASURY, A.treasury - a_treasury0, ev);
-            if (won) {
-                realm_shift(a, RF_LEGITIMACY, std::min(0.08f, 1.0f - A.legitimacy), ev);
-                state_.figures[A.ruler - 1].victories++;
-                {
-                    Figure& cq = state_.figures[A.ruler - 1];
-                    if (cq.victories >= 3 && cq.talent[TL_WAR] >= 70 && cq.pers[P_BOLDNESS] >= 20 && !cq.exceptional)
-                        cq.exceptional = EX_CONQUEROR;
-                }
-                if (dr != UINT32_MAX) F[dr].defeats++;
-                A.legitimacy = std::min(1.0f, A.legitimacy + 0.08f);
-                D.legitimacy = std::max(0.0f, D.legitimacy - 0.12f);
-                add_legitimacy_cause(d, ev, 0.12f);
-                if (outcome == 2) {
-                    end_polity(d, a + 1, {{ev, 1.0f}});
-                } else {
-                    D.overlord = a + 1;
-                }
-            } else {
-                state_.figures[A.ruler - 1].defeats++;
-                if (dr != UINT32_MAX) F[dr].victories++;
-                A.legitimacy = std::max(0.0f, A.legitimacy - 0.1f);
-                add_legitimacy_cause(a, ev, 0.1f);
-                realm_shift(d, RF_LEGITIMACY, std::min(0.05f, 1.0f - D.legitimacy), ev);
-                D.legitimacy = std::min(1.0f, D.legitimacy + 0.05f);
-            }
-            // A ruler who leads from the front may fall.
-            const uint32_t lr = won ? dr : A.ruler - 1;
-            if (lr != UINT32_MAX && alive(F[lr]) && F[lr].pers[P_BOLDNESS] > 20 && rng.uniform() < 0.06) {
-                const uint32_t lp = F[lr].polity;
-                figure_dies(lr, 1, ev);
-                if (lp && !(state_.polities[lp - 1].flags & PF_ENDED) && state_.polities[lp - 1].ruler == lr + 1)
-                    succession(lp - 1, F[lr].death_event);
-            }
+            declare_war(a, d, claim, causes, yr);
+            at_war[a] = at_war[d] = 1;
             break;   // one war per pair per year
         }
     }
