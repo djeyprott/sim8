@@ -1429,6 +1429,17 @@ Results across four seeds: no farmers south of 20°S by 1000 BCE in the typical 
 
 Verified: GCC/libstdc++ and Clang/libc++ give bit-identical 9,000-year histories for seeds 7 and 3, with one and two threads. Before the fix they parted at year 3,110. `game/tests/fingerprints.txt` holds a 9,000-year state hash. CI checks it on Linux (GCC) and Windows (MSVC) with `tests/check_fingerprints.sh`, and either failing fails the build. A deliberate change to history updates the file with `--update`.
 
+**Egypt's farmers and Africa's herders (Dec 2026).** After the farming-spread rules, no domestic herd animal ever reached Africa, and Egypt never farmed: crops and stock could not cross the Sinai, and a group that tamed barley on a desert-edge cell beside the Nile forgot it, since it could not grow on that very cell. The fixes:
+
+- **Seed and stock count as usable if they can be raised here or next door.** People at the desert's edge know what grows down by the river.
+- **Neighbouring bands pass seed and stock slowly** (0.1% a year), by trade and marriage, from anyone who has them, farming or not.
+- **Migrants keep what they can raise.** Drifters to the next cell keep what grows where they arrive or where they came from; long folk migrations check the whole neighbourhood where they arrive.
+- **Herds graze riverside pasture in dry lands** (the Nile, the Indus), as flood farming already did for crops.
+- **Cattle, goats and sheep tolerate more heat:** mean temperatures up to 31, 33 and 30 °C. They thrive in the Sahel.
+- **The tsetse fly takes 85% of pasture** in hot, wet tropical lowlands below about 1,800 m.
+
+In seed 1, Egypt farms from about 7000 BCE: barley is tamed locally in the delta, then wheat arrives (real: about 5500–5000 BCE, so still early). Sahel herders, mostly sheep and goats with some cattle, appear around 5000 BCE and reach 14% of the people by 4500 BCE. Across four seeds: the world holds about 50M people by 1000 BCE (Africa 10M, Europe 7M, Asia 24M), half of Europe farms by about 5500 BCE, five states arise by about 3250 BCE, and nobody south of 20°S farms. A check of usable crops for every migrant was costing 15% of run time and was narrowed to the above, so the population system is back to about 12.5 ms a year.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

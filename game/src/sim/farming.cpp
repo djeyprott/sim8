@@ -46,10 +46,10 @@ const Row kRows[] = {
     {"olive", ROLE_OTHER, 12, 21, 300, 900, kNo, 0, 3000, false, false},
     {"date palm", ROLE_OTHER, 18, 32, 0, 500, kNo, 0, 3000, false, false},
     // animals: herds
-    {"aurochs", ROLE_HERD, -5, 28, 250, 3000, kNo, 0, 1000, false, false},
+    {"aurochs", ROLE_HERD, -5, 31, 250, 3000, kNo, 0, 1000, false, false},   // taurine cattle thrive in the Sahel too
     {"zebu", ROLE_HERD, 16, 32, 200, 4000, kNo, 0, 1750, false, false},
-    {"goat", ROLE_HERD, -5, 30, 100, 2000, kNo, 0, 700, false, false},
-    {"sheep", ROLE_HERD, -8, 26, 100, 1500, kNo, 0, 700, false, false},
+    {"goat", ROLE_HERD, -5, 33, 100, 2000, kNo, 0, 700, false, false},
+    {"sheep", ROLE_HERD, -8, 30, 100, 1500, kNo, 0, 700, false, false},
     {"horse", ROLE_HERD, -10, 18, 150, 800, kNo, 0, 3200, false, false},
     {"bactrian camel", ROLE_HERD, -5, 18, 0, 500, kNo, 0, 3700, false, false},
     {"dromedary", ROLE_HERD, 15, 35, 0, 500, kNo, 0, 3700, false, false},
@@ -190,19 +190,30 @@ float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
     if (!herds) return 0.0f;
     const float usable = land * (1.0f - ice);
     if (usable < 0.02f || ice > 0.5f) return 0.0f;
-    const float elev = float(w.elev[c]);
+    const float elev = float(w.elev[c]), lat = float(w.lat[c]);
+    const bool river = w.upar[c] >= fp.flood_catchment;   // riverside grazing in a dry land (the Nile, the Indus)
     float best = 0;
     for (uint64_t m = herds; m; m &= m - 1) {
         const int b = std::countr_zero(m);
-        const float f = sp.fit(size_t(b), temp, precip, elev, float(w.lat[c]));
+        float f = sp.fit(size_t(b), temp, precip, elev, lat);
+        if (river) f = std::max(f, herd_river_fit(sp, size_t(b), temp, lat));
         if (f > best) { best = f; if (best_animal) *best_animal = b; }
     }
     if (best <= 0) return 0.0f;
     // Grass: dense forest and true desert make poor pasture.
     // Open grassland is a dry-climate thing: above ~500 mm the land is mostly forest (cleared later by farmers).
     const float forest = std::clamp((precip - 500.0f) / 600.0f, 0.0f, 0.85f);
-    const float grass = std::clamp(precip / 350.0f, 0.15f, 1.0f);
-    return w.area[c] * usable * (1.0f - forest) * grass * float(fp.herd_density) * best;
+    float grass = std::clamp(precip / 350.0f, 0.15f, 1.0f);
+    if (river) grass = std::max(grass, 0.6f);
+    // The tsetse fly: sleeping sickness kills cattle in the hot, wet tropical lowlands.
+    const float tsetse = std::clamp((temp - 21.0f) / 4.0f, 0.0f, 1.0f) * std::clamp((precip - 700.0f) / 500.0f, 0.0f, 1.0f) *
+                         std::clamp((1800.0f - elev) / 600.0f, 0.0f, 1.0f);
+    return w.area[c] * usable * (1.0f - forest) * grass * float(fp.herd_density) * best * (1.0f - float(fp.tsetse) * tsetse);
+}
+
+float herd_river_fit(const SpeciesTable& sp, size_t b, float temp, float lat) {
+    const SpeciesInfo& s = sp[b];
+    return soft(temp, s.tmin, s.tmax, 3.0f) * sp.adapted(b, lat);
 }
 
 uint64_t usable_species(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
@@ -215,6 +226,7 @@ uint64_t usable_species(const World& w, const SpeciesTable& sp, const FarmParams
         const int b = std::countr_zero(m);
         const SpeciesInfo& s = sp[size_t(b)];
         bool ok = sp.fit(size_t(b), temp, precip, elev, lat) > 0.2f;   // worth the trouble of keeping
+        if (!ok && big_river && s.role == ROLE_HERD) ok = herd_river_fit(sp, size_t(b), temp, lat) > 0.2f;   // river pasture
         if (!ok && big_river && s.role == ROLE_STAPLE)   // a floodplain crop, as in farm_capacity
             ok = soft(temp, s.tmin, s.tmax, 3.0f) * sp.adapted(size_t(b), lat) * (s.cool_season ? 1.0f - lowland_tropics(lat, elev) : 1.0f) > 0.2f &&
                  temp > 6.0f;

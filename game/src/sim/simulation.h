@@ -105,6 +105,7 @@ struct PopulationParams {
     double herd_mobility = 1.5;
     double learn_chance = 0.01;          // per year, picking up a crop or animal from a group in the same cell
     double farmer_learn_factor = 0.3;   // ... for people who already farm or herd
+    double neighbour_learn_chance = 0.001;   // per year, from anyone in the cell or next door who has it
     double forget_chance = 0.02;         // per year, losing the crops and animals that cannot be raised where one lives
     double absorb_rate = 0.05;           // per year, foragers marrying into the farmers who outnumber them
     double domestication_pace = 0.4;     // multiplies every species' progress (calibration)
@@ -445,6 +446,7 @@ private:
     std::vector<std::pair<float, int32_t>> dom_origins_[64];
     size_t dom_scanned_ = 0;
     void update_adaptation(int64_t yr);
+    uint64_t usable_near(uint32_t c, uint64_t known) const;   // crops and herds that can be raised here or next door
     FarmParams farm_;
     SimState state_;
 

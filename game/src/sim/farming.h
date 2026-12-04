@@ -72,6 +72,7 @@ struct FarmParams {
     double flood_share = 0.12;       // share of a big river's cell that is floodplain
     double flood_catchment = 1e5;    // km^2 upstream for a river to have a floodplain worth farming
     double herd_density = 0.15;      // people per km^2 of good pasture
+    double tsetse = 0.85;            // share of pasture lost to sleeping sickness in hot, wet tropical lowlands
     double side_bonus = 0.12;        // per complementary crop
     double animal_bonus = 0.15;      // farm animals kept alongside crops
 };
@@ -82,6 +83,8 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
                     float precip, float land, float ice, uint64_t known, int* best_staple = nullptr);
 float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
                     float precip, float land, float ice, uint64_t known, int* best_animal = nullptr);
+// How well a herd animal does on riverside pasture in a dry land (temperature and bred-for latitude only).
+float herd_river_fit(const SpeciesTable& sp, size_t bit, float temp, float lat);
 // The crops and animals in `known` that could be raised in this cell at all (rain-fed, on a floodplain or as
 // pasture): seed and stock that are never raised are lost within a few generations.
 uint64_t usable_species(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,

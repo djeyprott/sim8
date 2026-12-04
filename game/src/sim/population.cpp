@@ -481,13 +481,32 @@ void Simulation::population_year() {
                 else if (cur == LV_FARMING || cur == LV_HERDING)
                     chance *= P.farmer_learn_factor;
                 // Only what can be raised here is taken up (wheat seed means nothing in the rainforest).
-                if (rng.uniform() < chance) known_next_[g] = G.known[g] | usable_species(w, species_, farm_, c, T, R, others);
+                if (rng.uniform() < chance) known_next_[g] = G.known[g] | usable_near(c, others);
+            }
+            // Seed and stock also pass slowly between neighbouring bands (trade, marriage), from anyone who has them,
+            // farming or not: how a crop tamed on the desert's edge reaches the river people next door.
+            {
+                Rng rng(state_.seed, SYS_LEARNING, g | (1ull << 41), yr);
+                const double chance = P.neighbour_learn_chance * (cur == LV_FARMING || cur == LV_HERDING ? P.farmer_learn_factor : 1.0);
+                if (rng.uniform() < chance) {   // (drawn first: the neighbours are only looked at in a lucky year)
+                    uint64_t near = 0;
+                    for (uint32_t i = cell_head_[c]; i != kNone; i = group_next_[i])
+                        if (i != g && G.pop[i] > 0) near |= G.known[i];
+                    for (int k = 0; k < w.neighbour_count(c); ++k) {
+                        const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+                        if (m < 0) continue;
+                        for (uint32_t i = cell_head_[uint32_t(m)]; i != kNone; i = group_next_[i])
+                            if (G.pop[i] > 0) near |= G.known[i];
+                    }
+                    near &= ~known_next_[g];
+                    if (near) known_next_[g] |= usable_near(c, near);
+                }
             }
             // ...and what is never raised here is lost within a few generations (seed and stock not kept).
             if (G.known[g] & ~species_.start_known()) {
                 Rng rng(state_.seed, SYS_LEARNING, g | (1ull << 40), yr);
                 if (rng.uniform() < P.forget_chance) {
-                    uint64_t lost = G.known[g] & ~usable_species(w, species_, farm_, c, T, R, G.known[g]);
+                    uint64_t lost = G.known[g] & ~usable_near(c, G.known[g]);
                     if (staple_next_[g] >= 0) lost &= ~(1ull << staple_next_[g]);   // never what they live on now
                     known_next_[g] &= ~lost;
                 }
@@ -808,7 +827,13 @@ void Simulation::population_year() {
         const uint32_t culture = G.culture[mv.group];
         // Movers take the seed and stock they will raise where they go; the rest is left behind.
         const uint32_t dest = mv.kind == 2 ? G.cell[mv.to] : mv.to;
-        uint64_t known = usable_species(w, species_, farm_, dest, state_.temp[dest], state_.precip[dest], G.known[mv.group]);
+        // (drifters to the next cell also keep what grows where they came from; the rare long migrations
+        // look around where they arrive)
+        const uint32_t from = G.cell[mv.group];
+        uint64_t known = mv.kind == 1 ? usable_near(dest, G.known[mv.group])
+                                      : usable_species(w, species_, farm_, dest, state_.temp[dest], state_.precip[dest], G.known[mv.group]);
+        if (mv.kind != 1 && (G.known[mv.group] & ~known) && from != dest)
+            known |= usable_species(w, species_, farm_, from, state_.temp[from], state_.precip[from], G.known[mv.group] & ~known);
         if (G.staple[mv.group] >= 0) known |= G.known[mv.group] & (1ull << G.staple[mv.group]);   // and what they live on
         const uint8_t lv = G.livelihood[mv.group];
         if (mv.kind == 2) {          // absorbed into the farmers of the same cell
@@ -934,6 +959,18 @@ void Simulation::population_year() {
         if (s > top_pop[c]) { top_pop[c] = s; top[c] = G.culture[i]; }
     }
     settlements_year(settled, top);
+}
+
+uint64_t Simulation::usable_near(uint32_t c, uint64_t known) const {
+    // Usable here or in a neighbouring cell: people by the desert's edge know what grows down by the river,
+    // and carry it across a day or two of empty land; a wide desert still parts them from it.
+    const World& w = world_;
+    uint64_t u = usable_species(w, species_, farm_, c, state_.temp[c], state_.precip[c], known);
+    for (int k = 0; k < w.neighbour_count(c) && (known & ~u); ++k) {
+        const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+        if (m >= 0) u |= usable_species(w, species_, farm_, uint32_t(m), state_.temp[m], state_.precip[m], known & ~u);
+    }
+    return u;
 }
 
 void Simulation::update_adaptation(int64_t yr) {
