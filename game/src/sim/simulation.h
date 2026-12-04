@@ -114,7 +114,10 @@ struct PopulationParams {
     double settled_density = 0.10;       // wild food per km^2 at which foragers can stay put (for domestication)
     double settlement_size = 1000;       // a village this big becomes a named settlement
     double settlement_primacy = 0.5;
-    double culture_split_distance = 0.9; // trait distance at which part of a culture becomes its own     // how much the largest village stands out (raised by later phases)
+    double culture_split_distance = 0.9; // trait distance at which part of a culture becomes its own
+    double culture_split_reach_km = 450; // how far a people can spread from its centre before its far edge drifts apart
+    double culture_split_reach_rate = 0.15;   // per 5 years, per reach beyond that
+    double dialect_level_chance = 0.03;  // per 5 years: a group outnumbered among its own people takes up their tongue     // how much the largest village stands out (raised by later phases)
     double settlement_lost = 400;        // and is abandoned below this
 };
 

@@ -8,6 +8,7 @@
 // cultures are written into the chronicle.
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "core/rng.h"
 #include "sim/simulation.h"
@@ -361,6 +362,44 @@ void Simulation::culture_step() {
         }
     }
 
+    // --- Dialect levelling: a group whose tongue is a minority among its own people around it (its cell and the
+    // cells next door) takes up theirs. A people's frontier advanced by many small founder groups, each with its
+    // own tongue, would otherwise keep their streaks forever.
+    {
+        std::vector<uint32_t> ls;
+        std::vector<float> lp;
+        std::vector<std::pair<uint32_t, uint32_t>> switches;
+        for (size_t g = 0; g < slots; ++g) {
+            if (G.pop[g] <= 0) continue;
+            const uint32_t c = G.cell[g], cu = G.culture[g];
+            ls.clear();
+            lp.clear();
+            float total = 0;
+            auto visit = [&](uint32_t cell) {
+                for (uint32_t i = head[cell]; i != kNone; i = next[i]) {
+                    if (G.culture[i] != cu) continue;
+                    total += G.pop[i];
+                    auto it = std::find(ls.begin(), ls.end(), G.language[i]);
+                    if (it == ls.end()) { ls.push_back(G.language[i]); lp.push_back(G.pop[i]); }
+                    else lp[size_t(it - ls.begin())] += G.pop[i];
+                }
+            };
+            visit(c);
+            for (int k = 0; k < w.neighbour_count(c); ++k) {
+                const int32_t m = w.nbrs[6 * c + k];
+                if (m >= 0) visit(uint32_t(m));
+            }
+            if (ls.size() < 2) continue;
+            const size_t top = size_t(std::max_element(lp.begin(), lp.end()) - lp.begin());
+            if (ls[top] == G.language[g]) continue;
+            const float mine = lp[size_t(std::find(ls.begin(), ls.end(), G.language[g]) - ls.begin())];
+            if (mine >= 0.5f * total) continue;
+            Rng rng(state_.seed, SYS_LANGUAGE, g, uint64_t(yr) * 5 + 3);
+            if (rng.uniform() < pop_.dialect_level_chance * (1.0 - mine / total)) switches.push_back({uint32_t(g), ls[top]});
+        }
+        for (const auto& [g, l] : switches) G.language[g] = l;   // (all at once: the order of groups does not matter)
+    }
+
     // --- Sound changes: each living language picks up a new one every few centuries.
     for (size_t l = 0; l < state_.languages.size(); ++l) {
         if (state_.languages[l].speakers <= 0) continue;
@@ -403,24 +442,75 @@ void Simulation::culture_step() {
             if (d > far_d[G.culture[g]]) { far_d[G.culture[g]] = d; far[G.culture[g]] = uint32_t(g); }
         }
         const float thr2 = float(pop_.culture_split_distance * pop_.culture_split_distance);
+        // ...and where a people has spread far from its centre, its far edge drifts apart in speech and ways:
+        // the group furthest from where its people mostly live (in km, along the earth).
+        std::vector<double> cx(nc * 3, 0.0);
+        for (size_t g = 0; g < slots; ++g) {
+            if (G.pop[g] <= 0) continue;
+            const float* p = &w.pos[size_t(G.cell[g]) * 3];
+            for (int k = 0; k < 3; ++k) cx[size_t(G.culture[g]) * 3 + k] += double(G.pop[g]) * p[k];
+        }
+        for (size_t cu = 0; cu < nc; ++cu) {
+            const double len = std::sqrt(cx[cu * 3] * cx[cu * 3] + cx[cu * 3 + 1] * cx[cu * 3 + 1] + cx[cu * 3 + 2] * cx[cu * 3 + 2]);
+            for (int k = 0; k < 3; ++k) cx[cu * 3 + k] = len > 0 ? cx[cu * 3 + k] / len : 0.0;
+        }
+        auto dotc = [&](uint32_t cell, size_t cu) {
+            const float* p = &w.pos[size_t(cell) * 3];
+            return double(p[0]) * cx[cu * 3] + double(p[1]) * cx[cu * 3 + 1] + double(p[2]) * cx[cu * 3 + 2];
+        };
+        std::vector<uint32_t> edge(nc, kNone);
+        std::vector<double> edge_dot(nc, 2.0);
+        for (size_t g = 0; g < slots; ++g) {
+            if (G.pop[g] <= 0) continue;
+            const size_t cu = G.culture[g];
+            const double d = dotc(G.cell[g], cu);
+            if (d < edge_dot[cu]) { edge_dot[cu] = d; edge[cu] = uint32_t(g); }
+        }
+        const double reach = pop_.culture_split_reach_km / 6371.0;   // (radians)
         std::vector<uint8_t> mark(slots, 0);
         for (size_t cu = 0; cu < nc; ++cu) {
-            if (far[cu] == kNone || far_d[cu] < thr2 || state_.cultures[cu].pop < 1000) continue;
-            const uint32_t seed = far[cu];
+            if (state_.cultures[cu].pop < 1000) continue;
+            bool by_place = false;
+            if (far[cu] == kNone || far_d[cu] < thr2) {
+                if (edge[cu] == kNone) continue;
+                const double r = dm::acos(std::clamp(edge_dot[cu], -1.0, 1.0)) / reach;
+                if (r <= 1.0) continue;
+                Rng rng(state_.seed, SYS_CULTURE, cu, uint64_t(yr) * 7 + 5);
+                if (rng.uniform() >= std::min(0.3, pop_.culture_split_reach_rate * (r - 1.0))) continue;
+                by_place = true;
+            }
+            const uint32_t seed = by_place ? edge[cu] : far[cu];
             const float* ds = &G.dev[size_t(seed) * kTraits];
+            const float* ps = &w.pos[size_t(G.cell[seed]) * 3];
             // The connected part of the culture that is closer to the far group than to the average.
             std::vector<uint32_t> members{seed};
             mark[seed] = 1;
             float mpop = G.pop[seed];
-            for (size_t q = 0; q < members.size(); ++q) {
+            if (by_place)   // the whole far side of the people: every group nearer that edge than the centre
+                for (size_t i = 0; i < slots; ++i) {
+                    if (i == seed || G.pop[i] <= 0 || G.culture[i] != cu) continue;
+                    const float* pi = &w.pos[size_t(G.cell[i]) * 3];
+                    const double to_seed = double(pi[0]) * ps[0] + double(pi[1]) * ps[1] + double(pi[2]) * ps[2];
+                    if (to_seed <= dotc(G.cell[i], cu)) continue;
+                    mark[i] = 1;
+                    members.push_back(uint32_t(i));
+                    mpop += G.pop[i];
+                }
+            for (size_t q = 0; q < members.size() && !by_place; ++q) {
                 const uint32_t c = G.cell[members[q]];
                 for (int k = -1; k < w.neighbour_count(c); ++k) {
                     const int32_t m = k < 0 ? int32_t(c) : w.nbrs[6 * c + k];
                     if (m < 0) continue;
                     for (uint32_t i = head[uint32_t(m)]; i != kNone; i = next[i]) {
                         if (mark[i] || G.culture[i] != cu || G.pop[i] <= 0) continue;
-                        const float* di = &G.dev[size_t(i) * kTraits];
-                        if (dist2(di, ds) >= norm2(di)) continue;
+                        if (by_place) {   // nearer the far edge than the centre
+                            const float* pi = &w.pos[size_t(G.cell[i]) * 3];
+                            const double to_seed = double(pi[0]) * ps[0] + double(pi[1]) * ps[1] + double(pi[2]) * ps[2];
+                            if (to_seed <= dotc(G.cell[i], cu)) continue;
+                        } else {
+                            const float* di = &G.dev[size_t(i) * kTraits];
+                            if (dist2(di, ds) >= norm2(di)) continue;
+                        }
                         mark[i] = 1;
                         members.push_back(i);
                         mpop += G.pop[i];

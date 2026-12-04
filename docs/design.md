@@ -1467,6 +1467,18 @@ New events: war declared, battle, siege, peace. The batch now checks Phase 9 tar
 
 Still to come in Phase 9: civil wars and revolts on the same machinery, steppe raiding and extortion, naval war and piracy, mercenaries, and armies' knock-on effects (refugees, epidemics, technology through war).
 
+**Language areas (Dec 2026).** Languages spread over huge areas, never split, and left straight stripes.
+
+- **Huge areas:** one European language covered about 600 cells (about 5M km²) for the whole run, and none of the six largest languages ever split. Languages split only with their culture, and a culture split only when part of it drifted apart in traits. Neighbours of the same culture pull each other's traits back, so a culture could stay one across a continent.
+- **Stripes:** when foragers were absorbed into a farming culture they kept their old language, and each line of the farming frontier carried its founders' tongue forward. That left radial stripes one cell wide. A group switched language only as a small minority within its own cell, so the stripes lasted forever.
+
+Two fixes:
+
+- **Dialect levelling:** every 5 years, a group whose language is a minority among its own people in its cell and the cells next door takes up the majority's (3% per step, scaled by how outnumbered it is).
+- **Distance splits:** a people that reaches more than 450 km from its centre (population-weighted, along the earth) splits off its whole far side as a daughter culture with a daughter language. The chance per 5 years is 0.15 × (reach / 450 km − 1), capped at 30%.
+
+Results (seed 7, 1000 BCE): 1,258 languages (was 772), the largest about 200 cells, no continent-wide languages, and the Russian stripes gone. About 16 culture splits a century (was 4.6), and the five largest language families still hold 47% of the people. Some short stripes remain in south-central Africa, and the Sahel is a fine mosaic where herding peoples of different tongues share neighbouring cells. Cost: about 20% slower, from more cultures for every system to handle. A before-and-after map is in `docs/languages_before_after.png`.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.
