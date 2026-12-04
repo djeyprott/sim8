@@ -644,25 +644,36 @@ void Simulation::ruler_decides(uint32_t p, int32_t yr) {
             e.type = EV_MONUMENT;
             e.cell2 = po.capital;
             e.amount = cost;
-            log_event(e);
+            {
+                const uint32_t ev = log_event(e);
+                realm_shift(p, RF_TREASURY, -cost, ev);
+                realm_shift(p, RF_LEGITIMACY, 0.06f, ev);
+            }
             F[r].monuments = uint8_t(std::min(255, F[r].monuments + 1));
             if (F[r].monuments >= 2 && ru.talent[TL_ADMIN] >= 90 && !F[r].exceptional) F[r].exceptional = EX_BUILDER;
             break;
         }
-        case A_REFORM:
+        case A_REFORM: {
+            const float admin0 = po.admin;
             po.treasury -= 0.5f * income;
             po.admin = std::min(1.0f, po.admin + 0.15f + 0.1f * t01(ru.talent[TL_ADMIN]));
             e.type = EV_REFORM;
-            log_event(e);
+            const uint32_t ev = log_event(e);
+            realm_shift(p, RF_TREASURY, -0.5f * income, ev);
+            realm_shift(p, RF_ADMIN, po.admin - admin0, ev);
             if (ru.talent[TL_ADMIN] >= 140 && !F[r].exceptional) F[r].exceptional = EX_REFORMER;
             break;
+        }
         case A_TAX_UP:
         case A_TAX_DOWN: {
             const bool up = best == A_TAX_UP;
+            const float tax0 = po.tax;
             po.tax = std::clamp(po.tax + (up ? 0.15f : -0.15f), 1.0f, 1.6f);
             e.type = EV_TAXES;
             e.flags = up ? 0 : 1;
             const uint32_t ev = log_event(e);
+            realm_shift(p, RF_TAX, po.tax - tax0, ev);
+            if (!up) realm_shift(p, RF_LEGITIMACY, std::min(0.03f, 1.0f - po.legitimacy), ev);
             po.legitimacy = std::clamp(po.legitimacy + (up ? -0.03f : 0.03f), 0.0f, 1.0f);
             if (up) add_legitimacy_cause(p, ev, 0.03f);
             break;

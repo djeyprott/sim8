@@ -92,6 +92,7 @@ uint32_t Simulation::find_event(uint16_t type, uint32_t culture2) const {
 void Simulation::add_legitimacy_cause(uint32_t p, uint32_t event, float amount) {
     Polity& po = state_.polities[p];
     if (!event) return;
+    realm_shift(p, RF_LEGITIMACY, -amount, event);   // shown on the day it happened
     int slot = -1;
     for (int k = 0; k < 3; ++k)
         if (po.leg_ev[k] == event) slot = k;
@@ -538,10 +539,92 @@ void Simulation::polity_init() {
 // The year's politics are worked out on 1 January, and the borders they draw move on their days:
 // a new realm's lands on the day it is founded, a fallen one's on the day it falls, the rest
 // (growth, decline, conquest) on days spread through the year.
+namespace {
+float realm_get(const Polity& po, int f) {
+    switch (f) {
+        case RF_TREASURY: return po.treasury;
+        case RF_ARMY: return po.army;
+        case RF_LEGITIMACY: return po.legitimacy;
+        case RF_ELITES: return po.elites;
+        case RF_ADMIN: return po.admin;
+        case RF_TAX: return po.tax;
+        case RF_REACH: return po.reach;
+        case RF_LEVEL: return float(po.level);
+        case RF_POP: return po.pop;
+        case RF_AREA: return po.area;
+        default: return float(po.cells);
+    }
+}
+void realm_set(Polity& po, int f, float v) {
+    switch (f) {
+        case RF_TREASURY: po.treasury = v; break;
+        case RF_ARMY: po.army = std::max(v, 0.0f); break;
+        case RF_LEGITIMACY: po.legitimacy = std::clamp(v, 0.0f, 1.0f); break;
+        case RF_ELITES: po.elites = std::max(v, 0.0f); break;
+        case RF_ADMIN: po.admin = std::clamp(v, 0.0f, 1.0f); break;
+        case RF_TAX: po.tax = v; break;
+        case RF_REACH: po.reach = v; break;
+        case RF_LEVEL: po.level = uint8_t(std::clamp(int(std::lround(v)), 1, 3)); break;
+        case RF_POP: po.pop = std::max(v, 0.0f); break;
+        case RF_AREA: po.area = std::max(v, 0.0f); break;
+        default: po.cells = uint32_t(std::max(0L, std::lround(v))); break;
+    }
+}
+constexpr uint16_t kMonthStart[12] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+}  // namespace
+
+void Simulation::realm_shift(uint32_t p, int field, float amount, uint32_t event) {
+    if (!recording_shifts_ || p >= shift_np0_ || !event || amount == 0) return;
+    shifts_scratch_.push_back({p, amount, state_.events[event - 1].day, uint8_t(field), 0});
+}
+
+void Simulation::apply_realm_changes(bool all) {
+    auto& plans = state_.realm_plans;
+    if (plans.empty()) return;
+    const uint16_t today = uint16_t(day());
+    if (all || today >= kDaysPerYear - 1) {   // the year's end: exactly as decided
+        for (const RealmPlan& pl : plans)
+            for (int f = 0; f < kRealmFields; ++f) realm_set(state_.polities[pl.polity], f, pl.target[f]);
+        plans.clear();
+        state_.realm_shifts.clear();
+        return;
+    }
+    bool month = false;
+    for (uint16_t m : kMonthStart) month |= m == today;
+    bool shock = false;
+    for (const RealmShift& s : state_.realm_shifts) shock |= s.day == today;
+    if (!month && !shock) return;
+    int months = 0;
+    for (uint16_t m : kMonthStart) months += m <= today;
+    // Shocks so far and in all, per plan and figure.
+    std::vector<int32_t> plan_of(state_.polities.size(), -1);
+    for (size_t i = 0; i < plans.size(); ++i) plan_of[plans[i].polity] = int32_t(i);
+    std::vector<float> done(plans.size() * kRealmFields, 0.0f), total(plans.size() * kRealmFields, 0.0f);
+    for (const RealmShift& s : state_.realm_shifts) {
+        const int32_t i = plan_of[s.polity];
+        if (i < 0) continue;
+        total[size_t(i) * kRealmFields + s.field] += s.amount;
+        if (s.day <= today) done[size_t(i) * kRealmFields + s.field] += s.amount;
+    }
+    for (size_t i = 0; i < plans.size(); ++i) {
+        const RealmPlan& pl = plans[i];
+        Polity& po = state_.polities[pl.polity];
+        for (int f = 0; f < kRealmFields; ++f) {
+            if (f == RF_POP || f == RF_AREA || f == RF_CELLS) continue;   // these follow the borders
+            const size_t k = i * kRealmFields + size_t(f);
+            const float rest = pl.target[f] - pl.start[f] - total[k];   // income, upkeep, drift: by the month
+            float v = pl.start[f] + done[k] + rest * float(months) / 12.0f;
+            if (f == RF_LEVEL) v = pl.start[f] + done[k];   // a rise or fall comes on its day, not by degrees
+            realm_set(po, f, v);
+        }
+    }
+}
+
 void Simulation::polity_year() {
     const int32_t yr = int32_t(year());
     const uint32_t n = world_.n;
     apply_border_changes(true);   // whatever is left of last year's
+    apply_realm_changes(true);
     build_cell_people();          // who lives where (as the raids saw it, a day ago)
     if (state_.cell_owner.size() != n) {
         state_.cell_owner.assign(n, 0);
@@ -554,7 +637,14 @@ void Simulation::polity_year() {
     for (size_t p = 0; p < np0; ++p) old_ruler[p] = state_.polities[p].ruler;
     std::vector<uint8_t> old_role(nf0);
     for (size_t f = 0; f < nf0; ++f) old_role[f] = state_.figures[f].role;
+    std::vector<float> start(np0 * kRealmFields);
+    for (size_t p = 0; p < np0; ++p)
+        for (int f = 0; f < kRealmFields; ++f) start[p * kRealmFields + size_t(f)] = realm_get(state_.polities[p], f);
+    recording_shifts_ = true;
+    shift_np0_ = np0;
+    shifts_scratch_.clear();
     polity_year_core();
+    recording_shifts_ = false;
     // A new ruler takes up the reins on the day of their accession (the latest this year, if several),
     // so until then the realm's page still shows the old one, dead or deposed as the chronicle tells.
     for (uint32_t p = 0; p < np0; ++p) {
@@ -599,7 +689,44 @@ void Simulation::polity_year() {
     }
     std::stable_sort(state_.border_changes.begin(), state_.border_changes.end(),
                      [](const BorderChange& a, const BorderChange& b) { return a.day < b.day; });
+    // The realms' figures: what was decided is where each ends the year; today they stand where they were,
+    // with what they hold under the borders still in force.
+    const size_t np1 = state_.polities.size();   // (realms founded this year hold their land from its day)
+    std::vector<float> held(np1 * 3, 0.0f);
+    for (uint32_t c = 0; c < n; ++c) {
+        const uint32_t o = state_.cell_owner[c];
+        if (!o) continue;
+        held[size_t(o - 1) * 3] += cell_people_[c];
+        held[size_t(o - 1) * 3 + 1] += world_.area[c] * state_.land[c];
+        held[size_t(o - 1) * 3 + 2] += 1;
+    }
+    std::vector<uint8_t> border_touched(np1, 0);   // (a realm that swaps a cell for a like one still moves)
+    for (const BorderChange& bc : state_.border_changes) {
+        if (bc.owner) border_touched[bc.owner - 1] = 1;
+        if (const uint32_t o = state_.cell_owner[bc.cell]) border_touched[o - 1] = 1;
+    }
+    for (uint32_t p = 0; p < np1; ++p) {
+        Polity& po = state_.polities[p];
+        if ((po.flags & PF_ENDED) && po.ended != yr) continue;
+        RealmPlan pl;
+        pl.polity = p;
+        bool moves = false;
+        for (int f = 0; f < kRealmFields; ++f) {
+            pl.target[f] = realm_get(po, f);
+            pl.start[f] = f == RF_POP ? held[size_t(p) * 3] : f == RF_AREA ? held[size_t(p) * 3 + 1]
+                        : f == RF_CELLS ? held[size_t(p) * 3 + 2]
+                        : p < np0 ? start[size_t(p) * kRealmFields + size_t(f)] : pl.target[f];
+            moves |= pl.start[f] != pl.target[f];
+        }
+        if (!moves && !border_touched[p]) continue;
+        for (int f = 0; f < kRealmFields; ++f) realm_set(po, f, pl.start[f]);
+        state_.realm_plans.push_back(pl);
+    }
+    state_.realm_shifts = shifts_scratch_;
+    std::stable_sort(state_.realm_shifts.begin(), state_.realm_shifts.end(),
+                     [](const RealmShift& a, const RealmShift& b) { return a.day < b.day; });
     apply_border_changes(false);   // those due today
+    apply_realm_changes(false);
 }
 
 void Simulation::apply_border_changes(bool all) {
@@ -616,10 +743,29 @@ void Simulation::apply_border_changes(bool all) {
     auto& v = state_.border_changes;
     if (v.empty()) return;
     size_t k = 0;
+    const bool moved = k < v.size();
+    if (!all && cell_people_.size() != world_.n) build_cell_people();   // (after loading in mid-year)
     for (; k < v.size() && (all || v[k].day <= today); ++k) {
-        state_.cell_owner[v[k].cell] = v[k].owner;
-        state_.cell_control[v[k].cell] = v[k].control;
+        const uint32_t c = v[k].cell, was = state_.cell_owner[c], now = v[k].owner;
+        if (!all && was != now && c < cell_people_.size()) {   // what each realm holds follows its borders
+            const float people = cell_people_[c], area = world_.area[c] * state_.land[c];
+            if (was) {
+                Polity& a = state_.polities[was - 1];
+                a.pop = std::max(0.0f, a.pop - people);
+                a.area = std::max(0.0f, a.area - area);
+                a.cells = a.cells ? a.cells - 1 : 0;
+            }
+            if (now) {
+                Polity& b = state_.polities[now - 1];
+                b.pop += people;
+                b.area += area;
+                b.cells += 1;
+            }
+        }
+        state_.cell_owner[c] = now;
+        state_.cell_control[c] = v[k].control;
     }
+    (void)moved;
     v.erase(v.begin(), v.begin() + std::ptrdiff_t(k));
 }
 
@@ -782,6 +928,8 @@ void Simulation::economy_year(int32_t yr) {
             e.culture2 = p;
             e.amount = po.army * 0.35f;
             const uint32_t ev = log_event(e, legitimacy_causes(p));
+            realm_shift(p, RF_ARMY, -0.35f * po.army, ev);
+            realm_shift(p, RF_TREASURY, -std::min(po.treasury, 0.0f) - std::max(po.treasury, 0.0f), ev);
             po.army *= 0.65f;
             po.treasury = 0;
             po.legitimacy -= 0.06f;
@@ -806,6 +954,7 @@ void Simulation::economy_year(int32_t yr) {
         if (famine[p]) {
             if (ruler && ruler->pers[P_COMPASSION] > 20 && po.treasury > 0.5f * income[p]) {
                 po.treasury -= 0.5f * income[p];   // grain from the stores
+                realm_shift(p, RF_TREASURY, -0.5f * income[p], famine[p]);
                 dl += 0.01f;
             } else {
                 dl -= 0.04f;
@@ -835,7 +984,7 @@ void Simulation::economy_year(int32_t yr) {
             e.amount2 = old;
             std::vector<CauseLink> causes;
             if (po.level < old) causes = legitimacy_causes(p);
-            log_event(e, causes);
+            realm_shift(p, RF_LEVEL, float(po.level) - float(old), log_event(e, causes));
             po.peak_level = std::max(po.peak_level, po.level);
             if (po.level > old && ruler && ruler->epithet == EP_NONE) state_.figures[po.ruler - 1].epithet = EP_BUILDER;
             // A kingdom keeps warriors and priests as bodies of their own.
@@ -1132,6 +1281,8 @@ void Simulation::succession(uint32_t p, uint32_t cause) {
             c.flags = split ? 1 : 0;
             cw_ev = log_event(c, {{ev, 1.0f}});
             Polity& pw = state_.polities[p];
+            realm_shift(p, RF_ARMY, -0.2f * pw.army, cw_ev);
+            realm_shift(p, RF_ELITES, -0.3f * pw.elites, cw_ev);
             pw.army *= 0.8f;
             pw.elites *= 0.7f;
             pw.legitimacy = std::max(0.0f, pw.legitimacy - 0.1f);
@@ -1261,6 +1412,7 @@ void Simulation::wars_year(int32_t yr) {
                              (1.0f + polity_mod(d, TE_WAR) + 0.5f * polity_mod(d, TE_DEFENCE)) * float(dm::exp(0.3 * rng.normal()));
             const bool won = rng.uniform() < sa * sa / std::max(sa * sa + sd * sd, 1.0f);
             const float dead = 0.12f * std::min(A.army, D.army) * float(0.5 + rng.uniform());
+            const float a_army0 = A.army, d_army0 = D.army, a_treasury0 = A.treasury;
             A.army *= won ? 0.9f : 0.7f;
             D.army *= won ? 0.7f : 0.9f;
             A.treasury -= 0.3f * A.army;
@@ -1294,7 +1446,11 @@ void Simulation::wars_year(int32_t yr) {
             if (A.legitimacy < 0.4f)
                 for (const CauseLink& c : legitimacy_causes(a)) causes.push_back({c.event, 0.3f * c.weight});
             const uint32_t ev = log_event(e, causes);
+            realm_shift(a, RF_ARMY, A.army - a_army0, ev);
+            realm_shift(d, RF_ARMY, D.army - d_army0, ev);
+            realm_shift(a, RF_TREASURY, A.treasury - a_treasury0, ev);
             if (won) {
+                realm_shift(a, RF_LEGITIMACY, std::min(0.08f, 1.0f - A.legitimacy), ev);
                 state_.figures[A.ruler - 1].victories++;
                 {
                     Figure& cq = state_.figures[A.ruler - 1];
@@ -1315,6 +1471,7 @@ void Simulation::wars_year(int32_t yr) {
                 if (dr != UINT32_MAX) F[dr].victories++;
                 A.legitimacy = std::max(0.0f, A.legitimacy - 0.1f);
                 add_legitimacy_cause(a, ev, 0.1f);
+                realm_shift(d, RF_LEGITIMACY, std::min(0.05f, 1.0f - D.legitimacy), ev);
                 D.legitimacy = std::min(1.0f, D.legitimacy + 0.05f);
             }
             // A ruler who leads from the front may fall.
@@ -1477,10 +1634,12 @@ void Simulation::unrest_year(int32_t yr) {
                 const uint32_t ev = log_event(e, causes);
                 state_.groups.pop[g] = std::max(1.0f, G.pop[g] - e.amount * (win ? 0.3f : 1.0f));
                 if (win) {
+                    realm_shift(p, RF_ARMY, -0.3f * pp.army, ev);
                     pp.legitimacy = std::max(0.0f, pp.legitimacy - 0.15f);
                     pp.army *= 0.7f;
                     add_legitimacy_cause(p, ev, 0.15f);
                 } else {
+                    realm_shift(p, RF_ARMY, -0.05f * pp.army, ev);
                     pp.army *= 0.95f;
                 }
             }

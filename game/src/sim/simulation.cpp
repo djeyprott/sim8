@@ -36,7 +36,10 @@ Simulation::Simulation(const World& world, uint64_t seed, int threads, ClimatePa
     scheduler_.add("population", Y, 0, [this] { population_year(); });
     scheduler_.add("raids", Y, 0, [this] { raids_year(); });
     scheduler_.add("polities", Y, 1, [this] { polity_year(); });            // 1 January; borders move on their days
-    scheduler_.add("borders", 1, 0, [this] { apply_border_changes(false); });
+    scheduler_.add("borders", 1, 0, [this] {
+        apply_border_changes(false);
+        apply_realm_changes(false);
+    });
     scheduler_.add("technology", Y, 0, [this] { tech_year(); });
     scheduler_.add("culture", 5 * Y, 0, [this] { culture_step(); });     // every 5 years
     scheduler_.add("statistics", 10 * Y, 0, [this] { stats_step(); });   // every 10 years
@@ -482,6 +485,8 @@ uint64_t Simulation::hash() const {
     h.vec(state_.relations);
     h.vec(state_.border_changes);
     h.vec(state_.ruler_changes);
+    if (!state_.realm_plans.empty()) h.vec(state_.realm_plans);   // (empty on 31 December: year-end hashes unchanged)
+    if (!state_.realm_shifts.empty()) h.vec(state_.realm_shifts);
     h.vec(g.tech);
     h.vec(state_.culture_tech);
     h.vec(state_.culture_tech_ev);
@@ -558,6 +563,8 @@ void Simulation::save(const std::string& path) const {
     w.put("RELS", state_.relations);
     w.put("BRDR", state_.border_changes);
     w.put("RLCH", state_.ruler_changes);
+    w.put("RPLN", state_.realm_plans);
+    w.put("RSHF", state_.realm_shifts);
     w.put("GTEC", g.tech);
     w.put("CTEC", state_.culture_tech);
     w.put("CTEV", state_.culture_tech_ev);
@@ -637,6 +644,10 @@ void Simulation::load(const std::string& path) {
     s.relations = r.get<Relation>("RELS");
     s.border_changes = r.get<BorderChange>("BRDR");
     s.ruler_changes = r.get<RulerChange>("RLCH");
+    if (r.has("RPLN")) {
+        s.realm_plans = r.get<RealmPlan>("RPLN");
+        s.realm_shifts = r.get<RealmShift>("RSHF");
+    }
     s.groups.tech = r.get<uint8_t>("GTEC");
     s.culture_tech = r.get<uint64_t>("CTEC");
     s.culture_tech_ev = r.get<uint32_t>("CTEV");

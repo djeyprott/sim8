@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 12;
+constexpr uint32_t kSaveVersion = 13;
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -142,6 +142,24 @@ struct BorderChange {       // 16 bytes: a cell changing hands on its day (saved
     uint16_t day = 0, pad = 0;
 };
 static_assert(sizeof(BorderChange) == 16, "BorderChange must stay 16 bytes with no padding");
+
+// A realm's figures are decided on 1 January but shown as the year goes: a shock (a defeat, a coup, a famine, a
+// monument) on its event's day, the rest (income and upkeep, slow drift) on the first of each month, and the
+// population and land as its borders move. By 31 December each realm stands exactly where it was decided.
+enum RealmField : int { RF_TREASURY, RF_ARMY, RF_LEGITIMACY, RF_ELITES, RF_ADMIN, RF_TAX, RF_REACH, RF_LEVEL, RF_POP,
+                        RF_AREA, RF_CELLS, kRealmFields };
+struct RealmPlan {          // 92 bytes: a realm's figures at the start of the year and where they end it (saved raw)
+    uint32_t polity = 0;
+    float start[kRealmFields] = {}, target[kRealmFields] = {};
+};
+static_assert(sizeof(RealmPlan) == 92, "RealmPlan must stay 92 bytes with no padding");
+struct RealmShift {         // 12 bytes: a dated shock to one figure (saved raw)
+    uint32_t polity = 0;
+    float amount = 0;
+    uint16_t day = 0;
+    uint8_t field = 0, pad = 0;
+};
+static_assert(sizeof(RealmShift) == 12, "RealmShift must stay 12 bytes with no padding");
 
 struct RulerChange {        // 20 bytes: a new ruler taking up the reins on their day (saved raw)
     uint32_t polity = 0, ruler = 0;          // ruler = figure + 1
@@ -282,6 +300,8 @@ struct SimState {
     std::vector<Relation> relations;                  // what figures think of each other, sorted by (from, to)
     std::vector<BorderChange> border_changes;         // cells changing hands later this year, by day
     std::vector<RulerChange> ruler_changes;           // rulers taking up the reins later this year, by day
+    std::vector<RealmPlan> realm_plans;               // realms' figures moving through this year
+    std::vector<RealmShift> realm_shifts;             // ...and their dated shocks, by day
 
     // technology (Phase 8)
     std::vector<uint64_t> culture_tech;               // per culture: common techs its people hold
@@ -376,6 +396,11 @@ private:
     void polity_year();
     void polity_year_core();
     void apply_border_changes(bool all);   // all = whatever is left; else those due today
+    void apply_realm_changes(bool all);    // realms' figures as of today (all = the year's end)
+    void realm_shift(uint32_t p, int field, float amount, uint32_t event);   // note a dated shock (during polity_year)
+    bool recording_shifts_ = false;
+    size_t shift_np0_ = 0;
+    std::vector<RealmShift> shifts_scratch_;
     void build_cell_people();
     void territory_year();
     void economy_year(int32_t yr);

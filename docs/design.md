@@ -1440,6 +1440,14 @@ Verified: GCC/libstdc++ and Clang/libc++ give bit-identical 9,000-year histories
 
 In seed 1, Egypt farms from about 7000 BCE: barley is tamed locally in the delta, then wheat arrives (real: about 5500–5000 BCE, so still early). Sahel herders, mostly sheep and goats with some cattle, appear around 5000 BCE and reach 14% of the people by 4500 BCE. Across four seeds: the world holds about 50M people by 1000 BCE (Africa 10M, Europe 7M, Asia 24M), half of Europe farms by about 5500 BCE, five states arise by about 3250 BCE, and nobody south of 20°S farms. A check of usable crops for every migrant was costing 15% of run time and was narrowed to the above, so the population system is back to about 12.5 ms a year.
 
+**Realms' figures through the year (Dec 2026).** Borders and rulers already changed on their own days. A realm's other figures were set all at once on 1 January, and its population and area were counted under borders not yet in force. Now the year's decisions are still made on 1 January, but each realm's figures move through the year:
+
+- **Population, area and cells** follow its borders, changing the day a cell changes hands.
+- **Shocks land on their event's date:** legitimacy lost through any recorded cause (`add_legitimacy_cause`), victories, a war's losses in army and treasury, a civil war, a revolt, a fiscal crisis, famine relief, a monument, a reform, a change of taxes, and a rise or fall in rank.
+- **Everything else is posted on the 1st of each month:** income, upkeep, slow drift, patronage.
+
+The daily borders step applies these (`realm_plans`, `realm_shifts`, saved as RPLN and RSHF; save version 13). On 31 December each realm is set exactly to its decided values. Nothing in the simulation reads these figures mid-year (technology reads population on 31 December, after the last border change), so histories are bit-identical: the 9,000-year fingerprint is unchanged, and saving and loading mid-year with changes pending gives the same result. Easing cell populations in the app between years was left out: people grow about 0.1% a year, and easing would mean showing last year's figures a year late.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.
