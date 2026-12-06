@@ -1523,6 +1523,42 @@ Two changes reach all wars. A garrison that clearly outnumbers its besiegers now
 
 In one 9000-year run: about 200 civil wars and 200 popular hosts. Claimants took the throne in about 29% of their wars; most peasant hosts were crushed in their own district; about one breakaway in five that the crown marched on won its freedom.
 
+### Herders' confederations and raids
+
+Single clans and small tribes are not polities: they already exist as the population groups, and they hold people and grazing rights rather than bordered land. A polity appears when many clans answer to one war leader: a **confederation**.
+
+**Where they form.** Any herding people can unite, with or without horses (so the Bronze Age gets its desert-edge and highland raiders, like the Amorites and Gutians, before the mounted steppe peoples). A confederation can form in a herders' cell only if:
+
+- it lies within two steps of a settled realm worth raiding;
+- it is open, dry grazing land (under 700 mm of rain, mean temperature above −2 °C: not forest or tundra);
+- there are at least 2,000 herders in the cell and its neighbours;
+- no other confederation lies within three steps.
+
+The chance grows with the number of herders, a martial people, hunger, a realm next door, and raiding technology (riding, the composite bow).
+
+**What it is.**
+
+- Its capital is the leader's camp: a settlement that stands while the confederation lives and is struck when it ends. It is named "the X confederation" after the camp.
+- Its rule spreads only over herders' land, three times as far as a settled chiefdom's.
+- Every herdsman is a warrior (army about 10% of its people).
+- Its wealth is plunder and tribute, which the leader hands out (a quarter of the store each year). Its cohesion (legitimacy) follows that store. A leader who brings no plunder loses his hold.
+- When the leader dies, the clans stay together with chance 0.25 + 0.7 × legitimacy; otherwise it breaks back into its peoples.
+- It has no peasant revolts: discontented clans just leave.
+
+**Raids** are a war aim of their own:
+
+- A confederation raids settled neighbours more readily than kingdoms go to war, unless the neighbour already pays it tribute.
+- The raiders ride fast to the border and then on through the realm's land, pillaging the district they stand in each month. They take 40% of its stores, carry off 3% of its people as slaves (6% under a greedy leader; at most half as many as there are raiders), and kill 1% (4% under a cruel one). Each pillage is a chronicle event and shows on the map.
+- The realm's army catches them only sometimes, less often when they ride.
+- Laden after a few months, they go home. A realm that cannot stop them may pay tribute to be left alone.
+- If the capital lies open (its garrison under 30% of the raiders), they storm it. Then the conquerors settle: they strike the camp, rule from the fallen capital as kings, and take its rank.
+
+Settled realms can march on a confederation; its camp has no walls, so the fight for it is a field battle.
+
+**On the map,** a confederation's land is dappled with the grassland's colour, since it rules people who move rather than fixed land. An army that is plundering says "pillaging the land of X" when hovered over.
+
+**In a 9000-year run:** about 600 confederations form, mostly after 5000 BCE. Three to five are alive at a time, lasting about 33 years on average; the largest reach about 275,000 km². They carried out about 1,400 raids, killing about 3 million people and enslaving about 700,000. About 130 raids ended with the realm buying peace with tribute, and about 25 confederations conquered a realm and settled as its kings.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

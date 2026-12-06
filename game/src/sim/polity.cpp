@@ -453,6 +453,7 @@ void Simulation::end_polity(uint32_t p, uint32_t conqueror1, std::vector<CauseLi
     if (po.flags & PF_ENDED) return;
     po.flags |= PF_ENDED;
     po.ended = int32_t(year());
+    if ((po.flags & PF_NOMAD) && po.capital < state_.settlements.size()) state_.settlements[po.capital].alive = 0;   // the camp is struck
     Event e;
     e.year = po.ended;
     e.type = EV_POLITY_ENDS;
@@ -824,6 +825,7 @@ void Simulation::polity_year_core() {
     }
     court_year(yr);
     unrest_year(yr);   // breakaways and risings (which may turn into wars, fought below)
+    confederation_year(yr);   // herding clans unite under a war leader
     wars_year(yr);     // who declares war on whom
     war_year(yr);      // and this year's months of every war (war.cpp)
     if ((yr - kStartYear) % 10 == 0) formation_year(yr);
@@ -864,6 +866,8 @@ void Simulation::territory_year() {
     const uint32_t np = uint32_t(state_.polities.size());
     std::vector<float> reach(np, 0), dmax(np, 0);
     std::vector<uint32_t> fam(np, 0);
+    std::vector<uint8_t> nomads(np, 0);   // a confederation holds only the herders' land
+    for (uint32_t p = 0; p < np; ++p) nomads[p] = (state_.polities[p].flags & (PF_NOMAD | PF_ENDED)) == PF_NOMAD;
     for (uint32_t p = 0; p < np; ++p) {
         const Polity& po = state_.polities[p];
         if (po.flags & PF_ENDED) continue;
@@ -889,6 +893,7 @@ void Simulation::territory_year() {
         for (int k = 0; k < w.neighbour_count(c); ++k) {
             const int32_t m = w.nbrs[6 * c + k];
             if (m < 0 || done[m] || !land(uint32_t(m))) continue;
+            if (nomads[p] && (!cell_top_[m] || state_.groups.livelihood[cell_top_[m] - 1] != LV_HERDING)) continue;
             const float nd = cl.d + cost(c, uint32_t(m), k);
             if (nd > dmax[p]) continue;
             float ctl = dm::exp(-nd / reach[p]);
@@ -964,11 +969,20 @@ void Simulation::economy_year(int32_t yr) {
         const float* t = &state_.culture_traits[size_t(po.culture) * kTraits];
         float in = income[p] + tribute_in[p];
         if (po.overlord) in -= income[p] * float(P.tribute_share);
-        const float target = income[p] * (0.35f + 0.25f * t[T_MARTIAL]) + tribute_in[p] * 0.3f;
-        po.army += 0.15f * (target - po.army);
-        po.army = std::max(po.army, 0.0f);
-        po.treasury += in - po.army - 0.1f * po.level * income[p];
-        po.treasury = std::min(po.treasury, 5.0f * std::max(income[p], 1.0f));
+        if (po.flags & PF_NOMAD) {
+            // Every herdsman is a warrior and feeds himself; the leader's store is plunder and tribute, and he
+            // must keep handing it out to hold the clans.
+            const float target = 0.1f * po.pop * (1.0f + 0.5f * std::max(0.0f, t[T_MARTIAL]));
+            po.army += 0.3f * (target - po.army);
+            po.army = std::max(po.army, 0.0f);
+            po.treasury = 0.75f * std::max(po.treasury, 0.0f) + 0.1f * income[p] + tribute_in[p];
+        } else {
+            const float target = income[p] * (0.35f + 0.25f * t[T_MARTIAL]) + tribute_in[p] * 0.3f;
+            po.army += 0.15f * (target - po.army);
+            po.army = std::max(po.army, 0.0f);
+            po.treasury += in - po.army - 0.1f * po.level * income[p];
+        }
+        po.treasury = std::min(po.treasury, 5.0f * std::max(income[p], 1.0f) + 2.0f * tribute_in[p]);
         Rng rng(state_.seed, SYS_POLITY, uint64_t(p) * 7 + 2, uint64_t(yr - kStartYear));
         if (po.treasury < -0.5f * std::max(income[p], 1.0f)) {   // fiscal collapse: unpaid warriors leave
             Event e;
@@ -997,6 +1011,9 @@ void Simulation::economy_year(int32_t yr) {
         if (ruler) leg_target += (float(ruler->talent[TL_CHARISMA]) / 255.0f - 0.15f) * 0.3f;
         if (po.treasury > 2.0f * income[p] && income[p] > 0) leg_target += 0.08f;
         else if (po.treasury < 0) leg_target -= 0.1f;
+        if (po.flags & PF_NOMAD)   // the clans follow a leader who brings them plunder
+            leg_target = 0.2f + 0.35f * std::clamp(po.treasury / (2.0f * income[p] + 50.0f), 0.0f, 1.0f) +
+                         (ruler ? (float(ruler->talent[TL_CHARISMA]) / 255.0f - 0.15f) * 0.3f : 0.0f);
         for (const Organization& o : state_.orgs)
             if (o.polity == p + 1 && o.ended == kAlive && o.kind == OK_PRIESTHOOD) leg_target += 0.15f * o.power * o.loyalty;
         float dl = 0.05f * (leg_target - po.legitimacy) + 0.015f * float(rng.normal());
@@ -1060,6 +1077,7 @@ void Simulation::economy_year(int32_t yr) {
         const float admin = po.ruler ? float(state_.figures[po.ruler - 1].talent[TL_ADMIN]) : 40.0f;
         po.reach = kLevelReach[po.level] * (0.7f + 0.6f * po.legitimacy) * (0.85f + admin / 300.0f) *
                    (1.0f + 0.4f * po.admin + 0.2f * polity_mod(p, TE_ADMIN)) * (1.0f + polity_mod(p, TE_REACH));
+        if (po.flags & PF_NOMAD) po.reach *= 3.0f;   // the clans range widely over open grazing
         // Taxes weigh on the people (a little stress in the land it holds).
     }
 }
@@ -1152,6 +1170,14 @@ void Simulation::succession(uint32_t p, uint32_t cause) {
     const int32_t yr = int32_t(year());
     const uint32_t dead = po.ruler ? po.ruler - 1 : 0;
     Rng rng(state_.seed, SYS_POLITY, uint64_t(p) * 7 + 5, uint64_t(yr - kStartYear));
+    if (po.flags & PF_NOMAD) {
+        // A confederation is its leader's: when he dies, the clans hold together only if it was going well.
+        Rng nr(state_.seed, SYS_NOMAD, uint64_t(p) * 7 + 1, uint64_t(yr - kStartYear));
+        if (nr.uniform() >= 0.25 + 0.7 * double(po.legitimacy)) {
+            end_polity(p, 0, {{cause, 1.0f}});
+            return;
+        }
+    }
     const float* t = &state_.culture_traits[size_t(po.culture) * kTraits];
     const bool women_inherit = t[T_GENDER] > 0.2f;
     auto living = [&](const std::vector<uint32_t>& v, int min_age, int sex) {
@@ -1449,8 +1475,20 @@ void Simulation::wars_year(int32_t yr) {
                 continue;
             }
             const Figure& ra = F[A.ruler - 1];
+            if ((A.flags & PF_NOMAD) && !(D.flags & PF_NOMAD)) {
+                // A confederation raids its settled neighbours (those who pay it tribute are left alone, above).
+                Rng rr(state_.seed, SYS_NOMAD, (uint64_t(a) << 32 | d) * 3 + 1, uint64_t(yr - kStartYear));
+                double p = pol_.raid_war_rate * std::clamp(1.0 + ra.pers[P_BOLDNESS] / 100.0 + ra.pers[P_GREED] / 200.0, 0.3, 2.5) *
+                           std::clamp((A.army + 1.0) / (D.army + 1.0), 0.2, 3.0);
+                if (rr.uniform() >= p || at_war[a] || at_war[d]) continue;
+                declare_war(a, d, false, legitimacy_causes(a), yr, WA_RAID);
+                at_war[a] = at_war[d] = 1;
+                break;
+            }
+            if (A.flags & PF_NOMAD) continue;   // (confederations fight one another in raids among the clans)
             Rng rng(state_.seed, SYS_POLITY, (uint64_t(a) << 32 | d) * 3 + 1, uint64_t(yr - kStartYear));
             double p = pol_.war_rate;
+            if (D.flags & PF_NOMAD) p *= 0.5;   // a punitive campaign into the grasslands
             p *= std::clamp(1.0 + ra.pers[P_BOLDNESS] / 100.0 + 0.5 * ra.pers[P_AMBITION] / 100.0, 0.2, 2.5);
             const double ratio = (A.army + 1.0) / (D.army + 1.0);
             p *= std::clamp(ratio * ratio, 0.1, 4.0);
@@ -1595,8 +1633,8 @@ void Simulation::unrest_year(int32_t yr) {
                 break;   // one a year
             }
         }
-        // Revolts: hungry, hard-pressed people in the land it holds.
-        {
+        // Revolts: hungry, hard-pressed people in the land it holds. (A confederation's clans just leave it.)
+        if (!(state_.polities[p].flags & PF_NOMAD)) {
             Polity& pp = state_.polities[p];
             uint32_t worst = UINT32_MAX;
             float ws = 0.55f;
@@ -1694,6 +1732,102 @@ void Simulation::formation_year(int32_t yr) {
         if (sf) causes.push_back({sf, 0.4f});
         if (state_.cultures[cu].first_farming) causes.push_back({state_.cultures[cu].first_farming, 0.2f});
         new_polity(cu, s, f, 0, war_leader ? 1 : 0, causes, 1);
+    }
+}
+
+}  // namespace sim8
+
+namespace sim8 {
+
+// Herding clans on the edge of settled, farming lands unite under a war leader: a confederation, ruled from his
+// camp, holding the herders' land and living by raiding its rich neighbours and taking tribute. Open grazing
+// country, many herders, a martial people and riches nearby make it likelier; horses come later and make the
+// raids far worse, but are not needed (the donkey-and-sheep raiders of the desert edges and highlands).
+void Simulation::confederation_year(int32_t yr) {
+    const World& w = world_;
+    const Groups& G = state_.groups;
+    const uint32_t n = w.n;
+    auto herding = [&](uint32_t c) { return cell_top_[c] && G.livelihood[cell_top_[c] - 1] == LV_HERDING; };
+    auto spread = [&](std::vector<uint8_t>& v, int rings) {
+        for (int r = 0; r < rings; ++r) {
+            std::vector<uint8_t> nv = v;
+            for (uint32_t c = 0; c < n; ++c)
+                if (v[c])
+                    for (int k = 0; k < w.neighbour_count(c); ++k) {
+                        const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+                        if (m >= 0) nv[size_t(m)] = std::max<uint8_t>(nv[size_t(m)], v[c]);
+                    }
+            v.swap(nv);
+        }
+    };
+    // Riches near: a settled realm's land (2) or farmers (1), within two steps. Crowded: another confederation.
+    std::vector<uint8_t> riches(n, 0), crowded(n, 0);
+    bool any = false;
+    for (uint32_t c = 0; c < n; ++c) {
+        const uint32_t o = state_.cell_owner[c];
+        if (o && (state_.polities[o - 1].flags & PF_NOMAD)) crowded[c] = 1;
+        else if (o) riches[c] = 2;
+        else if (cell_top_[c] && G.livelihood[cell_top_[c] - 1] == LV_FARMING && cell_people_[c] >= 500) riches[c] = 1;
+        any |= herding(c);
+    }
+    if (!any) return;
+    spread(riches, 2);
+    spread(crowded, 3);
+    for (uint32_t c = 0; c < n; ++c) {
+        if (riches[c] != 2 || crowded[c] || state_.cell_owner[c] || !herding(c)) continue;   // a realm worth raiding nearby
+        if (state_.precip[c] > 700.0f || state_.temp[c] < -2.0f) continue;   // open, dry grazing (not forest or tundra)
+        float herders = cell_people_[c];
+        for (int k = 0; k < w.neighbour_count(c); ++k) {
+            const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+            if (m >= 0 && herding(uint32_t(m)) && !state_.cell_owner[m]) herders += cell_people_[m];
+        }
+        if (herders < 2000.0f) continue;
+        const uint32_t g = cell_top_[c] - 1;
+        const uint32_t cu = G.culture[g];
+        const float* t = &state_.culture_traits[size_t(cu) * kTraits];
+        const double p = pol_.confederation_rate * std::clamp(herders / 8000.0, 0.25, 2.0) *
+                         std::clamp(1.0 + double(t[T_MARTIAL]), 0.3, 2.0) * (riches[c] == 2 ? 2.0 : 1.0) *
+                         (1.0 + std::min(2.0, double(G.stress[g]) * 3.0)) * (1.0 + group_mod(g, TE_RAID));
+        Rng rng(state_.seed, SYS_NOMAD, c, uint64_t(yr - kStartYear));
+        if (rng.uniform() >= p) continue;
+        // The camp, the leader, the confederation.
+        Settlement st;
+        st.cell = c;
+        st.culture = cu;
+        st.founded = yr;
+        st.pop = st.peak = std::max(0.3f * cell_people_[c], 300.0f);
+        name_settlement(st);
+        state_.settlements.push_back(st);
+        const uint32_t camp = uint32_t(state_.settlements.size() - 1);
+        if (state_.governors.size() < state_.settlements.size()) state_.governors.resize(state_.settlements.size(), 0);
+        if (state_.circumscription.size() < state_.settlements.size()) state_.circumscription.resize(state_.settlements.size(), -1.0f);
+        const uint32_t lf = new_figure(cu, 0, yr - 25 - int32_t(rng.below(15)), 0, 0, 0, 0);
+        Figure& lead = state_.figures[lf];
+        lead.pers[P_BOLDNESS] = int8_t(std::max<int>(lead.pers[P_BOLDNESS], 40));
+        lead.talent[TL_WAR] = uint8_t(std::max<int>(lead.talent[TL_WAR], 60));
+        std::vector<CauseLink> causes;   // the raids that made his name
+        for (size_t k = state_.events.size(), seen = 0; k-- > 0 && seen < 20000; ++seen) {
+            const Event& e = state_.events[k];
+            if (e.year < yr - 30) break;
+            if (e.type == EV_RAID && e.culture == cu) {
+                causes.push_back({uint32_t(k) + 1, 0.6f});
+                if (causes.size() >= 2) break;
+            }
+        }
+        const uint32_t np = new_polity(cu, camp, lf, 0, 5, causes, 1);
+        Polity& po = state_.polities[np];
+        po.flags |= PF_NOMAD;
+        po.army = 0.08f * herders;
+        po.legitimacy = 0.5f;
+        for (int k = 0; k < w.neighbour_count(c); ++k) {
+            const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+            if (m >= 0) crowded[size_t(m)] = 1;
+            if (m >= 0)
+                for (int k2 = 0; k2 < w.neighbour_count(uint32_t(m)); ++k2) {
+                    const int32_t m2 = w.nbrs[6 * size_t(m) + size_t(k2)];
+                    if (m2 >= 0) crowded[size_t(m2)] = 1;
+                }
+        }
     }
 }
 

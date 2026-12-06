@@ -79,6 +79,8 @@ struct PolityParams {
     double kingdom_tradition = 250;   // years of rule at the capital before a kingdom can form
     double state_tradition = 3500;    // ... and a state (kingdoms add two a year, chiefdoms one)
     double tradition_decay = 0.9995;  // per year where no one rules firmly (half-life ~1,400 years)
+    double confederation_rate = 0.0006;   // per herders' frontier cell per year, at full conditions
+    double raid_war_rate = 0.25;          // a confederation's raid on a settled neighbour, per year, before modifiers
 };
 
 struct PopulationParams {
@@ -170,11 +172,13 @@ static_assert(sizeof(RealmShift) == 12, "RealmShift must stay 12 bytes with no p
 // and shown on their days, like everything else the yearly systems decide.
 // WA_THRONE: rebels (side 0) march on their own realm's capital to take the throne;
 // WA_SUBDUE: a realm (side 0) marches to bring rebels or a breakaway (side 1) back under its rule.
-enum WarAim : uint8_t { WA_CONQUEST, WA_TRIBUTE, WA_THRONE, WA_SUBDUE };
+// WA_RAID: a confederation's riders (or warriors) plunder a settled realm's land and go home.
+enum WarAim : uint8_t { WA_CONQUEST, WA_TRIBUTE, WA_THRONE, WA_SUBDUE, WA_RAID };
 enum WarResult : uint8_t { WR_ONGOING, WR_FAILED, WR_TRIBUTE, WR_CONQUERED, WR_EXHAUSTED, WR_GONE,
                            WR_CRUSHED,       // a rising put down: the rebels' land goes back
                            WR_USURPED,       // the rebels' leader takes the throne
-                           WR_INDEPENDENT }; // the rebels keep their land as a realm of their own
+                           WR_INDEPENDENT,   // the rebels keep their land as a realm of their own
+                           WR_RAIDED };      // raiders go home with their plunder
 struct War {                // 76 bytes (saved raw); side 0 attacks, side 1 defends
     uint32_t side[2] = {};          // polities
     uint32_t commander[2] = {};     // figures + 1
@@ -190,7 +194,7 @@ struct War {                // 76 bytes (saved raw); side 0 attacks, side 1 defe
 };
 enum WarFlag : uint8_t { WF_CAPITAL_TAKEN = 1 };
 // Where an army stood in a month of this year (for the map): one per side per month of each war.
-enum ArmyDoing : uint8_t { AD_MARCHING, AD_CAMP, AD_SIEGE, AD_GARRISON, AD_FIELD, AD_DISBANDED };
+enum ArmyDoing : uint8_t { AD_MARCHING, AD_CAMP, AD_SIEGE, AD_GARRISON, AD_FIELD, AD_DISBANDED, AD_PILLAGE };
 struct ArmyStep {           // 16 bytes (saved raw)
     uint32_t war = 0, cell = 0;
     float men = 0;
@@ -446,6 +450,9 @@ private:
     void declare_war(uint32_t a, uint32_t d, bool claim, std::vector<CauseLink> causes, int32_t yr, uint8_t aim = 255,
                      int day = -1);
     void rebellion_war(uint32_t crown, uint32_t rebels, bool for_throne, uint32_t cause, int32_t yr);
+    void raid_month(uint32_t w, int month, int32_t yr);
+    void confederation_year(int32_t yr);   // herding clans unite under a war leader (polity.cpp)
+    bool nomad(uint32_t p) const { return state_.polities[p].flags & PF_NOMAD; }
     uint32_t province_town(uint32_t p, uint32_t near_cell) const;   // settlement + 1, or 0
     bool crown_fights(uint32_t crown, uint32_t rebels, double roll) const;   // march to win back a breakaway?
     void annex_land(uint32_t a, const std::vector<uint32_t>& land);

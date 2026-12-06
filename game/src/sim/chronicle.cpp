@@ -103,6 +103,10 @@ int participants(const Event& e, Participant* out, int max) {
             if (e.type == EV_WAR_DECLARED) add(ET_FIGURE, e.cell, "commander");
             if (e.type == EV_PEACE && e.flags == 5) add(ET_FIGURE, e.cell, "new ruler");
             break;
+        case EV_PILLAGE:
+            add(ET_POLITY, e.culture, "raiders");
+            add(ET_POLITY, e.culture2, "victims");
+            break;
         case EV_BATTLE:
         case EV_SIEGE:
             add(ET_POLITY, e.culture, "attacker");

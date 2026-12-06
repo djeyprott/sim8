@@ -76,7 +76,8 @@ enum EventType : uint16_t {
     EV_TECH_LOST = 51,        // culture = the people, cell = where, flags 1 = too few people to keep it,
                               // 2 = it can no longer be practised there, 4 = its keepers are gone
     // Phase 9: war. Wars are fought month by month; culture = attacker, culture2 = defender (polities).
-    EV_WAR_DECLARED = 52,     // cell = the attacker's commander (figure), flags = aim: 0 conquest, 1 tribute, 2 throne (rebels), 3 subdue rebels
+    EV_WAR_DECLARED = 52,     // cell = the attacker's commander (figure), flags = aim: 0 conquest, 1 tribute, 2 throne (rebels), 3 subdue rebels,
+                              // 4 a raid
     EV_BATTLE = 53,           // cell = where, cell2 = winning commander + 1, amount = attacker's dead, amount2 = defender's,
                               // flags: 1 the attacker won, 2 a rout, 4 a commander fell, 8 the defender came out to meet them
     EV_SIEGE = 54,            // cell = the besieged capital's cell, cell2 = besieging commander + 1, amount = people
@@ -86,8 +87,10 @@ enum EventType : uint16_t {
     EV_PEACE = 55,            // amount = dead in the whole war, amount2 = months it lasted,
                               // flags: 0 the attack failed, 1 the defender pays tribute, 2 conquered, 3 both exhausted
                               // risings (culture = rebels, culture2 = realm): 4 crushed, 5 the throne taken
-                              // (cell = the rebels' leader), 6 the rebels win their freedom
-    EV_TYPE_COUNT = 56,
+                              // (cell = the rebels' leader), 6 the rebels win their freedom; 7 raiders go home with plunder
+    EV_PILLAGE = 56,          // raiders ravage a district: culture = raiders (polity), culture2 = victims (polity), cell,
+                              // amount = killed, amount2 = carried off as slaves, spare = nearest town + 1
+    EV_TYPE_COUNT = 57,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

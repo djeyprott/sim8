@@ -324,6 +324,9 @@ void MapView::cell_colours(MapMode mode, const MapData& d, std::vector<uint32_t>
                 const float ctl = c < d.control.size() ? d.control[c] : 0.0f;
                 // Core full strength; provinces and the fringe paler.
                 col[c] = ctl >= 0.55f ? own : ctl >= 0.3f ? lerp(own, {0.85f, 0.85f, 0.8f}, 0.3f) : lerp(own, {0.85f, 0.85f, 0.8f}, 0.55f);
+                // A confederation rules people who move, not fixed land: dappled with the grassland's colour.
+                if (o - 1 < d.nomad.size() && d.nomad[o - 1])
+                    col[c] = lerp(col[c], {0.62f, 0.58f, 0.44f}, (mix64(uint64_t(c) * 0x9E3779B97F4A7C15ull + 7) & 1) ? 0.55f : 0.12f);
                 break;
             }
             case MapMode::Technology: {
@@ -483,7 +486,8 @@ Legend map_legend(MapMode mode, const MapData& d, const World& w, const NameBook
                 sw(own, (names ? names->polity(big[i].second) : "polity " + std::to_string(big[i].second)) + n);
             }
             sw({0.42f, 0.42f, 0.40f}, "people under no ruler");
-            L.note = "Paler: provinces and the fringe of a polity's reach. Tributaries are tinted toward their overlord.";
+            L.note = "Paler: provinces and the fringe of a polity's reach. Tributaries are tinted toward their overlord. "
+                     "Dappled: a confederation of herding clans.";
             if (big.size() > shown) L.note += " " + std::to_string(big.size() - shown) + " smaller polities not listed.";
             break;
         }

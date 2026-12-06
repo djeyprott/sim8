@@ -24,7 +24,9 @@ struct Grudge {              // 16 bytes
 enum SuccessionLaw : uint8_t { SL_ELDEST_SON, SL_BROTHERS, SL_ELECTED, SL_TANISTRY, SL_APPOINTED, SL_COUNT };
 const char* succession_law_name(uint8_t law);   // "the eldest son inherits"
 
-enum PolityFlags : uint8_t { PF_ENDED = 1 };
+// PF_NOMAD: a confederation of herding clans under a war leader; its capital is the leader's camp, it holds
+// herders' land only, and it lives by raiding and tribute.
+enum PolityFlags : uint8_t { PF_ENDED = 1, PF_NOMAD = 2 };
 
 struct Polity {                 // 116 bytes
     uint32_t parent = 0;        // polity + 1 it broke away from or rose out of

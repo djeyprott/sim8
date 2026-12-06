@@ -42,6 +42,8 @@ uint32_t Simulation::nearest_town(uint32_t c) const {
     for (uint32_t s = 0; s < state_.settlements.size(); ++s) {
         const Settlement& st = state_.settlements[s];
         if (!st.alive) continue;
+        const uint32_t o = state_.cell_owner[st.cell];   // (not a confederation's camp)
+        if (o && (state_.polities[o - 1].flags & PF_NOMAD) && state_.polities[o - 1].capital == s) continue;
         const double sla = double(w.lat[st.cell]) * 0.017453292519943295, slo = double(w.lon[st.cell]) * 0.017453292519943295;
         double dl = std::fabs(slo - lo);
         if (dl > 3.141592653589793) dl = 6.283185307179586 - dl;
@@ -287,6 +289,10 @@ void Simulation::war_month(uint32_t wi, int month, int32_t yr) {
         W.months++;
         W.commander[0] = W.commander[0] && state_.figures[W.commander[0] - 1].died == kAlive ? W.commander[0] : war_commander(a);
         W.commander[1] = W.commander[1] && state_.figures[W.commander[1] - 1].died == kAlive ? W.commander[1] : war_commander(d);
+        if (W.aim == WA_RAID) {
+            raid_month(wi, month, yr);
+            return;
+        }
         // Keeping an army in the field costs grain and silver; a long war wears both sides down.
         A.treasury -= 0.04f * W.men[0];
         D.treasury -= 0.02f * W.men[1];
@@ -341,6 +347,11 @@ void Simulation::war_month(uint32_t wi, int month, int32_t yr) {
                 if (state_.wars[wi].ended == kAlive)   // an army loose in their land counts for something
                     state_.wars[wi].score = std::min(1.0f, state_.wars[wi].score + 0.03f);
             }
+        } else if (D.flags & PF_NOMAD) {
+            // A confederation's camp has no walls: its warriors stand and fight for it, or it is taken.
+            W.siege = 1;
+            war_battle(wi, month, yr, true);
+            if (state_.wars[wi].ended != kAlive) return;
         } else {
             // At the walls: starve them out, or storm them.
             W.siege++;
@@ -409,8 +420,9 @@ bool Simulation::war_battle(uint32_t wi, int month, int32_t yr, bool assault) {
     const float td = 1.0f + float(cd ? F[cd - 1].talent[TL_WAR] : 40) / 200.0f;
     const bool river = w.upar[where] >= farm_.flood_catchment;
     const float ground = 1.0f + float(w.rugg[where]) / 1500.0f + (river && !assault ? 0.15f : 0.0f);
-    const float walls = assault ? 1.8f + 1.0f * float(D.level - 1) + 3.0f * polity_mod(d, TE_DEFENCE) : 1.0f;
-    const float sa = W.men[0] * W.morale[0] * ta * (1.0f + polity_mod(a, TE_WAR)) * float(dm::exp(0.25 * rng.normal()));
+    const float walls = assault && !(D.flags & PF_NOMAD) ? 1.8f + 1.0f * float(D.level - 1) + 3.0f * polity_mod(d, TE_DEFENCE) : 1.0f;
+    const float sa = W.men[0] * W.morale[0] * ta * (1.0f + polity_mod(a, TE_WAR)) *
+                     (W.aim == WA_RAID ? 1.0f + polity_mod(a, TE_RAID) : 1.0f) * float(dm::exp(0.25 * rng.normal()));
     const float sd = W.men[1] * W.morale[1] * td * (1.0f + polity_mod(d, TE_WAR)) * ground * walls *
                      float(dm::exp(0.25 * rng.normal()));
     const bool won = rng.uniform() < double(sa) * sa / (double(sa) * sa + double(sd) * sd + 1.0);
@@ -562,7 +574,7 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
     e.culture2 = d;
     e.amount = W.dead;
     e.amount2 = W.months;
-    e.flags = result == WR_FAILED ? 0 : result == WR_TRIBUTE ? 1 : result == WR_CONQUERED ? 2 : 3;
+    e.flags = result == WR_FAILED ? 0 : result == WR_TRIBUTE ? 1 : result == WR_CONQUERED ? 2 : result == WR_RAIDED ? 7 : 3;
     const bool rising = result == WR_CRUSHED || result == WR_USURPED || result == WR_INDEPENDENT;
     const uint32_t crown = W.aim == WA_THRONE ? d : a, reb = W.aim == WA_THRONE ? a : d;
     if (rising) {   // (always told as the rebels against the realm)
@@ -659,17 +671,160 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
                 if (state_.cell_owner[c] == d + 1) land.push_back(c);
             end_polity(d, a + 1, {{ev, 1.0f}});
             annex_land(a, land);
+            if (state_.polities[a].flags & PF_NOMAD) {
+                // The conquerors settle: they rule from the fallen capital, as kings, and strike their camp.
+                Polity& A2 = state_.polities[a];
+                const Polity& D2 = state_.polities[d];
+                if (A2.capital < state_.settlements.size()) state_.settlements[A2.capital].alive = 0;
+                A2.flags &= uint8_t(~PF_NOMAD);
+                A2.capital = D2.capital;
+                A2.capital_cell = D2.capital_cell;
+                state_.cell_owner[A2.capital_cell] = a + 1;
+                state_.cell_control[A2.capital_cell] = 1.0f;
+                if (D2.level > A2.level) {
+                    realm_shift(a, RF_LEVEL, float(D2.level) - float(A2.level), ev);
+                    A2.level = D2.level;
+                    A2.peak_level = std::max(A2.peak_level, A2.level);
+                }
+            }
         } else {
             D.overlord = a + 1;
         }
+    } else if (result == WR_RAIDED) {
+        realm_shift(a, RF_LEGITIMACY, std::min(0.05f, 1.0f - A.legitimacy), ev);
+        A.legitimacy = std::min(1.0f, A.legitimacy + 0.05f);
+        D.legitimacy = std::max(0.0f, D.legitimacy - 0.04f);
+        add_legitimacy_cause(d, ev, 0.04f);
     } else if (result == WR_FAILED) {
-        A.legitimacy = std::max(0.0f, A.legitimacy - 0.1f);
-        add_legitimacy_cause(a, ev, 0.1f);
+        const float cost = W.aim == WA_RAID ? 0.05f : 0.1f;   // (a raid that comes home empty is soon forgotten)
+        A.legitimacy = std::max(0.0f, A.legitimacy - cost);
+        add_legitimacy_cause(a, ev, cost);
         realm_shift(d, RF_LEGITIMACY, std::min(0.05f, 1.0f - D.legitimacy), ev);
         D.legitimacy = std::min(1.0f, D.legitimacy + 0.05f);
     } else {
         A.legitimacy = std::max(0.0f, A.legitimacy - 0.03f);
         add_legitimacy_cause(a, ev, 0.03f);
+    }
+}
+
+// A raid: the raiders ride fast into a settled realm's land, ravage district after district for grain, herds and
+// captives, slip away from armies when they can, and go home laden; a realm too weak to stop them may buy peace
+// with tribute, and one with no army left may lose its capital, and its throne, to them.
+void Simulation::raid_month(uint32_t wi, int month, int32_t yr) {
+    const World& w = world_;
+    Rng rng(state_.seed, SYS_NOMAD, uint64_t(wi) * 13 + 5, uint64_t(yr - kStartYear) * 12 + uint64_t(month));
+    uint8_t doing = AD_MARCHING;
+    {
+        War& W = state_.wars[wi];
+        const uint32_t a = W.side[0], d = W.side[1];
+        W.exhaustion[0] += 0.01f;
+        W.exhaustion[1] += 0.015f;
+        const bool season = campaigning(W.cell[0], month);
+        const bool laden = W.score >= 0.6f || W.months > 7;
+        const float horses = polity_mod(a, TE_RAID);   // riding and the bow make raiders fast and hard to catch
+        if (!season) {
+            doing = AD_CAMP;
+        } else if (!laden) {
+            // Ride: to the border, then on into their land.
+            const bool inside = state_.cell_owner[W.cell[0]] == d + 1;
+            float budget = (inside ? 2.5f : 6.0f) * (1.0f + horses);
+            while (budget > 0 && W.cell[0] != state_.polities[d].capital_cell) {
+                uint32_t best = W.cell[0];
+                float bd = war_dist_[W.cell[0]], step = 0;
+                for (int k = 0; k < w.neighbour_count(W.cell[0]); ++k) {
+                    const int32_t m = w.nbrs[6 * size_t(W.cell[0]) + size_t(k)];
+                    if (m >= 0 && war_dist_[m] < bd) {
+                        bd = war_dist_[m];
+                        best = uint32_t(m);
+                        step = war_dist_[W.cell[0]] - war_dist_[m];
+                    }
+                }
+                if (best == W.cell[0]) break;
+                const bool crossing = state_.cell_owner[W.cell[0]] != d + 1 && state_.cell_owner[best] == d + 1;
+                W.cell[0] = best;
+                budget -= std::max(step, 0.3f);
+                if (crossing) break;
+            }
+            if (war_dist_[W.cell[0]] >= kInf) W.exhaustion[0] += 0.1f;   // no way to them
+            const uint32_t here = W.cell[0];
+            if (state_.cell_owner[here] == d + 1) {
+                // The realm's army may catch them; mounted raiders are hard to bring to battle.
+                const double catch_chance = 0.5 / (1.0 + 1.5 * double(horses));
+                if (W.men[1] > 0 && W.men[1] * W.morale[1] >= 0.6f * W.men[0] * W.morale[0] && rng.uniform() < catch_chance) {
+                    W.cell[1] = here;
+                    war_battle(wi, month, yr, false);
+                    if (state_.wars[wi].ended != kAlive) return;
+                }
+                War& W2 = state_.wars[wi];
+                const Polity& D = state_.polities[d];
+                if (state_.cell_owner[W2.cell[0]] == d + 1 && W2.cell[0] == D.capital_cell && W2.men[1] < 0.3f * W2.men[0] &&
+                    rng.uniform() < 0.6) {
+                    war_battle(wi, month, yr, true);   // the capital lies open: they storm it
+                    if (state_.wars[wi].ended != kAlive) return;
+                }
+                War& W3 = state_.wars[wi];
+                if (state_.cell_owner[W3.cell[0]] == d + 1 && !(W3.flags & WF_CAPITAL_TAKEN)) {
+                    // Pillage the district: grain and herds, people killed and people carried off as slaves.
+                    doing = AD_PILLAGE;
+                    const uint32_t at = W3.cell[0];
+                    std::vector<uint32_t> cells{at};
+                    for (int k = 0; k < w.neighbour_count(at); ++k) {
+                        const int32_t m = w.nbrs[6 * size_t(at) + size_t(k)];
+                        if (m >= 0 && state_.cell_owner[m] == d + 1) cells.push_back(uint32_t(m));
+                    }
+                    const Figure* cf = W3.commander[0] ? &state_.figures[W3.commander[0] - 1] : nullptr;
+                    const float take = 0.03f + (cf && cf->pers[P_GREED] > 30 ? 0.03f : 0.0f);
+                    const float kill = 0.01f + (cf && cf->pers[P_COMPASSION] < -30 ? 0.03f : 0.0f);
+                    Groups& G = state_.groups;
+                    float loot = 0, taken = 0, killed = 0;
+                    const float can_carry = 0.5f * W3.men[0];   // captives are driven home by the raiders
+                    for (size_t g = 0; g < G.slots(); ++g) {
+                        if (G.pop[g] <= 0 || std::find(cells.begin(), cells.end(), G.cell[g]) == cells.end()) continue;
+                        const float st = G.stores[g] * 0.4f;
+                        G.stores[g] -= st;
+                        loot += st;
+                        const float tk = std::min(G.pop[g] * take, std::max(0.0f, can_carry - taken));
+                        const float kl = G.pop[g] * kill;
+                        G.pop[g] = std::max(1.0f, G.pop[g] - tk - kl);
+                        taken += tk;
+                        killed += kl;
+                    }
+                    Polity& A = state_.polities[a];
+                    const uint32_t home = A.capital_cell < cell_top_.size() ? cell_top_[A.capital_cell] : 0;
+                    if (home && G.pop[home - 1] > 0) G.pop[home - 1] += taken;   // slaves in the camps
+                    else taken = 0;
+                    Event e;
+                    e.year = yr;
+                    e.type = EV_PILLAGE;
+                    e.culture = a;
+                    e.culture2 = d;
+                    e.cell = at;
+                    e.amount = killed;
+                    e.amount2 = taken;
+                    e.spare = uint16_t(nearest_town(at));
+                    const uint32_t ev = log_event(e, {{W3.declared, 1.0f}});
+                    A.treasury += loot;
+                    realm_shift(a, RF_TREASURY, loot, ev);
+                    Polity& Dm = state_.polities[d];
+                    Dm.legitimacy = std::max(0.0f, Dm.legitimacy - 0.02f);
+                    add_legitimacy_cause(d, ev, 0.02f);
+                    W3.dead += killed;
+                    W3.score = std::min(1.0f, W3.score + 0.15f + std::min(0.25f, loot / (W3.men[0] + 1.0f)));
+                }
+            }
+        }
+    }
+    War& W = state_.wars[wi];
+    army_step(wi, 0, doing);
+    army_step(wi, 1, W.cell[1] == state_.polities[W.side[1]].capital_cell ? AD_GARRISON : AD_FIELD);
+    const Polity& A = state_.polities[W.side[0]];
+    const Polity& D = state_.polities[W.side[1]];
+    if (W.flags & WF_CAPITAL_TAKEN) war_ends(wi, A.army >= D.army || D.level <= A.level + 1 ? WR_CONQUERED : WR_TRIBUTE, yr, 0);
+    else if (W.score <= -0.4f || W.men[0] < 30.0f) war_ends(wi, WR_FAILED, yr, 0);
+    else if (W.score >= 0.6f || W.months > 7 || W.exhaustion[0] >= 1.0f || W.exhaustion[1] >= 1.0f) {
+        // Home with the plunder; a realm that cannot stop them may pay to be left alone.
+        const bool pays = W.score > 0.3f && D.army < 0.7f * A.army && rng.uniform() < 0.5;
+        war_ends(wi, pays ? WR_TRIBUTE : WR_RAIDED, yr, 0);
     }
 }
 

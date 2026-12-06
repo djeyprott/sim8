@@ -95,7 +95,8 @@ int main(int argc, char** argv) {
         reign(seeds, 0), crises(seeds, 0), ruled_share(seeds, 0), largest_lat(seeds, 0), largest_lon(seeds, 0);
     // Phase 9: war and empire.
     std::vector<double> largest_area(seeds, 0), state_life(seeds, 0), war_months(seeds, 0), conquest_share(seeds, 0),
-        fights_per_war(seeds, 0), wars_total(seeds, 0), risings_total(seeds, 0), throne_taken(seeds, 0), rebels_free(seeds, 0);
+        fights_per_war(seeds, 0), wars_total(seeds, 0), risings_total(seeds, 0), throne_taken(seeds, 0), rebels_free(seeds, 0),
+        confeds_total(seeds, 0), raids_total(seeds, 0), raid_tribute(seeds, 0);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -258,6 +259,17 @@ int main(int argc, char** argv) {
                     fights_per_war[k] = done + ris > 0 ? fights / (done + ris) : 0;
                     wars_total[k] = double(st.wars.size());
                     risings_total[k] = ris;
+                    double cf = 0, rd = 0, rt = 0;
+                    for (const Polity& p : st.polities)
+                        cf += p.cause && st.events[p.cause - 1].type == EV_POLITY_FOUNDED && st.events[p.cause - 1].flags == 5;
+                    for (const War& w : st.wars)
+                        if (w.aim == WA_RAID && w.ended != kAlive) {
+                            rd += 1;
+                            rt += w.result == WR_TRIBUTE;
+                        }
+                    confeds_total[k] = cf;
+                    raids_total[k] = rd;
+                    raid_tribute[k] = rd ? rt / rd : 0;
                     throne_taken[k] = ris ? usurped / ris : 0;
                     rebels_free[k] = ris ? freed / ris : 0;
                 }
@@ -557,6 +569,11 @@ int main(int argc, char** argv) {
                     quantile(risings_total, 0.5), 100 * quantile(throne_taken, 0.5), 100 * quantile(rebels_free, 0.5));
         check(quantile(throne_taken, 0.5) + quantile(rebels_free, 0.5) >= 0.05 && quantile(throne_taken, 0.5) + quantile(rebels_free, 0.5) <= 0.6,
               "risings end both ways: 5-60% win the throne or their freedom", quantile(throne_taken, 0.5) + quantile(rebels_free, 0.5));
+        std::printf("       herders' confederations per run: median %.0f; their raids: median %.0f, %.0f%% bought off with tribute\n",
+                    quantile(confeds_total, 0.5), quantile(raids_total, 0.5), 100 * quantile(raid_tribute, 0.5));
+        if (years >= 6000)
+            check(quantile(confeds_total, 0) >= 1, "herding clans unite into raiding confederations in every run (Amorites, Gutians, steppe peoples)",
+                  quantile(confeds_total, 0));
         check(quantile(fights_per_war, 0.5) >= 0.5, "wars are fought: at least one battle or siege for every two wars",
               quantile(fights_per_war, 0.5));
         check(quantile(violent, 0.5) >= 0.05 && quantile(violent, 0.5) <= 0.4, "rulers who die violently: 5-40%",

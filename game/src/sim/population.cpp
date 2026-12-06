@@ -1042,6 +1042,9 @@ void Simulation::settlements_year(const std::vector<float>& settled, const std::
     std::vector<int32_t> at(n, -1);
     for (size_t i = 0; i < state_.settlements.size(); ++i)
         if (state_.settlements[i].alive) at[state_.settlements[i].cell] = int32_t(i);
+    std::vector<uint8_t> camp(state_.settlements.size(), 0);   // a confederation's camp stands while it lasts
+    for (const Polity& po : state_.polities)
+        if ((po.flags & (PF_NOMAD | PF_ENDED)) == PF_NOMAD && po.capital < camp.size()) camp[po.capital] = 1;
     for (uint32_t c = 0; c < n; ++c) {
         const float s = settled[c];
         // Rank-size among villages of ~150 people, flattened for early farming societies (few places
@@ -1055,6 +1058,7 @@ void Simulation::settlements_year(const std::vector<float>& settled, const std::
         }
         if (at[c] >= 0) {
             Settlement& st = state_.settlements[size_t(at[c])];
+            if (camp[size_t(at[c])]) continue;
             st.pop = largest;
             st.peak = std::max(st.peak, largest);
             if (largest < pop_.settlement_lost) {

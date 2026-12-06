@@ -133,6 +133,7 @@ std::string NameBook::polity_title(uint32_t p, int32_t year) const {
     if (!polities_ || p >= polities_->size()) return "polity";
     const Polity& po = (*polities_)[p];
     const int lv = polity_level(p, year);
+    if (po.flags & PF_NOMAD) return "confederation";
     if (lv >= 3 && po.cells >= 40 && year == INT32_MAX) return "empire";
     if (lv >= 2) return "kingdom";
     return "chiefdom";
@@ -141,7 +142,7 @@ std::string NameBook::polity_title(uint32_t p, int32_t year) const {
 std::string NameBook::polity(uint32_t p, int32_t year) const {
     if (!polities_ || p >= polities_->size()) return "?";
     const std::string t = polity_title(p, year);
-    if (t == "empire") return "the " + polity_short(p, year) + " empire";
+    if (t == "empire" || t == "confederation") return "the " + polity_short(p, year) + " " + t;
     return "the " + t + " of " + polity_short(p, year);
 }
 

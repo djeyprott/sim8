@@ -259,9 +259,11 @@ private:
                     s->map.literate[st.orgs[o].polity - 1] = 1;
         }
         s->map.overlord.resize(st.polities.size());
+        s->map.nomad.resize(st.polities.size());
         s->map.polity_pop.resize(st.polities.size());
         for (size_t p = 0; p < st.polities.size(); ++p) {
             s->map.overlord[p] = st.polities[p].overlord;
+            s->map.nomad[p] = (st.polities[p].flags & PF_NOMAD) ? 1 : 0;
             s->map.polity_pop[p] = (st.polities[p].flags & PF_ENDED) ? 0.0f : st.polities[p].pop;
         }
         s->seed = st.seed;
@@ -965,6 +967,7 @@ int main(int argc, char** argv) {
                                     break;
                                 }
                                 case AD_GARRISON: t += "holding the capital against " + them; break;
+                                case AD_PILLAGE: t += "pillaging the land of " + them; break;
                                 default: t += "in the field against " + them; break;
                             }
                             tip = t;
