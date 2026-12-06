@@ -46,7 +46,8 @@ enum EventType : uint16_t {
                               // flags: 0 the attack failed, 1 the defender pays tribute, 2 the defender is conquered
     EV_TRIBUTE_ENDS = 27,     // culture = the tributary, culture2 = its overlord (polities)
     EV_BREAKAWAY = 28,        // culture = old polity, culture2 = new polity, cell = leader (figure), cell2 = its capital cell
-    EV_REVOLT = 29,           // culture2 = polity, culture = rebel culture, cell = where, amount = dead, flags 1 = succeeded
+    EV_REVOLT = 29,           // culture2 = polity, culture = rebel culture, cell = where, amount = dead, flags 1 = succeeded,
+                              // 2 = raised a host (cell2 = their realm + 1: a war follows)
     EV_COUP = 30,             // culture2 = polity, culture = organization, cell = new ruler, cell2 = old ruler
     EV_POLITY_ENDS = 31,      // culture2 = polity, culture = conqueror + 1 (0 = none), flags: 0 fell apart, 1 conquered
     EV_MARRIAGE = 32,         // cell, cell2 = the two figures, culture, culture2 = their polities + 1
@@ -65,7 +66,8 @@ enum EventType : uint16_t {
     EV_ORG_DISSOLVED = 44,    // culture2 = organization
     EV_BACKS_CLAIMANT = 45,   // culture2 = organization, cell = claimant, culture = polity
     EV_PROPHET = 46,          // cell = the prophet, culture = their people, cell2 = where
-    EV_CIVIL_WAR = 47,        // culture2 = polity, cell = claimant who won, cell2 = who lost, amount = dead, flags 1 = the land split
+    EV_CIVIL_WAR = 47,        // culture2 = polity, cell = claimant who won, cell2 = who lost, amount = dead, flags 1 = the land split,
+                              // 2 = the loser rises in arms (a war for the throne follows)
     EV_SERVES_CONQUEROR = 48, // culture2 = organization, culture = the conquering polity, cell = its leader
     // Phase 8: technology. culture2 = the tech; amount2 = polity + 1 for specialist knowledge (0 = a people's).
     EV_INVENTION = 49,        // culture = the people, cell = where, cell2 = inventor figure + 1 (0 = unnamed),
@@ -74,7 +76,7 @@ enum EventType : uint16_t {
     EV_TECH_LOST = 51,        // culture = the people, cell = where, flags 1 = too few people to keep it,
                               // 2 = it can no longer be practised there, 4 = its keepers are gone
     // Phase 9: war. Wars are fought month by month; culture = attacker, culture2 = defender (polities).
-    EV_WAR_DECLARED = 52,     // cell = the attacker's commander (figure), flags = aim: 0 conquest, 1 tribute
+    EV_WAR_DECLARED = 52,     // cell = the attacker's commander (figure), flags = aim: 0 conquest, 1 tribute, 2 throne (rebels), 3 subdue rebels
     EV_BATTLE = 53,           // cell = where, cell2 = winning commander + 1, amount = attacker's dead, amount2 = defender's,
                               // flags: 1 the attacker won, 2 a rout, 4 a commander fell, 8 the defender came out to meet them
     EV_SIEGE = 54,            // cell = the besieged capital's cell, cell2 = besieging commander + 1, amount = people
@@ -83,6 +85,8 @@ enum EventType : uint16_t {
                               // Battles and sieges: spare = the town (settlement + 1) they are named after, 0 for none
     EV_PEACE = 55,            // amount = dead in the whole war, amount2 = months it lasted,
                               // flags: 0 the attack failed, 1 the defender pays tribute, 2 conquered, 3 both exhausted
+                              // risings (culture = rebels, culture2 = realm): 4 crushed, 5 the throne taken
+                              // (cell = the rebels' leader), 6 the rebels win their freedom
     EV_TYPE_COUNT = 56,
 };
 

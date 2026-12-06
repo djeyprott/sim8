@@ -1501,6 +1501,28 @@ The attacker's road so far this year is drawn as a line. Battles and sieges of t
 
 Marches are short so far, because most realms are small and fight their neighbours.
 
+### Revolts and civil wars as wars
+
+Risings are now fought on the war machinery: armies march, besiege and give battle on their dates, and show on the map.
+
+Three things start one:
+
+- **A succession civil war.** When the court splits evenly between claimants, the winner takes the throne and the loser raises his banner in a province town. The town becomes a rebel realm, his backers' share of the army (30–60%) goes with him, and he marches on the capital for the throne. With no town to hold, it is fought out at court, as before.
+- **A governor breaks away.** The realm marches to win the province back if its ruler is bold enough and its army is up to it.
+- **A big popular revolt.** If the rebels of a district beat the local troops, they take the nearest town, proclaim a realm of their own and raise a host. They march on the capital only if the host is as large as the crown's army; otherwise they wait for the crown to come to them. Peasant hosts fight with lower morale.
+
+Two new war aims carry these: *the throne* (rebels march on the capital) and *subdue* (the realm marches on the rebels). They end in three new ways:
+
+- **Crushed.** The rebel realm ends and its land goes back to the crown. The rebels' leader is usually put to death; a merciful ruler may spare him. A cruel ruler also kills 15% of the rebel town's people.
+- **The throne taken.** The rebels' leader becomes ruler and his house the ruling house. The old ruler is killed (60%) or cast aside, and the rebel land rejoins the realm.
+- **Freedom won.** The rebels keep their land as a realm of their own.
+
+In a war among their own, armies carry over from year to year as they stand: a rebel town could not levy a new army, and refilling both sides each January had let the crown win by default. A contested ruler's men fight only as hard as his hold on the throne (morale 0.45 + 0.55 × legitimacy). After each battle, 10% of the beaten side (20% in a rout) goes over to the victor.
+
+Two changes reach all wars. A garrison that clearly outnumbers its besiegers now comes out to fight them under the walls; before, hopeless sieges could last for years. And unrest is now decided before the year's wars, so a rising is fought the same year it breaks out.
+
+In one 9000-year run: about 200 civil wars and 200 popular hosts. Claimants took the throne in about 29% of their wars; most peasant hosts were crushed in their own district; about one breakaway in five that the crown marched on won its freedom.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

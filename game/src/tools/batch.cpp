@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
         reign(seeds, 0), crises(seeds, 0), ruled_share(seeds, 0), largest_lat(seeds, 0), largest_lon(seeds, 0);
     // Phase 9: war and empire.
     std::vector<double> largest_area(seeds, 0), state_life(seeds, 0), war_months(seeds, 0), conquest_share(seeds, 0),
-        fights_per_war(seeds, 0), wars_total(seeds, 0);
+        fights_per_war(seeds, 0), wars_total(seeds, 0), risings_total(seeds, 0), throne_taken(seeds, 0), rebels_free(seeds, 0);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -228,14 +228,26 @@ int main(int argc, char** argv) {
                 ruled_share[k] = ruled / std::max(1.0, rows[k].back().stats.world);
                 {
                     std::vector<double> lives, months;
-                    for (const Polity& p : st.polities) {
+                    std::vector<uint8_t> put_down(st.polities.size(), 0);   // rebel realms that never outlived their rising
+                    for (const War& w : st.wars)
+                        if ((w.aim == WA_THRONE || w.aim == WA_SUBDUE) && (w.result == WR_CRUSHED || w.result == WR_USURPED))
+                            put_down[w.side[w.aim == WA_THRONE ? 0 : 1]] = 1;
+                    for (size_t q = 0; q < st.polities.size(); ++q) {
+                        const Polity& p = st.polities[q];
                         if (!(p.flags & PF_ENDED)) largest_area[k] = std::max(largest_area[k], double(p.area));
-                        else if (p.peak_level >= 2) lives.push_back(double(p.ended - p.founded));
+                        else if (p.peak_level >= 2 && !put_down[q]) lives.push_back(double(p.ended - p.founded));
                     }
                     state_life[k] = quantile(lives, 0.5);
                     double done = 0, conq = 0, fights = 0;
+                    double ris = 0, usurped = 0, freed = 0;
                     for (const War& w : st.wars) {
                         if (w.ended == kAlive || w.result == WR_GONE) continue;
+                        if (w.aim == WA_THRONE || w.aim == WA_SUBDUE) {   // risings, counted apart
+                            ris += 1;
+                            usurped += w.result == WR_USURPED;
+                            freed += w.result == WR_INDEPENDENT;
+                            continue;
+                        }
                         done += 1;
                         conq += w.result == WR_CONQUERED;
                         months.push_back(w.months);
@@ -243,8 +255,11 @@ int main(int argc, char** argv) {
                     for (const Event& e : st.events) fights += e.type == EV_BATTLE || e.type == EV_SIEGE;
                     war_months[k] = quantile(months, 0.5);
                     conquest_share[k] = done ? conq / done : 0;
-                    fights_per_war[k] = done ? fights / done : 0;
+                    fights_per_war[k] = done + ris > 0 ? fights / (done + ris) : 0;
                     wars_total[k] = double(st.wars.size());
+                    risings_total[k] = ris;
+                    throne_taken[k] = ris ? usurped / ris : 0;
+                    rebels_free[k] = ris ? freed / ris : 0;
                 }
                 int lf = 0, ex = 0;
                 for (const Figure& f : st.figures) {
@@ -538,6 +553,10 @@ int main(int argc, char** argv) {
               quantile(war_months, 0.5));
         check(quantile(conquest_share, 0.5) >= 0.1 && quantile(conquest_share, 0.5) <= 0.6,
               "10-60% of wars end in conquest", quantile(conquest_share, 0.5));
+        std::printf("       risings fought as wars per run: median %.0f; the throne taken in %.0f%%, freedom won in %.0f%%\n",
+                    quantile(risings_total, 0.5), 100 * quantile(throne_taken, 0.5), 100 * quantile(rebels_free, 0.5));
+        check(quantile(throne_taken, 0.5) + quantile(rebels_free, 0.5) >= 0.05 && quantile(throne_taken, 0.5) + quantile(rebels_free, 0.5) <= 0.6,
+              "risings end both ways: 5-60% win the throne or their freedom", quantile(throne_taken, 0.5) + quantile(rebels_free, 0.5));
         check(quantile(fights_per_war, 0.5) >= 0.5, "wars are fought: at least one battle or siege for every two wars",
               quantile(fights_per_war, 0.5));
         check(quantile(violent, 0.5) >= 0.05 && quantile(violent, 0.5) <= 0.4, "rulers who die violently: 5-40%",

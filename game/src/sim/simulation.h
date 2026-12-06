@@ -168,8 +168,13 @@ static_assert(sizeof(RealmShift) == 12, "RealmShift must stay 12 bytes with no p
 // one army in the field (the attacker's marches on the defender's capital; the defender's holds it or comes out to
 // fight). On 1 January the war system plays out the coming year's months; their battles, sieges and peace are dated
 // and shown on their days, like everything else the yearly systems decide.
-enum WarAim : uint8_t { WA_CONQUEST, WA_TRIBUTE };
-enum WarResult : uint8_t { WR_ONGOING, WR_FAILED, WR_TRIBUTE, WR_CONQUERED, WR_EXHAUSTED, WR_GONE };
+// WA_THRONE: rebels (side 0) march on their own realm's capital to take the throne;
+// WA_SUBDUE: a realm (side 0) marches to bring rebels or a breakaway (side 1) back under its rule.
+enum WarAim : uint8_t { WA_CONQUEST, WA_TRIBUTE, WA_THRONE, WA_SUBDUE };
+enum WarResult : uint8_t { WR_ONGOING, WR_FAILED, WR_TRIBUTE, WR_CONQUERED, WR_EXHAUSTED, WR_GONE,
+                           WR_CRUSHED,       // a rising put down: the rebels' land goes back
+                           WR_USURPED,       // the rebels' leader takes the throne
+                           WR_INDEPENDENT }; // the rebels keep their land as a realm of their own
 struct War {                // 76 bytes (saved raw); side 0 attacks, side 1 defends
     uint32_t side[2] = {};          // polities
     uint32_t commander[2] = {};     // figures + 1
@@ -438,7 +443,12 @@ private:
     uint32_t war_commander(uint32_t p) const;
     uint32_t nearest_town(uint32_t c) const;
     bool campaigning(uint32_t c, int month) const;
-    void declare_war(uint32_t a, uint32_t d, bool claim, std::vector<CauseLink> causes, int32_t yr);
+    void declare_war(uint32_t a, uint32_t d, bool claim, std::vector<CauseLink> causes, int32_t yr, uint8_t aim = 255,
+                     int day = -1);
+    void rebellion_war(uint32_t crown, uint32_t rebels, bool for_throne, uint32_t cause, int32_t yr);
+    uint32_t province_town(uint32_t p, uint32_t near_cell) const;   // settlement + 1, or 0
+    bool crown_fights(uint32_t crown, uint32_t rebels, double roll) const;   // march to win back a breakaway?
+    void annex_land(uint32_t a, const std::vector<uint32_t>& land);
     void war_month(uint32_t w, int month, int32_t yr);
     bool war_battle(uint32_t w, int month, int32_t yr, bool assault);
     void war_ends(uint32_t w, uint8_t result, int32_t yr, uint32_t last_event);

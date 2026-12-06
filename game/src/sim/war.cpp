@@ -65,7 +65,8 @@ bool Simulation::campaigning(uint32_t c, int month) const {
     return true;
 }
 
-void Simulation::declare_war(uint32_t a, uint32_t d, bool claim, std::vector<CauseLink> causes, int32_t yr) {
+void Simulation::declare_war(uint32_t a, uint32_t d, bool claim, std::vector<CauseLink> causes, int32_t yr, uint8_t aim,
+                             int day) {
     Polity& A = state_.polities[a];
     Polity& D = state_.polities[d];
     War W;
@@ -81,6 +82,8 @@ void Simulation::declare_war(uint32_t a, uint32_t d, bool claim, std::vector<Cau
     Rng rng(state_.seed, SYS_WAR, uint64_t(state_.wars.size()) * 5 + 1, uint64_t(yr - kStartYear));
     const bool strong = A.army > 2.0f * D.army || (D.pop < 0.5f * A.pop && D.level <= A.level);
     W.aim = (strong || (claim && rng.uniform() < 0.5)) && rng.uniform() < 0.7 ? WA_CONQUEST : WA_TRIBUTE;
+    if (aim != 255) W.aim = aim;
+    if (W.aim == WA_THRONE) W.men[0] = 0.95f * A.army;   // rebels have nothing to keep back
     Event e;
     e.year = yr;
     e.type = EV_WAR_DECLARED;
@@ -88,8 +91,92 @@ void Simulation::declare_war(uint32_t a, uint32_t d, bool claim, std::vector<Cau
     e.culture2 = d;
     e.cell = W.commander[0] ? W.commander[0] - 1 : 0;
     e.flags = W.aim;
+    const int keep = forced_day_;
+    if (day >= 0) forced_day_ = std::min(day, kDaysPerYear - 1);
     W.declared = log_event(e, causes);
+    forced_day_ = keep;
     state_.wars.push_back(W);
+}
+
+// A rising becomes a war: the rebels march on the capital for the throne, or the realm marches on them.
+void Simulation::rebellion_war(uint32_t crown, uint32_t rebels, bool for_throne, uint32_t cause, int32_t yr) {
+    Rng rng(state_.seed, SYS_WAR, uint64_t(rebels) * 5 + 4, uint64_t(yr - kStartYear));
+    const int day = (cause ? int(state_.events[cause - 1].day) : 0) + 3 + int(rng.below(25));
+    if (for_throne) declare_war(rebels, crown, false, {{cause, 1.0f}}, yr, WA_THRONE, day);
+    else declare_war(crown, rebels, false, {{cause, 1.0f}}, yr, WA_SUBDUE, day);
+    // A contested ruler's men fight only as hard as his hold on the throne; a peasant host is brave but untrained.
+    War& W = state_.wars.back();
+    const int cs = for_throne ? 1 : 0, rs = 1 - cs;
+    if (for_throne) W.morale[cs] = 0.45f + 0.55f * state_.polities[crown].legitimacy;
+    const Polity& R = state_.polities[rebels];
+    if (R.cause && state_.events[R.cause - 1].flags == 4) W.morale[rs] = 0.6f;
+}
+
+// Does a realm march to win back a province that broke away? If its ruler dares and its army is up to it.
+bool Simulation::crown_fights(uint32_t crown, uint32_t rebels, double roll) const {
+    const Polity& C = state_.polities[crown];
+    const Polity& R = state_.polities[rebels];
+    if (!C.ruler || (C.flags & PF_ENDED) || C.army < 0.6f * R.army || C.army < 100.0f) return false;
+    const Figure& r = state_.figures[C.ruler - 1];
+    return roll < 0.5 + r.pers[P_BOLDNESS] / 200.0 + r.pers[P_AMBITION] / 400.0 - (C.army < R.army ? 0.2 : 0.0);
+}
+
+// A town of the realm's own to raise a rebellion in: the nearest to a place, or else the largest.
+uint32_t Simulation::province_town(uint32_t p, uint32_t near_cell) const {
+    const World& w = world_;
+    const Polity& po = state_.polities[p];
+    uint32_t pick = 0;
+    double best = 1e30;
+    for (uint32_t s = 0; s < state_.settlements.size(); ++s) {
+        const Settlement& st = state_.settlements[s];
+        if (!st.alive || s == po.capital || st.cell == po.capital_cell || state_.cell_owner[st.cell] != p + 1) continue;
+        double score;
+        if (near_cell < w.n) {
+            double dl = std::fabs(double(w.lon[st.cell]) - double(w.lon[near_cell]));
+            if (dl > 180.0) dl = 360.0 - dl;
+            const double dy = double(w.lat[st.cell]) - double(w.lat[near_cell]);
+            dl *= dm::cos(double(w.lat[near_cell]) * 0.017453292519943295);
+            score = dl * dl + dy * dy;
+            if (score > 25.0) continue;   // (about 500 km)
+        } else {
+            score = -double(st.pop);
+        }
+        if (score < best) {
+            best = score;
+            pick = s + 1;
+        }
+    }
+    return pick;
+}
+
+// A conqueror holds a fallen realm's land, lightly, until its rule reaches it properly: the part that joins its
+// own land, never pieces beyond (those are left to whoever reaches them next year).
+void Simulation::annex_land(uint32_t a, const std::vector<uint32_t>& land) {
+    const World& w = world_;
+    std::vector<uint8_t> theirs(w.n, 0);
+    for (uint32_t c : land) theirs[c] = 1;
+    std::vector<uint32_t> front;
+    for (uint32_t c : land)
+        for (int k = 0; k < w.neighbour_count(c); ++k) {
+            const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+            if (m >= 0 && state_.cell_owner[m] == a + 1) {
+                front.push_back(c);
+                theirs[c] = 2;
+                break;
+            }
+        }
+    for (size_t q = 0; q < front.size(); ++q) {
+        const uint32_t c = front[q];
+        state_.cell_owner[c] = a + 1;
+        state_.cell_control[c] = kHeldControl;
+        for (int k = 0; k < w.neighbour_count(c); ++k) {
+            const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+            if (m >= 0 && theirs[m] == 1) {
+                theirs[m] = 2;
+                front.push_back(uint32_t(m));
+            }
+        }
+    }
 }
 
 void Simulation::army_step(uint32_t wi, uint8_t side, uint8_t doing) {
@@ -129,7 +216,14 @@ void Simulation::war_year(int32_t yr) {
                 war_ends(i, WR_GONE, yr, 0);
                 continue;
             }
-            if (W.began < yr) {   // a new year's levies fill the ranks
+            if (W.began < yr && (W.aim == WA_THRONE || W.aim == WA_SUBDUE)) {
+                // Among their own, the armies carry on as they stand (a rebel town could not levy a new one),
+                // and a contested ruler's men stay half-hearted.
+                const int cs = W.aim == WA_THRONE ? 1 : 0;
+                for (int s = 0; s < 2; ++s) W.morale[s] = std::min(1.0f, W.morale[s] + 0.1f);
+                if (W.aim == WA_THRONE) W.morale[cs] = std::min(W.morale[cs], 0.45f + 0.55f * state_.polities[W.side[cs]].legitimacy);
+                W.cell[1] = D.capital_cell;
+            } else if (W.began < yr) {   // a new year's levies fill the ranks
                 W.men[0] = std::max(W.men[0], 0.5f * A.army);
                 W.men[1] = std::max(W.men[1], 0.5f * D.army);
                 W.men[0] = std::min(W.men[0], 0.85f * A.army);
@@ -251,6 +345,18 @@ void Simulation::war_month(uint32_t wi, int month, int32_t yr) {
             // At the walls: starve them out, or storm them.
             W.siege++;
             W.men[0] *= 0.97f;   // sickness in the camp
+            // A garrison that clearly outnumbers the besiegers comes out to fight them under the walls.
+            {
+                const Figure* cd = W.commander[1] ? &state_.figures[W.commander[1] - 1] : nullptr;
+                const float bold = cd ? float(cd->pers[P_BOLDNESS]) / 200.0f : 0.0f;
+                if (W.men[1] * W.morale[1] >= (1.4f - bold) * W.men[0] * W.morale[0] && rng.uniform() < 0.5) {
+                    W.cell[1] = W.cell[0];
+                    war_battle(wi, month, yr, false);
+                    if (state_.wars[wi].ended != kAlive) return;
+                    state_.wars[wi].cell[1] = state_.polities[d].capital_cell;
+                    if (state_.wars[wi].cell[0] != state_.polities[d].capital_cell) goto done;   // driven off
+                }
+            }
             const float fort = float(D.level - 1) + 4.0f * polity_mod(d, TE_DEFENCE);
             const float need = 3.0f + 3.0f * fort + 3.0f * W.men[1] / std::max(W.men[0], 1.0f);
             const Figure* ca = W.commander[0] ? &state_.figures[W.commander[0] - 1] : nullptr;
@@ -265,6 +371,7 @@ void Simulation::war_month(uint32_t wi, int month, int32_t yr) {
             }
         }
     }
+done:
     War& W = state_.wars[wi];
     {   // Where the armies stand this month.
         const Polity& D = state_.polities[W.side[1]];
@@ -372,6 +479,20 @@ bool Simulation::war_battle(uint32_t wi, int month, int32_t yr, bool assault) {
     D.army = std::max(0.0f, D.army - dead_d);
     realm_shift(a, RF_ARMY, -dead_a, ev);
     realm_shift(d, RF_ARMY, -dead_d, ev);
+    if (W.aim == WA_THRONE || W.aim == WA_SUBDUE) {
+        // In a war among their own, men go over to whichever side fortune favours.
+        const int lo = won ? 1 : 0;
+        const float turn = (rout ? 0.2f : 0.1f) * std::max(W.men[lo], 0.0f);
+        W.men[lo] -= turn;
+        W.men[1 - lo] += turn;
+        Polity& L = lo ? D : A;
+        Polity& Wn = lo ? A : D;
+        const float t = std::min(turn, L.army);
+        L.army -= t;
+        Wn.army += t;
+        realm_shift(lo ? d : a, RF_ARMY, -t, ev);
+        realm_shift(lo ? a : d, RF_ARMY, t, ev);
+    }
     if (won) {
         if (ca) F[ca - 1].victories++;
         if (cd) F[cd - 1].defeats++;
@@ -403,17 +524,29 @@ bool Simulation::war_battle(uint32_t wi, int month, int32_t yr, bool assault) {
         const uint32_t fp = F[f].polity;
         figure_dies(f, 1, ev);
         if (fp && !(state_.polities[fp - 1].flags & PF_ENDED) && state_.polities[fp - 1].ruler == f + 1)
-            succession(fp - 1, F[f].death_event);
-        W.commander[0] = W.commander[0] == fallen ? war_commander(a) : W.commander[0];
-        W.commander[1] = W.commander[1] == fallen ? war_commander(d) : W.commander[1];
+            succession(fp - 1, F[f].death_event);   // (may start a civil war: a new war on the list)
+        War& W2 = state_.wars[wi];
+        W2.commander[0] = W2.commander[0] == fallen ? war_commander(a) : W2.commander[0];
+        W2.commander[1] = W2.commander[1] == fallen ? war_commander(d) : W2.commander[1];
     }
-    if (W.men[0] < 50.0f) W.exhaustion[0] += 0.3f;   // no army left to fight with
-    if (W.men[1] < 50.0f && !(W.flags & WF_CAPITAL_TAKEN)) W.exhaustion[1] += 0.3f;
+    War& W3 = state_.wars[wi];
+    if (W3.men[0] < 50.0f) W3.exhaustion[0] += 0.3f;   // no army left to fight with
+    if (W3.men[1] < 50.0f && !(W3.flags & WF_CAPITAL_TAKEN)) W3.exhaustion[1] += 0.3f;
     return won;
 }
 
 void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
     War& W = state_.wars[wi];
+    // A rising ends its own ways: the throne taken, the rebels crushed, or their land kept as a realm of their own.
+    if (W.aim == WA_THRONE && result != WR_GONE) {
+        if (W.flags & WF_CAPITAL_TAKEN) result = WR_USURPED;
+        else if (result == WR_TRIBUTE) result = WR_INDEPENDENT;
+        else if ((result == WR_FAILED && W.score <= -0.3f) || (result == WR_EXHAUSTED && W.score < -0.1f)) result = WR_CRUSHED;
+        else result = WR_INDEPENDENT;
+    } else if (W.aim == WA_SUBDUE && result != WR_GONE) {
+        if ((W.flags & WF_CAPITAL_TAKEN) || result == WR_CONQUERED) result = WR_CRUSHED;
+        else if (result != WR_TRIBUTE) result = WR_INDEPENDENT;
+    }
     W.ended = yr;
     W.result = result;
     army_step(wi, 0, AD_DISBANDED);
@@ -430,6 +563,14 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
     e.amount = W.dead;
     e.amount2 = W.months;
     e.flags = result == WR_FAILED ? 0 : result == WR_TRIBUTE ? 1 : result == WR_CONQUERED ? 2 : 3;
+    const bool rising = result == WR_CRUSHED || result == WR_USURPED || result == WR_INDEPENDENT;
+    const uint32_t crown = W.aim == WA_THRONE ? d : a, reb = W.aim == WA_THRONE ? a : d;
+    if (rising) {   // (always told as the rebels against the realm)
+        e.culture = reb;
+        e.culture2 = crown;
+        e.flags = result == WR_CRUSHED ? 4 : result == WR_USURPED ? 5 : 6;
+        e.cell = state_.polities[reb].ruler ? state_.polities[reb].ruler - 1 : 0;
+    }
     std::vector<CauseLink> causes{{W.declared, 1.0f}};
     for (size_t k = state_.events.size(); k-- > 0 && causes.size() < 4;) {   // its last battle or siege
         const Event& x = state_.events[k];
@@ -438,6 +579,70 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
     }
     const uint32_t ev = log_event(e, causes);
     auto& F = state_.figures;
+    if (rising) {
+        Polity& C = state_.polities[crown];
+        Polity& R = state_.polities[reb];
+        Rng rng(state_.seed, SYS_WAR, uint64_t(wi) * 13 + 4, uint64_t(yr - kStartYear));
+        const uint32_t leader = R.ruler ? R.ruler - 1 : UINT32_MAX;
+        if (result == WR_INDEPENDENT) {
+            R.overlord = 0;
+            realm_shift(reb, RF_LEGITIMACY, std::min(0.15f, 1.0f - R.legitimacy), ev);
+            R.legitimacy = std::min(1.0f, R.legitimacy + 0.15f);
+            C.legitimacy = std::max(0.0f, C.legitimacy - 0.1f);
+            add_legitimacy_cause(crown, ev, 0.1f);
+            return;
+        }
+        std::vector<uint32_t> land;
+        for (uint32_t c = 0; c < state_.cell_owner.size(); ++c)
+            if (state_.cell_owner[c] == reb + 1) land.push_back(c);
+        const uint32_t house = R.house;
+        end_polity(reb, crown + 1, {{ev, 1.0f}});
+        annex_land(crown, land);
+        Polity& C2 = state_.polities[crown];
+        if (result == WR_CRUSHED) {
+            realm_shift(crown, RF_LEGITIMACY, std::min(0.06f, 1.0f - C2.legitimacy), ev);
+            C2.legitimacy = std::min(1.0f, C2.legitimacy + 0.06f);
+            // The rebels' leader: put to death, unless the ruler is merciful (or he got away).
+            const uint32_t judge = C2.ruler ? C2.ruler - 1 : UINT32_MAX;
+            const double mercy = judge != UINT32_MAX ? std::clamp(0.15 + F[judge].pers[P_COMPASSION] / 200.0, 0.0, 0.6) : 0.3;
+            if (leader != UINT32_MAX && F[leader].died == kAlive && rng.uniform() > mercy + 0.15) {
+                Event x;
+                x.year = yr;
+                x.type = EV_EXECUTION;
+                x.culture2 = crown;
+                x.cell = judge != UINT32_MAX ? judge : leader;
+                x.cell2 = leader;
+                const uint32_t xe = log_event(x, {{ev, 1.0f}});
+                figure_dies(leader, 2, xe);
+                if (judge != UINT32_MAX) F[judge].executions = uint8_t(std::min(255, F[judge].executions + 1));
+            }
+            // A cruel ruler takes revenge on the people who rose: the rebels' town pays in blood.
+            if (judge != UINT32_MAX && F[judge].pers[P_COMPASSION] < -30 && R.capital_cell < state_.cell_owner.size()) {
+                Groups& G = state_.groups;
+                for (size_t g = 0; g < G.slots(); ++g)
+                    if (G.pop[g] > 0 && G.cell[g] == R.capital_cell) {
+                        const float gone = G.pop[g] * 0.15f;
+                        G.pop[g] -= gone;
+                        state_.events[ev - 1].amount += gone;
+                    }
+            }
+        } else {   // WR_USURPED: the rebels' leader takes the throne; the old ruler dies or is cast aside
+            const uint32_t old = C2.ruler ? C2.ruler - 1 : UINT32_MAX;
+            if (old != UINT32_MAX && F[old].died == kAlive && rng.uniform() < 0.6) figure_dies(old, 3, ev);
+            if (leader != UINT32_MAX && F[leader].died == kAlive) {
+                if (house) {
+                    state_.orgs[house - 1].polity = crown + 1;
+                    state_.polities[crown].house = house;
+                }
+                Polity& C3 = state_.polities[crown];
+                C3.legitimacy = std::max(0.0f, std::min(C3.legitimacy, 0.45f));
+                set_ruler(crown, leader, 3, ev);
+            } else if (old != UINT32_MAX && F[old].died != kAlive) {
+                succession(crown, ev);
+            }
+        }
+        return;
+    }
     if (result == WR_TRIBUTE || result == WR_CONQUERED) {
         realm_shift(a, RF_LEGITIMACY, std::min(0.08f, 1.0f - A.legitimacy), ev);
         A.legitimacy = std::min(1.0f, A.legitimacy + 0.08f);
@@ -453,33 +658,7 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
             for (uint32_t c = 0; c < state_.cell_owner.size(); ++c)
                 if (state_.cell_owner[c] == d + 1) land.push_back(c);
             end_polity(d, a + 1, {{ev, 1.0f}});
-            // The conqueror holds it, lightly, until its rule reaches it properly: the part that joins its own
-            // land, never pieces beyond (those are left to whoever reaches them next year).
-            const World& w = world_;
-            std::vector<uint8_t> theirs(w.n, 0);
-            for (uint32_t c : land) theirs[c] = 1;
-            std::vector<uint32_t> front;
-            for (uint32_t c : land)
-                for (int k = 0; k < w.neighbour_count(c); ++k) {
-                    const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
-                    if (m >= 0 && state_.cell_owner[m] == a + 1) {
-                        front.push_back(c);
-                        theirs[c] = 2;
-                        break;
-                    }
-                }
-            for (size_t q = 0; q < front.size(); ++q) {
-                const uint32_t c = front[q];
-                state_.cell_owner[c] = a + 1;
-                state_.cell_control[c] = kHeldControl;
-                for (int k = 0; k < w.neighbour_count(c); ++k) {
-                    const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
-                    if (m >= 0 && theirs[m] == 1) {
-                        theirs[m] = 2;
-                        front.push_back(uint32_t(m));
-                    }
-                }
-            }
+            annex_land(a, land);
         } else {
             D.overlord = a + 1;
         }
