@@ -142,6 +142,11 @@ Rgb crop_colour(int staple) {
 }
 }  // namespace
 
+void realm_colour(uint32_t polity, float& r, float& g, float& b) {
+    const Rgb c = id_colour(polity, 43, 0.3f);
+    r = c.r; g = c.g; b = c.b;
+}
+
 void MapView::render(MapMode mode, const MapData& d, std::vector<uint8_t>& rgba) const {
     std::vector<uint32_t> colours;
     cell_colours(mode, d, colours);

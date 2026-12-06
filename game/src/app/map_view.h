@@ -16,6 +16,8 @@ namespace sim8 {
 enum class MapMode {
     Terrain, Population, Polities, Technology, Cultures, Languages, Families, Livelihood, Crops, Food, Temperature, Precipitation, TempAnomaly, RainAnomaly, Fertility, Regions, Count
 };
+// A realm's colour on the Polities map (0..1).
+void realm_colour(uint32_t polity, float& r, float& g, float& b);
 const char* map_mode_name(MapMode m);
 
 struct MapData {             // the per-cell values a map mode may need (a snapshot of the simulation)

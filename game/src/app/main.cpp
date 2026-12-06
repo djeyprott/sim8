@@ -60,6 +60,8 @@ struct Snapshot {
     std::vector<SoundChange> changes;
     std::vector<Religion> religions;
     std::vector<Polity> polities;
+    std::vector<War> wars;
+    std::vector<ArmyStep> army_steps;
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
     std::vector<Relation> relations;
@@ -211,6 +213,8 @@ private:
         s->changes = st.sound_changes;
         s->religions = st.religions;
         s->polities = st.polities;
+        s->wars = st.wars;
+        s->army_steps = st.army_steps;
         s->figures = st.figures;
         {   // Deaths and falls dated later this year are still to come.
             const int64_t yr_now = int64_t(sim_.year());
@@ -414,6 +418,7 @@ int main(int argc, char** argv) {
     std::fill(std::begin(show_type), std::end(show_type), true);
     bool show_settlements = true;
     bool show_legend = true;
+    bool show_armies = true;
     float view_zoom = 1.0f, view_x = 0.0f, view_y = 0.0f;   // map view: zoom, and the map pixel at the top-left
     bool view_reset = true;   // start centred
     float earth_likeness = 0.5f;
@@ -486,10 +491,11 @@ int main(int argc, char** argv) {
             ImGui::Begin("Map");
             {
                 const float right = ImGui::GetWindowContentRegionMax().x;
-                for (int m = 0; m <= int(MapMode::Count) + 2; ++m) {
+                for (int m = 0; m <= int(MapMode::Count) + 3; ++m) {
                     const char* label = m < int(MapMode::Count) ? map_mode_name(MapMode(m))
                                         : m == int(MapMode::Count) ? "Navigable rivers"
-                                        : m == int(MapMode::Count) + 1 ? "Settlements" : "Legend";
+                                        : m == int(MapMode::Count) + 1 ? "Settlements"
+                                        : m == int(MapMode::Count) + 2 ? "Armies" : "Legend";
                     float wdt = ImGui::CalcTextSize(label).x + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().ItemSpacing.x;
                     if (m) {
                         ImGui::SameLine();
@@ -499,7 +505,8 @@ int main(int argc, char** argv) {
                         if (ImGui::RadioButton(label, mode == MapMode(m))) mode = MapMode(m);
                     } else {
                         ImGui::Checkbox(label, m == int(MapMode::Count) ? &show_rivers
-                                               : m == int(MapMode::Count) + 1 ? &show_settlements : &show_legend);
+                                               : m == int(MapMode::Count) + 1 ? &show_settlements
+                                               : m == int(MapMode::Count) + 2 ? &show_armies : &show_legend);
                     }
                 }
                 ImGui::SameLine();
@@ -808,6 +815,163 @@ int main(int argc, char** argv) {
                         dl->AddText(font, size, at, IM_COL32(255, 250, 235, 235), L.text.c_str());
                     }
                 }
+            }
+            if (show_armies) {
+                // Armies where they stand today, the attackers' road so far this year, and fights of the last month.
+                const int32_t yr_now = int32_t(snap->map.year);
+                const int today = int(snap->map.day);
+                const float zs = std::clamp(scale, 0.7f, 2.5f);
+                const ImVec2 mouse = ImGui::GetMousePos();
+                std::string tip;
+                float tip_d = 11.0f * zs;
+                auto rcol = [&](uint32_t p, int a) {
+                    float r, g, b;
+                    realm_colour(p, r, g, b);
+                    return IM_COL32(int(r * 255), int(g * 255), int(b * 255), a);
+                };
+                auto men_text = [](float m) {
+                    char buf[32];
+                    if (m >= 9500) std::snprintf(buf, sizeof buf, "%.0fk", m / 1000);
+                    else if (m >= 1000) std::snprintf(buf, sizeof buf, "%.1fk", m / 1000);
+                    else std::snprintf(buf, sizeof buf, "%.0f", m);
+                    return std::string(buf);
+                };
+                // Battles and sieges in the last 30 days: crossed swords, a burning town when one fell.
+                for (size_t i = snap->chron->events.size(); i-- > 0;) {
+                    const Event& e = snap->chron->events[i];
+                    if (e.year < yr_now - 1) break;
+                    if (e.type != EV_BATTLE && e.type != EV_SIEGE) continue;
+                    const int ago = (yr_now - int(e.year)) * 365 + today - int(e.day);
+                    if (ago < 0 || ago > 30 || e.cell >= world->n) continue;
+                    const int alpha = 255 - ago * 5;
+                    float x, y;
+                    map->map_xy(e.cell, x, y);
+                    float xs[4];
+                    const int n = screen_xs(x, xs, 4);
+                    const float r = 6.0f * zs;
+                    const bool fell = e.type == EV_SIEGE && (e.flags & 1);
+                    for (int k = 0; k < n; ++k) {
+                        const ImVec2 c(xs[k], sy(y));
+                        if (e.type == EV_SIEGE) {
+                            dl->AddCircleFilled(c, r + 2, IM_COL32(0, 0, 0, alpha * 3 / 4));
+                            dl->AddCircleFilled(c, r, fell ? IM_COL32(255, 110, 20, alpha) : IM_COL32(150, 150, 150, alpha));
+                        }
+                        for (float sgn : {-1.0f, 1.0f}) {
+                            dl->AddLine(ImVec2(c.x - r * sgn, c.y - r), ImVec2(c.x + r * sgn, c.y + r), IM_COL32(0, 0, 0, alpha), 4.0f);
+                            dl->AddLine(ImVec2(c.x - r * sgn, c.y - r), ImVec2(c.x + r * sgn, c.y + r), IM_COL32(230, 40, 30, alpha), 2.0f);
+                        }
+                        const float d = std::hypot(mouse.x - c.x, mouse.y - c.y);
+                        if (map_hovered && d < tip_d) {
+                            tip_d = d;
+                            tip = describe_event(e, *world, &names) + (ago == 0 ? "  (today)" : "  (" + std::to_string(ago) + " days ago)");
+                        }
+                    }
+                }
+                // Each army's latest step on or before today.
+                std::map<uint64_t, size_t> latest;
+                std::map<uint32_t, std::vector<uint32_t>> road;   // attackers' cells so far this year
+                std::map<uint32_t, int> siege_months;
+                for (size_t i = 0; i < snap->army_steps.size(); ++i) {
+                    const ArmyStep& a = snap->army_steps[i];
+                    if (a.day > today || a.war >= snap->wars.size()) continue;
+                    const uint64_t key = uint64_t(a.war) * 2 + a.side;
+                    auto it = latest.find(key);
+                    if (it == latest.end() || snap->army_steps[it->second].day <= a.day) latest[key] = i;
+                    if (a.side == 0 && a.doing != AD_DISBANDED) {
+                        auto& v = road[a.war];
+                        if (v.empty() || v.back() != a.cell) v.push_back(a.cell);
+                        if (a.doing == AD_SIEGE) ++siege_months[a.war];
+                    }
+                }
+                for (const auto& [war, cells] : road) {
+                    const War& Wr = snap->wars[war];
+                    if (cells.size() < 2) continue;
+                    auto lit = latest.find(uint64_t(war) * 2);
+                    if (lit == latest.end() || snap->army_steps[lit->second].doing == AD_DISBANDED) continue;
+                    float ax, ay;
+                    map->map_xy(cells[0], ax, ay);
+                    for (size_t k = 1; k < cells.size(); ++k) {
+                        float bx, by;
+                        map->map_xy(cells[k], bx, by);
+                        if (bx - ax > W / 2) bx -= W;
+                        if (ax - bx > W / 2) bx += W;
+                        float xs[4];
+                        const int n = screen_xs(ax, xs, 4);
+                        for (int q = 0; q < n; ++q) {
+                            const ImVec2 a0(xs[q], sy(ay)), b0(xs[q] + (bx - ax) * scale, sy(by));
+                            dl->AddLine(a0, b0, IM_COL32(0, 0, 0, 170), 4.0f);
+                            dl->AddLine(a0, b0, rcol(Wr.side[0], 230), 2.0f);
+                        }
+                        ax = bx;
+                        ay = by;
+                    }
+                }
+                for (const auto& [key, idx] : latest) {
+                    const ArmyStep& a = snap->army_steps[idx];
+                    if (a.doing == AD_DISBANDED || a.men < 1) continue;
+                    const War& Wr = snap->wars[a.war];
+                    const uint32_t own = Wr.side[a.side], foe = Wr.side[1 - a.side];
+                    if (own >= snap->polities.size() || foe >= snap->polities.size()) continue;
+                    float x, y;
+                    map->map_xy(a.cell, x, y);
+                    float xs[4];
+                    const int n = screen_xs(x, xs, 4);
+                    const float h = 5.0f * zs;
+                    float off = 0.0f;   // two armies at one place stand side by side
+                    {
+                        auto o = latest.find(uint64_t(a.war) * 2 + (1 - a.side));
+                        if (o != latest.end() && snap->army_steps[o->second].cell == a.cell &&
+                            snap->army_steps[o->second].doing != AD_DISBANDED)
+                            off = (a.side == 0 ? -1.2f : 1.2f) * h;
+                    }
+                    for (int k = 0; k < n; ++k) {
+                        const ImVec2 c(xs[k] + off, sy(y));
+                        if (a.doing == AD_SIEGE) {   // a ring round the besieged town
+                            const ImVec2 t(xs[k], sy(y));
+                            dl->AddCircle(t, 2.8f * h, IM_COL32(0, 0, 0, 230), 0, 4.5f);
+                            dl->AddCircle(t, 2.8f * h, rcol(own, 255), 0, 2.5f);
+                        }
+                        if (a.doing == AD_CAMP) {   // a tent: in winter quarters
+                            dl->AddTriangleFilled(ImVec2(c.x, c.y - 1.3f * h - 1), ImVec2(c.x - 1.3f * h - 1, c.y + h + 1),
+                                                  ImVec2(c.x + 1.3f * h + 1, c.y + h + 1), IM_COL32(0, 0, 0, 230));
+                            dl->AddTriangleFilled(ImVec2(c.x, c.y - 1.3f * h), ImVec2(c.x - 1.3f * h, c.y + h),
+                                                  ImVec2(c.x + 1.3f * h, c.y + h), rcol(own, 255));
+                        } else {                    // a banner
+                            dl->AddRectFilled(ImVec2(c.x - h - 1, c.y - h - 1), ImVec2(c.x + h + 1, c.y + h + 1), IM_COL32(0, 0, 0, 230));
+                            dl->AddRectFilled(ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), rcol(own, 255));
+                            if (a.side == 1)        // defenders: a bar across
+                                dl->AddRectFilled(ImVec2(c.x - h, c.y - 0.25f * h), ImVec2(c.x + h, c.y + 0.25f * h), IM_COL32(0, 0, 0, 200));
+                        }
+                        if (scale >= 1.5f) {
+                            const std::string t = men_text(a.men);
+                            dl->AddText(ImVec2(c.x + h + 3, c.y - 7), IM_COL32(0, 0, 0, 230), t.c_str());
+                            dl->AddText(ImVec2(c.x + h + 2, c.y - 8), IM_COL32(255, 250, 235, 255), t.c_str());
+                        }
+                        const float d = std::hypot(mouse.x - c.x, mouse.y - c.y);
+                        if (map_hovered && d < tip_d) {
+                            tip_d = d;
+                            const int32_t ny = yr_now;
+                            std::string t = "Army of " + names.polity_short(own, ny);
+                            if (Wr.commander[a.side] && Wr.commander[a.side] - 1 < snap->figures.size())
+                                t += ", led by " + names.figure(Wr.commander[a.side] - 1, ny);
+                            t += "\n" + std::to_string(int(a.men)) + " men, ";
+                            const std::string them = names.polity_short(foe, ny);
+                            switch (a.doing) {
+                                case AD_MARCHING: t += "marching on " + them; break;
+                                case AD_CAMP: t += "in winter quarters, at war with " + them; break;
+                                case AD_SIEGE: {
+                                    const int m = siege_months[a.war];
+                                    t += "besieging the capital of " + them + " (" + std::to_string(m) + (m == 1 ? " month)" : " months)");
+                                    break;
+                                }
+                                case AD_GARRISON: t += "holding the capital against " + them; break;
+                                default: t += "in the field against " + them; break;
+                            }
+                            tip = t;
+                        }
+                    }
+                }
+                if (!tip.empty()) ImGui::SetTooltip("%s", tip.c_str());
             }
             if (selected_event >= 0 && size_t(selected_event) < snap->chron->events.size()) {
                 const Event& e = snap->chron->events[size_t(selected_event)];

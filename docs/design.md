@@ -1487,6 +1487,20 @@ Results (seed 7, 1000 BCE): 1,258 languages (was 772), the largest about 200 cel
 
 Seed 7, sampled through 4,000 years at seven dates a year: cells held but cut off from their realm's capital fell from 0.27% to 0.013% (at most 2 cells at any moment). The remainder comes from breakaways within a year and heals on 1 January. All batch targets pass.
 
+### Armies on the map
+
+Each month of each war, the simulation records where both armies stand, how many men they have and what they are doing: marching, in winter quarters, besieging the enemy capital, holding the capital, or in the field. A last step marks the day peace is made. These steps are kept for the current year only, are saved, and do not change history.
+
+The app draws each army at its latest step on or before today, in its realm's colour:
+
+- a square banner for an army on the move or in the field, with a dark bar across it for defenders;
+- a tent for winter quarters;
+- a ring round a besieged town, with attacker and defender side by side.
+
+The attacker's road so far this year is drawn as a line. Battles and sieges of the last 30 days are marked with crossed swords, fading with age; a town that fell burns orange. Hovering over an army shows who it belongs to, who leads it, how many men it has and what it is doing (for a siege, how many months it has lasted). Hovering over a fight shows its chronicle entry. An Armies checkbox turns all of this off.
+
+Marches are short so far, because most realms are small and fight their neighbours.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

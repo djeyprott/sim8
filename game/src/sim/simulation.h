@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 13;
+constexpr uint32_t kSaveVersion = 14;
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -184,6 +184,15 @@ struct War {                // 76 bytes (saved raw); side 0 attacks, side 1 defe
     uint8_t flags = 0;              // WF_*
 };
 enum WarFlag : uint8_t { WF_CAPITAL_TAKEN = 1 };
+// Where an army stood in a month of this year (for the map): one per side per month of each war.
+enum ArmyDoing : uint8_t { AD_MARCHING, AD_CAMP, AD_SIEGE, AD_GARRISON, AD_FIELD, AD_DISBANDED };
+struct ArmyStep {           // 16 bytes (saved raw)
+    uint32_t war = 0, cell = 0;
+    float men = 0;
+    uint16_t day = 0;
+    uint8_t side = 0, doing = AD_MARCHING;
+};
+static_assert(sizeof(ArmyStep) == 16, "ArmyStep must stay 16 bytes with no padding");
 static_assert(sizeof(War) == 76, "War must stay 76 bytes with no padding");
 
 struct RulerChange {        // 20 bytes: a new ruler taking up the reins on their day (saved raw)
@@ -324,6 +333,7 @@ struct SimState {
     std::vector<float> rule_years;                    // per cell: tradition of rule (years held firmly, fading slowly)
     std::vector<Relation> relations;                  // what figures think of each other, sorted by (from, to)
     std::vector<War> wars;                            // every war fought (ongoing ones have ended == kAlive)
+    std::vector<ArmyStep> army_steps;                 // this year's armies, month by month (for the map)
     std::vector<BorderChange> border_changes;         // cells changing hands later this year, by day
     std::vector<RulerChange> ruler_changes;           // rulers taking up the reins later this year, by day
     std::vector<RealmPlan> realm_plans;               // realms' figures moving through this year
@@ -433,6 +443,7 @@ private:
     bool war_battle(uint32_t w, int month, int32_t yr, bool assault);
     void war_ends(uint32_t w, uint8_t result, int32_t yr, uint32_t last_event);
     int forced_day_ = -1;                  // >= 0: log events on this day (a war's month)
+    void army_step(uint32_t w, uint8_t side, uint8_t doing);
     std::vector<float> war_dist_;
     bool recording_shifts_ = false;
     size_t shift_np0_ = 0;

@@ -92,8 +92,21 @@ void Simulation::declare_war(uint32_t a, uint32_t d, bool claim, std::vector<Cau
     state_.wars.push_back(W);
 }
 
+void Simulation::army_step(uint32_t wi, uint8_t side, uint8_t doing) {
+    const War& W = state_.wars[wi];
+    ArmyStep s;
+    s.war = wi;
+    s.cell = W.cell[side];
+    s.men = std::max(W.men[side], 0.0f);
+    s.day = uint16_t(std::max(forced_day_, 0));
+    s.side = side;
+    s.doing = doing;
+    state_.army_steps.push_back(s);
+}
+
 void Simulation::war_year(int32_t yr) {
     const World& w = world_;
+    state_.army_steps.clear();   // (last year's marches are in the chronicle)
     auto land = [&](uint32_t c) { return state_.land[c] >= 0.5f && state_.ice[c] < 0.5f; };
     auto cost = [&](uint32_t a, uint32_t b, int k) -> float {   // as in territory_year
         float cst = 1.0f + std::fabs(float(std::max<int16_t>(w.elev[a], 0) - std::max<int16_t>(w.elev[b], 0))) / 800.0f +
@@ -253,6 +266,12 @@ void Simulation::war_month(uint32_t wi, int month, int32_t yr) {
         }
     }
     War& W = state_.wars[wi];
+    {   // Where the armies stand this month.
+        const Polity& D = state_.polities[W.side[1]];
+        const bool season = campaigning(W.cell[0], month);
+        army_step(wi, 0, W.cell[0] == D.capital_cell ? AD_SIEGE : season ? AD_MARCHING : AD_CAMP);
+        army_step(wi, 1, W.cell[1] == D.capital_cell ? AD_GARRISON : AD_FIELD);
+    }
     // Peace: the capital taken, enough won, or too worn out to go on.
     if (W.flags & WF_CAPITAL_TAKEN) {
         // Swallowing a kingdom whole takes a clear edge; otherwise its rulers bow and pay.
@@ -397,6 +416,8 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
     War& W = state_.wars[wi];
     W.ended = yr;
     W.result = result;
+    army_step(wi, 0, AD_DISBANDED);
+    army_step(wi, 1, AD_DISBANDED);
     if (result == WR_GONE) return;   // one side is no more (some other way)
     const uint32_t a = W.side[0], d = W.side[1];
     Polity& A = state_.polities[a];
