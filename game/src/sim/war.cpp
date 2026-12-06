@@ -357,6 +357,30 @@ void Simulation::war_month(uint32_t wi, int month, int32_t yr) {
             // At the walls: starve them out, or storm them.
             W.siege++;
             W.men[0] *= 0.97f;   // sickness in the camp
+            if (W.siege >= 3) {
+                // ...and in the crowded, hungry town.
+                const float rate = W.siege >= 6 ? 0.01f : 0.005f;
+                Groups& G = state_.groups;
+                float sick = 0;
+                for (size_t g = 0; g < G.slots(); ++g)
+                    if (G.pop[g] > 0 && G.cell[g] == D.capital_cell) {
+                        const float dd = G.pop[g] * rate;
+                        G.pop[g] = std::max(1.0f, G.pop[g] - dd);
+                        sick += dd;
+                    }
+                if (W.siege % 6 == 0 && sick >= 100.0f) {
+                    Event e;
+                    e.year = yr;
+                    e.type = EV_PESTILENCE;
+                    e.culture = a;
+                    e.culture2 = d;
+                    e.cell = D.capital_cell;
+                    e.amount = sick;
+                    e.amount2 = W.siege;
+                    e.spare = uint16_t(D.capital < 65534 ? D.capital + 1 : 0);
+                    log_event(e, {{W.declared, 1.0f}});
+                }
+            }
             // A garrison that clearly outnumbers the besiegers comes out to fight them under the walls.
             {
                 const Figure* cd = W.commander[1] ? &state_.figures[W.commander[1] - 1] : nullptr;
@@ -484,7 +508,17 @@ bool Simulation::war_battle(uint32_t wi, int month, int32_t yr, bool assault) {
             G.pop[g] -= gone;
             sacked += gone;
         }
-        if (sack == 2 && taker && G.pop[taker - 1] > 0) G.pop[taker - 1] += sacked;   // carried off as slaves
+        uint32_t teacher = UINT32_MAX;
+        float most = 0;
+        for (size_t g = 0; g < G.slots(); ++g)
+            if (G.pop[g] > most && G.cell[g] == where) {
+                most = G.pop[g];
+                teacher = uint32_t(g);
+            }
+        if (sack == 2 && taker && G.pop[taker - 1] > 0) {   // carried off as slaves, with their crafts
+            G.pop[taker - 1] += sacked;
+            if (teacher != UINT32_MAX) teach(taker - 1, teacher, 10.0f * sacked / G.pop[taker - 1]);
+        }
         const float loot = std::max(D.treasury, 0.0f) * (sack == 3 ? 0.15f : 0.4f);
         D.treasury -= loot;
         A.treasury += loot;
@@ -492,6 +526,9 @@ bool Simulation::war_battle(uint32_t wi, int month, int32_t yr, bool assault) {
         e.flags |= uint16_t(sack << 2);
     }
     const uint32_t ev = log_event(e, {{W.declared, 1.0f}});
+    // The people of the place flee the fighting (and the sack).
+    if (state_.cell_owner[where] == d + 1) flee(where, assault ? (won ? 0.1f : 0.03f) : 0.05f, a, ev, yr);
+    else if (state_.cell_owner[where] == a + 1) flee(where, 0.05f, d, ev, yr);
     A.army = std::max(0.0f, A.army - dead_a);
     D.army = std::max(0.0f, D.army - dead_d);
     realm_shift(a, RF_ARMY, -dead_a, ev);
@@ -671,6 +708,11 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
                 cq.exceptional = EX_CONQUEROR;
         }
         if (result == WR_CONQUERED) {
+            {   // The fallen capital's craftsmen and scribes now work for the conqueror.
+                const uint32_t tg = D.capital_cell < cell_top_.size() ? cell_top_[D.capital_cell] : 0;
+                const uint32_t lg = A.capital_cell < cell_top_.size() ? cell_top_[A.capital_cell] : 0;
+                if (tg && lg) teach(lg - 1, tg - 1, 0.75f);
+            }
             std::vector<uint32_t> land;
             for (uint32_t c = 0; c < state_.cell_owner.size(); ++c)
                 if (state_.cell_owner[c] == d + 1) land.push_back(c);
@@ -690,6 +732,71 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
                     realm_shift(a, RF_LEVEL, float(D2.level) - float(A2.level), ev);
                     A2.level = D2.level;
                     A2.peak_level = std::max(A2.peak_level, A2.level);
+                }
+            }
+            // Some will not submit: the fallen ruler leads his house and part of his people away to found a realm
+            // in unclaimed land.
+            const Polity& Df = state_.polities[d];
+            const uint32_t king = Df.ruler ? Df.ruler - 1 : UINT32_MAX;
+            if (!(Df.flags & PF_NOMAD) && king != UINT32_MAX && F[king].died == kAlive) {
+                Rng rng(state_.seed, SYS_WAR, uint64_t(wi) * 13 + 6, uint64_t(yr - kStartYear));
+                const double chance = 0.25 * (Df.level >= 2 ? 1.0 : 0.5) *
+                                      std::clamp(1.0 + F[king].pers[P_BOLDNESS] / 100.0 + F[king].pers[P_HONOUR] / 200.0, 0.3, 2.0);
+                if (rng.uniform() < chance) {
+                    const World& w = world_;
+                    const uint32_t from = Df.capital_cell;
+                    std::vector<int32_t> town(w.n, -1);
+                    for (uint32_t s = 0; s < state_.settlements.size(); ++s)
+                        if (state_.settlements[s].alive && !state_.cell_owner[state_.settlements[s].cell]) town[state_.settlements[s].cell] = int32_t(s);
+                    std::vector<int8_t> steps(w.n, -1);
+                    std::vector<uint32_t> frontier{from}, next;
+                    steps[from] = 0;
+                    int32_t refuge = -1;
+                    double best = -1e30;
+                    for (int s = 1; s <= 15 && !frontier.empty(); ++s) {
+                        next.clear();
+                        for (uint32_t c : frontier)
+                            for (int k = 0; k < w.neighbour_count(c); ++k) {
+                                const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+                                if (m < 0 || steps[m] >= 0 || state_.land[m] < 0.5f || state_.ice[m] >= 0.5f) continue;
+                                steps[m] = int8_t(s);
+                                next.push_back(uint32_t(m));
+                                if (s >= 3 && town[m] >= 0) {
+                                    const double score = double(state_.settlements[size_t(town[m])].pop) / 5000.0 - 0.1 * s + rng.uniform();
+                                    if (score > best) {
+                                        best = score;
+                                        refuge = town[m];
+                                    }
+                                }
+                            }
+                        frontier.swap(next);
+                    }
+                    if (refuge >= 0) {
+                        const uint32_t to = state_.settlements[size_t(refuge)].cell;
+                        const float went = move_people(from, to, 0.15f, -1);
+                        if (went >= 300.0f) {
+                            Event x;
+                            x.year = yr;
+                            x.type = EV_REFUGEES;
+                            x.culture = Df.culture;
+                            x.culture2 = d;
+                            x.cell = from;
+                            x.cell2 = to;
+                            x.amount = went;
+                            const uint32_t xe = log_event(x, {{ev, 1.0f}});
+                            const uint32_t old_house = Df.house;
+                            const uint32_t cu = Df.culture;
+                            const uint8_t lvl = uint8_t(std::max(1, int(Df.level) - 1));
+                            const uint32_t np = new_polity(cu, uint32_t(refuge), king, d + 1, 6, {{xe, 1.0f}}, lvl);
+                            Polity& Np = state_.polities[np];
+                            if (old_house && old_house - 1 < state_.orgs.size()) {   // the old ruling house goes on, in exile
+                                if (Np.house && Np.house != old_house) state_.orgs[Np.house - 1].ended = yr;
+                                Np.house = old_house;
+                                state_.orgs[old_house - 1].polity = np + 1;
+                                F[king].house = old_house;
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -781,7 +888,8 @@ void Simulation::raid_month(uint32_t wi, int month, int32_t yr) {
                     const float take = 0.03f + (cf && cf->pers[P_GREED] > 30 ? 0.03f : 0.0f);
                     const float kill = 0.01f + (cf && cf->pers[P_COMPASSION] < -30 ? 0.03f : 0.0f);
                     Groups& G = state_.groups;
-                    float loot = 0, taken = 0, killed = 0;
+                    float loot = 0, taken = 0, killed = 0, most = 0;
+                    uint32_t teacher = UINT32_MAX;
                     const float can_carry = 0.5f * W3.men[0];   // captives are driven home by the raiders
                     for (size_t g = 0; g < G.slots(); ++g) {
                         if (G.pop[g] <= 0 || std::find(cells.begin(), cells.end(), G.cell[g]) == cells.end()) continue;
@@ -793,11 +901,19 @@ void Simulation::raid_month(uint32_t wi, int month, int32_t yr) {
                         G.pop[g] = std::max(1.0f, G.pop[g] - tk - kl);
                         taken += tk;
                         killed += kl;
+                        if (tk > most) {
+                            most = tk;
+                            teacher = uint32_t(g);
+                        }
                     }
                     Polity& A = state_.polities[a];
                     const uint32_t home = A.capital_cell < cell_top_.size() ? cell_top_[A.capital_cell] : 0;
-                    if (home && G.pop[home - 1] > 0) G.pop[home - 1] += taken;   // slaves in the camps
-                    else taken = 0;
+                    if (home && G.pop[home - 1] > 0) {
+                        G.pop[home - 1] += taken;   // slaves in the camps, and what they know
+                        if (teacher != UINT32_MAX) teach(home - 1, teacher, 10.0f * taken / G.pop[home - 1]);
+                    } else {
+                        taken = 0;
+                    }
                     Event e;
                     e.year = yr;
                     e.type = EV_PILLAGE;
@@ -815,6 +931,7 @@ void Simulation::raid_month(uint32_t wi, int month, int32_t yr) {
                     add_legitimacy_cause(d, ev, 0.02f);
                     W3.dead += killed;
                     W3.score = std::min(1.0f, W3.score + 0.15f + std::min(0.25f, loot / (W3.men[0] + 1.0f)));
+                    flee(at, 0.12f, a, ev, yr);   // the country empties before them
                 }
             }
         }
@@ -830,6 +947,94 @@ void Simulation::raid_month(uint32_t wi, int month, int32_t yr) {
         // Home with the plunder; a realm that cannot stop them may pay to be left alone.
         const bool pays = W.score > 0.3f && D.army < 0.7f * A.army && rng.uniform() < 0.5;
         war_ends(wi, pays ? WR_TRIBUTE : WR_RAIDED, yr, 0);
+    }
+}
+
+// People flee the war: a share of everyone in a cell leaves for the safest land next to it (their own realm's,
+// away from the enemy, and the least crowded). Returns how many fled.
+float Simulation::flee(uint32_t cell, float share, uint32_t enemy, uint32_t cause, int32_t yr) {
+    const World& w = world_;
+    if (cell >= w.n) return 0;
+    const uint32_t home = state_.cell_owner[cell];
+    uint32_t to = UINT32_MAX;
+    float best = -1e30f;
+    for (int k = 0; k < w.neighbour_count(cell); ++k) {
+        const int32_t m = w.nbrs[6 * size_t(cell) + size_t(k)];
+        if (m < 0 || state_.land[m] < 0.5f || state_.ice[m] >= 0.5f) continue;
+        const uint32_t o = state_.cell_owner[m];
+        if (enemy != UINT32_MAX && o == enemy + 1) continue;
+        float score = (o == home ? 2.0f : 0.0f) - (size_t(m) < cell_people_.size() ? cell_people_[m] : 0.0f) / 20000.0f;
+        for (const War& wr : state_.wars)   // (not toward an army)
+            if (wr.ended == kAlive && (wr.cell[0] == uint32_t(m) || wr.cell[1] == uint32_t(m))) score -= 5.0f;
+        if (score > best) {
+            best = score;
+            to = uint32_t(m);
+        }
+    }
+    if (to == UINT32_MAX) return 0;
+    Groups& G = state_.groups;
+    float moved = 0, most = 0;
+    uint32_t main_culture = 0;
+    const size_t slots = G.slots();
+    for (size_t g = 0; g < slots; ++g) {
+        if (G.pop[g] <= 0 || G.cell[g] != cell) continue;
+        const float go = G.pop[g] * share;
+        if (go < 1.0f) continue;
+        G.pop[g] -= go;
+        float dev[kTraits];
+        std::copy_n(&G.dev[g * kTraits], kTraits, dev);
+        const uint32_t ng = new_group(to, G.culture[g], go, G.livelihood[g], G.known[g], G.language[g], dev, uint32_t(g));
+        G.stress[ng] = std::min(1.0f, G.stress[g] + 0.2f);   // they arrive with nothing
+        moved += go;
+        if (go > most) {
+            most = go;
+            main_culture = G.culture[g];
+        }
+    }
+    if (moved >= 200.0f) {
+        Event e;
+        e.year = yr;
+        e.type = EV_REFUGEES;
+        e.culture = main_culture;
+        e.culture2 = home ? home - 1 : UINT32_MAX;
+        e.cell = cell;
+        e.cell2 = to;
+        e.amount = moved;
+        log_event(e, {{cause, 1.0f}});
+    }
+    return moved;
+}
+
+// A share of the people of a cell go to another (far) cell, keeping who they are and what they know.
+float Simulation::move_people(uint32_t from, uint32_t to, float share, int lv_only) {
+    Groups& G = state_.groups;
+    float moved = 0;
+    const size_t slots = G.slots();
+    for (size_t g = 0; g < slots; ++g) {
+        if (G.pop[g] <= 0 || G.cell[g] != from || (lv_only >= 0 && G.livelihood[g] != lv_only)) continue;
+        const float go = G.pop[g] * share;
+        if (go < 1.0f) continue;
+        G.pop[g] -= go;
+        float dev[kTraits];
+        std::copy_n(&G.dev[g * kTraits], kTraits, dev);
+        new_group(to, G.culture[g], go, G.livelihood[g], G.known[g], G.language[g], dev, uint32_t(g));
+        moved += go;
+    }
+    return moved;
+}
+
+// What the teachers know well, the learners pick up as far as their numbers allow (captives among their masters,
+// a conquered city's craftsmen in the conqueror's capital).
+void Simulation::teach(uint32_t learner, uint32_t teacher, float strength) {
+    Groups& G = state_.groups;
+    if (learner >= G.slots() || teacher >= G.slots() || learner == teacher || strength <= 0) return;
+    if (G.tech.size() < G.slots() * kMaxCommonTech) return;
+    const float s = std::min(1.0f, strength);
+    uint8_t* dst = &G.tech[size_t(learner) * kMaxCommonTech];
+    const uint8_t* src = &G.tech[size_t(teacher) * kMaxCommonTech];
+    for (int k = 0; k < kMaxCommonTech; ++k) {
+        const uint8_t v = uint8_t(float(src[k]) * s);
+        if (v > dst[k]) dst[k] = v;
     }
 }
 

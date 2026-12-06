@@ -652,9 +652,15 @@ void Simulation::population_year() {
                                                                                                     : P.max_growth);
             const float store_years = (1.0f + group_mod(uint32_t(g), TE_STORES)) * float(lv == LV_FARMING ? P.farm_store_years : lv == LV_HERDING ? P.herd_store_years
                                                                                                      : P.store_years);
-            const float mobility = float(P.mobility) * (lv == LV_FARMING ? float(P.farm_mobility)
-                                                        : lv == LV_HERDING ? float(P.herd_mobility)
-                                                        : lv == LV_AQUATIC ? 0.5f : 1.0f);
+            // A people's own restlessness, measured against what its way of life makes usual (foragers and herders
+            // move a lot, farmers little): a restless people moves up to about twice as readily, a rooted one half.
+            const float usual = lv == LV_FARMING ? -0.6f : lv == LV_HERDING ? 0.6f : lv == LV_AQUATIC ? -0.1f : 0.4f;
+            const float own = std::clamp(state_.culture_traits[size_t(G.culture[g]) * kTraits + T_MOBILITY] +
+                                             G.dev[size_t(g) * kTraits + T_MOBILITY], -1.0f, 1.0f);
+            const float restless = dm::exp(0.7f * (own - usual));
+            const float mobility = float(P.mobility) * restless * (lv == LV_FARMING ? float(P.farm_mobility)
+                                                                   : lv == LV_HERDING ? float(P.herd_mobility)
+                                                                   : lv == LV_AQUATIC ? 0.5f : 1.0f);
 
             // This year's luck: harvests, game and fish swing from year to year.
             Rng luck(state_.seed, SYS_POPULATION, g, yr);
@@ -731,7 +737,7 @@ void Simulation::population_year() {
             if (W > 0 && p > 0) {
                 const float crowding = std::max(0.0f, p / std::max(share, 1e-3f) - 0.7f);
                 // Farmers seldom wander, but a crowded village sends its young to clear new fields nearby.
-                float drive = lv == LV_FARMING ? float(P.mobility) * (0.05f + 1.5f * stress + 3.0f * crowding)
+                float drive = lv == LV_FARMING ? float(P.mobility) * restless * (0.05f + 1.5f * stress + 3.0f * crowding)
                                                : mobility * (0.15f + 1.5f * stress + 0.5f * crowding);
                 float m = p * std::min(drive, 0.3f) * W / (W + 0.5f);
                 if (m >= 0.5f) {
@@ -758,7 +764,7 @@ void Simulation::population_year() {
             }
             if (!squeezed && stress > P.migration_stress && p > 100.0f) {
                 Rng rng(state_.seed, SYS_MIGRATION, g, yr);
-                const double lv_factor = lv == LV_FARMING ? P.farm_mobility : lv == LV_HERDING ? 0.5 : 1.0;
+                const double lv_factor = (lv == LV_FARMING ? P.farm_mobility : lv == LV_HERDING ? 0.5 : 1.0) * double(restless);
                 if (rng.uniform() < P.migration_chance * lv_factor * (stress - P.migration_stress) / (1.0 - P.migration_stress)) {
                     float frac = float(0.25 + 0.25 * rng.uniform());
                     int steps = 2 + int(rng.below(5));
@@ -885,8 +891,9 @@ void Simulation::population_year() {
             arrive(g, mv.to, 0);
             return;
         }
-        // A large folk migration into land beyond its own people's founds a daughter culture, which keeps what
-        // its parent knew. Its causes: whatever built up the group's stress, weighted.
+        // A large folk migration into land beyond its own people's: the migrants stay who they are (they may
+        // drift into a people of their own later, as any distant branch does). Its causes: whatever built up the
+        // group's stress, weighted.
         std::vector<CauseLink> causes;
         for (int k = 0; k < 3; ++k) {
             const uint32_t ce = G.stress_ev[size_t(mv.group) * 3 + k];
@@ -904,15 +911,13 @@ void Simulation::population_year() {
         e.cell = G.cell[mv.group];
         e.cell2 = mv.to;
         e.culture = culture;
-        e.culture2 = uint32_t(state_.cultures.size());
+        e.culture2 = culture;   // (the same people)
         e.amount = mv.amount;
         e.flags = lv;
         uint32_t ev = log_event(e, causes);
-        float t[kTraits];
-        for (int k = 0; k < kTraits; ++k)
-            t[k] = std::clamp(state_.culture_traits[size_t(culture) * kTraits + k] + G.dev[size_t(mv.group) * kTraits + k], -1.0f, 1.0f);
-        const uint32_t nc = new_culture(culture + 1, mv.to, ev, t, lv);
-        uint32_t g = new_group(mv.to, nc, mv.amount, lv, known, state_.cultures[nc].language, nullptr, mv.group);
+        float dev[kTraits];
+        std::copy_n(&G.dev[size_t(mv.group) * kTraits], kTraits, dev);
+        uint32_t g = new_group(mv.to, culture, mv.amount, lv, known, G.language[mv.group], dev, mv.group);
         arrive(g, mv.to, ev);
     });
 

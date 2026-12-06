@@ -91,7 +91,13 @@ enum EventType : uint16_t {
     EV_PILLAGE = 56,          // raiders ravage a district: culture = raiders (polity), culture2 = victims (polity), cell,
                               // amount = killed, amount2 = carried off as slaves, spare = nearest town + 1
     EV_TRIBUTE_DEMAND = 57,   // culture = a confederation (polity), culture2 = the realm asked, flags 1 = it pays
-    EV_TYPE_COUNT = 58,
+    EV_REFUGEES = 58,         // people flee war: culture = their people, culture2 = the realm they fled in (polity, or
+                              // UINT32_MAX), cell = from, cell2 = to, amount = people
+    EV_PESTILENCE = 59,       // sickness in a besieged town: culture2 = its realm, culture = the besiegers (polities), cell,
+                              // amount = dead this month, amount2 = months of siege
+    EV_HORDE_MOVES = 60,      // a confederation strikes camp and moves: culture2 = it (polity), culture = its people,
+                              // cell = old camp, cell2 = new camp, amount = people who went with it
+    EV_TYPE_COUNT = 61,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

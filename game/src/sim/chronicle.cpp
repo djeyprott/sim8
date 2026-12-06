@@ -29,7 +29,7 @@ int participants(const Event& e, Participant* out, int max) {
         case EV_FAMINE: add(ET_CULTURE, e.culture, "the hungry"); break;
         case EV_MIGRATION:
             add(ET_CULTURE, e.culture, "left");
-            add(ET_CULTURE, e.culture2, "new people");
+            if (e.culture2 != e.culture) add(ET_CULTURE, e.culture2, "new people");
             break;
         case EV_ISLAND_SETTLED: add(ET_CULTURE, e.culture, "settlers"); break;
         case EV_DOMESTICATION:
@@ -102,6 +102,18 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_POLITY, e.culture2, "defender");
             if (e.type == EV_WAR_DECLARED) add(ET_FIGURE, e.cell, "commander");
             if (e.type == EV_PEACE && e.flags == 5) add(ET_FIGURE, e.cell, "new ruler");
+            break;
+        case EV_REFUGEES:
+            add(ET_CULTURE, e.culture, "refugees");
+            if (e.culture2 != UINT32_MAX) add(ET_POLITY, e.culture2, "realm");
+            break;
+        case EV_HORDE_MOVES:
+            add(ET_POLITY, e.culture2, "confederation");
+            add(ET_CULTURE, e.culture, "people");
+            break;
+        case EV_PESTILENCE:
+            add(ET_POLITY, e.culture2, "besieged");
+            add(ET_POLITY, e.culture, "besiegers");
             break;
         case EV_TRIBUTE_DEMAND:
             add(ET_POLITY, e.culture, "demands");

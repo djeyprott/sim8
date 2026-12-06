@@ -46,6 +46,9 @@ const char* event_type_name(uint16_t type) {
         case EV_PEACE: return "Peace";
         case EV_PILLAGE: return "Pillage";
         case EV_TRIBUTE_DEMAND: return "Tribute demanded";
+        case EV_REFUGEES: return "Refugees";
+        case EV_HORDE_MOVES: return "Horde moves";
+        case EV_PESTILENCE: return "Pestilence";
         case EV_TRIBUTE_ENDS: return "Tribute ends";
         case EV_BREAKAWAY: return "Breakaway";
         case EV_REVOLT: return "Revolt";
@@ -133,8 +136,9 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_POLITY_FOUNDED: {
             static const char* how[] = {"gathers followers and rules from", "unites the villages against raiders at",
                                         "breaks away and rules from", "rises from the ruins and rules from",
-                                        "leads the rising and rules from", "unites the clans and rules from a camp at"};
-            std::snprintf(b, sizeof b, "%s %s %s: %s begins", fig(e.cell2).c_str(), how[std::min<int>(e.flags, 5)],
+                                        "leads the rising and rules from", "unites the clans and rules from a camp at",
+                                        "leads the exiles of a fallen realm and rules from"};
+            std::snprintf(b, sizeof b, "%s %s %s: %s begins", fig(e.cell2).c_str(), how[std::min<int>(e.flags, 6)],
                           where(w, e.cell).c_str(), pol(e.culture2).c_str());
             break;
         }
@@ -221,6 +225,20 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
                 std::snprintf(head, sizeof head, how[std::min<int>(e.flags, 7)], e.flags == 4 || e.flags == 7 ? pol(e.culture).c_str() : Pol(e.culture).c_str(),
                               pol(e.culture2).c_str());
             std::snprintf(b, sizeof b, "%s (%.0f dead in %.0f months)", head, e.amount, e.amount2);
+            break;
+        }
+        case EV_REFUGEES:
+            std::snprintf(b, sizeof b, "%.0f of %s flee the fighting at %s for %s", e.amount, cul(e.culture).c_str(), at.c_str(),
+                          where(w, e.cell2).c_str());
+            break;
+        case EV_HORDE_MOVES:
+            std::snprintf(b, sizeof b, "%s strikes camp and moves with %.0f of its people from %s to %s", Pol(e.culture2).c_str(), e.amount,
+                          at.c_str(), where(w, e.cell2).c_str());
+            break;
+        case EV_PESTILENCE: {
+            const std::string town = e.spare && nb ? nb->settlement(e.spare - 1) : "the capital " + at;
+            std::snprintf(b, sizeof b, "Sickness spreads in %s, capital of %s, besieged by %s for %.0f months: %.0f die", town.c_str(),
+                          pol(e.culture2).c_str(), pol(e.culture).c_str(), e.amount2, e.amount);
             break;
         }
         case EV_TRIBUTE_DEMAND:
@@ -381,8 +399,12 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
                           e.amount2 * 100);
             break;
         case EV_MIGRATION:
-            std::snprintf(b, sizeof b, "%.0f people of %s left %s for %s and became %s", e.amount, cul(e.culture).c_str(),
-                          at.c_str(), where(w, e.cell2).c_str(), cul(e.culture2).c_str());
+            if (e.culture2 == e.culture)
+                std::snprintf(b, sizeof b, "%.0f people of %s leave %s for %s", e.amount, cul(e.culture).c_str(), at.c_str(),
+                              where(w, e.cell2).c_str());
+            else
+                std::snprintf(b, sizeof b, "%.0f people of %s left %s for %s and became %s", e.amount, cul(e.culture).c_str(),
+                              at.c_str(), where(w, e.cell2).c_str(), cul(e.culture2).c_str());
             break;
         case EV_ISLAND_SETTLED:
             std::snprintf(b, sizeof b, "First people reach the land at %s (%s, %.0f people)", at.c_str(),

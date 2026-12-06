@@ -451,6 +451,10 @@ private:
                      int day = -1);
     void rebellion_war(uint32_t crown, uint32_t rebels, bool for_throne, uint32_t cause, int32_t yr);
     void raid_month(uint32_t w, int month, int32_t yr);
+    // War's knock-on effects (war.cpp): people flee a cell; captives or a conquered city teach their masters.
+    float flee(uint32_t cell, float share, uint32_t enemy, uint32_t cause, int32_t yr);
+    float move_people(uint32_t from, uint32_t to, float share, int lv_only);   // (lv_only < 0: everyone)
+    void teach(uint32_t learner_group, uint32_t teacher_group, float strength);
     void confederation_year(int32_t yr);   // herding clans unite under a war leader (polity.cpp)
     bool nomad(uint32_t p) const { return state_.polities[p].flags & PF_NOMAD; }
     uint32_t province_town(uint32_t p, uint32_t near_cell) const;   // settlement + 1, or 0

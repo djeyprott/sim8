@@ -407,6 +407,7 @@ int main(int argc, char** argv) {
     std::vector<RealmLabel> labels;
     uint64_t label_version = ~0ull;
     float label_w = 0;
+    MapMode label_mode = MapMode::Count;
     MapMode sharp_mode = MapMode::Count;
     uint64_t drawn_version = 0;
     MapMode mode = MapMode::Terrain, drawn_mode = MapMode::Count;
@@ -692,7 +693,9 @@ int main(int argc, char** argv) {
                                     IM_COL32(40, 90, 200, 230), line_w);
                 }
             }
-            if (show_settlements) {
+            // (On the maps of peoples and tongues, towns would only hide the names.)
+            const bool peoples_map = mode == MapMode::Cultures || mode == MapMode::Languages || mode == MapMode::Families;
+            if (show_settlements && !peoples_map) {
                 // In the Polities mode only capitals are drawn, named for their polities.
                 std::vector<uint32_t> capital_of;
                 if (mode == MapMode::Polities) {
@@ -729,20 +732,49 @@ int main(int argc, char** argv) {
                     }
                 }
             }
-            if (mode == MapMode::Polities) {
-                // Each realm's name, as large as fits inside its borders (worked out once per snapshot).
+            if (mode == MapMode::Polities || peoples_map) {
+                // Each realm's (or people's, or tongue's) name, as large as fits inside its land (worked out once per
+                // snapshot and map mode).
                 ImFont* font = ImGui::GetFont();
-                if (label_version != snap->version || label_w != W) {
+                if (label_version != snap->version || label_w != W || label_mode != mode) {
                     label_version = snap->version;
                     label_w = W;
+                    label_mode = mode;
+                    // What each cell belongs to (id + 1; 0 = nothing), and how to name it.
+                    const World& wd0 = *world;
+                    std::vector<uint32_t> idc(wd0.n, 0);
+                    size_t count = 0;
+                    auto pick = [&](const std::vector<uint32_t>& v) {
+                        for (uint32_t c = 0; c < wd0.n && c < v.size(); ++c)
+                            if (v[c] != 0xFFFFFFFFu) {
+                                idc[c] = v[c] + 1;
+                                count = std::max<size_t>(count, v[c] + 1);
+                            }
+                    };
+                    if (mode == MapMode::Polities) {
+                        for (uint32_t c = 0; c < wd0.n && c < snap->map.owner.size(); ++c) idc[c] = snap->map.owner[c];
+                        count = snap->polities.size();
+                    } else if (mode == MapMode::Cultures) {
+                        pick(snap->map.top_culture);
+                    } else if (mode == MapMode::Languages) {
+                        pick(snap->map.top_language);
+                    } else {
+                        pick(snap->map.top_family);
+                    }
+                    auto name_of = [&](uint32_t id) -> std::string {
+                        if (mode == MapMode::Polities) return names.polity_short(id);
+                        if (mode == MapMode::Cultures) return names.culture(id);
+                        if (mode == MapMode::Languages) return names.language(id);
+                        return names.family(id);
+                    };
                     labels.clear();
                     const World& wd = *world;
                     const float spacing = W / 360.0f * std::sqrt(41252.96f / float(wd.n)) * 1.05f;   // cell spacing in map px
                     const float rowh = spacing;
                     struct Pt { int row; float x; };
-                    std::vector<std::vector<Pt>> by(snap->polities.size());
-                    for (uint32_t c = 0; c < wd.n && c < snap->map.owner.size(); ++c) {
-                        const uint32_t o = snap->map.owner[c];
+                    std::vector<std::vector<Pt>> by(count);
+                    for (uint32_t c = 0; c < wd.n; ++c) {
+                        const uint32_t o = idc[c];
                         if (!o || o - 1 >= by.size()) continue;
                         float x, y;
                         map->map_xy(c, x, y);
@@ -750,7 +782,7 @@ int main(int argc, char** argv) {
                     }
                     for (uint32_t p = 0; p < by.size(); ++p) {
                         auto& pts = by[p];
-                        if (pts.size() < 3 || (snap->polities[p].flags & PF_ENDED)) continue;
+                        if (pts.size() < 3 || (mode == MapMode::Polities && (snap->polities[p].flags & PF_ENDED))) continue;
                         std::sort(pts.begin(), pts.end(), [](const Pt& a, const Pt& b) { return a.row < b.row || (a.row == b.row && a.x < b.x); });
                         // Runs of cells along each row: [start, end] in map px.
                         std::map<int, std::vector<std::pair<float, float>>> runs;
@@ -770,7 +802,7 @@ int main(int argc, char** argv) {
                             runs[row].push_back({a - 0.5f * sx, b + 0.5f * sx});
                             i = j;
                         }
-                        const std::string name = names.polity_short(p);
+                        const std::string name = name_of(p);
                         const ImVec2 unit = font->CalcTextSizeA(100.0f, FLT_MAX, 0.0f, name.c_str());
                         if (unit.x <= 0) continue;
                         float best = 0, bx = 0, byy = 0;

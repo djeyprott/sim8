@@ -1809,6 +1809,79 @@ void Simulation::confederation_year(int32_t yr) {
     if (!any) return;
     spread(riches, 2);
     spread(crowded, 3);
+    // Confederations on the move: hunger, defeat or a restless leader send the clans off with their herds to new
+    // grazing, often toward richer lands to raid.
+    const size_t npol = state_.polities.size();
+    for (uint32_t p = 0; p < npol; ++p) {
+        if ((state_.polities[p].flags & (PF_NOMAD | PF_ENDED)) != PF_NOMAD || state_.polities[p].founded == yr) continue;
+        const Polity& po = state_.polities[p];
+        float hunger = 0, people = 0;
+        for (uint32_t c = 0; c < n; ++c)
+            if (state_.cell_owner[c] == p + 1 && cell_top_[c]) {
+                const uint32_t g = cell_top_[c] - 1;
+                hunger += G.stress[g] * G.pop[g];
+                people += G.pop[g];
+            }
+        if (people < 500.0f) continue;
+        hunger /= people;
+        const Figure* lead = po.ruler ? &state_.figures[po.ruler - 1] : nullptr;
+        const double pm = 0.02 * (1.0 + 4.0 * std::max(0.0, double(hunger) - 0.2)) * (po.legitimacy < 0.3f ? 2.0 : 1.0) *
+                          std::clamp(1.0 + (lead ? lead->pers[P_BOLDNESS] : 0) / 100.0, 0.5, 2.0);
+        Rng rng(state_.seed, SYS_NOMAD, uint64_t(p) * 7 + 3, uint64_t(yr - kStartYear));
+        if (rng.uniform() >= pm) continue;
+        // Where to: open grazing 4-12 steps off, empty of towns and settled realms, near riches if possible.
+        const uint32_t from = po.capital_cell;
+        std::vector<int8_t> steps(n, -1);
+        std::vector<uint32_t> frontier{from}, next;
+        steps[from] = 0;
+        uint32_t dest = UINT32_MAX;
+        double best = -1e30;
+        std::vector<uint8_t> town(n, 0);
+        for (const Settlement& st : state_.settlements)
+            if (st.alive) town[st.cell] = 1;
+        for (int s = 1; s <= 12 && !frontier.empty(); ++s) {
+            next.clear();
+            for (uint32_t c : frontier)
+                for (int k = 0; k < w.neighbour_count(c); ++k) {
+                    const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+                    if (m < 0 || steps[m] >= 0 || state_.land[m] < 0.5f || state_.ice[m] >= 0.5f) continue;
+                    steps[m] = int8_t(s);
+                    next.push_back(uint32_t(m));
+                    if (s < 4 || town[m] || state_.precip[m] > 800.0f || state_.precip[m] < 120.0f || state_.temp[m] < -2.0f) continue;
+                    const uint32_t o = state_.cell_owner[m];
+                    if (o && o != p + 1) continue;
+                    const double score = (riches[m] == 2 ? 1.5 : 0.0) - double(cell_people_[m]) / 5000.0 + rng.uniform();
+                    if (score > best) {
+                        best = score;
+                        dest = uint32_t(m);
+                    }
+                }
+            frontier.swap(next);
+        }
+        if (dest == UINT32_MAX) continue;
+        // Strike camp: most of the herders go with it.
+        float went = 0;
+        uint32_t biggest = po.culture;
+        for (uint32_t c = 0; c < n; ++c)
+            if (state_.cell_owner[c] == p + 1) went += move_people(c, dest, 0.6f, LV_HERDING);
+        if (went < 200.0f) continue;
+        Polity& pm2 = state_.polities[p];
+        if (pm2.capital < state_.settlements.size()) state_.settlements[pm2.capital].cell = dest;
+        state_.cell_owner[from] = 0;
+        pm2.capital_cell = dest;
+        state_.cell_owner[dest] = p + 1;
+        state_.cell_control[dest] = 1.0f;
+        Event e;
+        e.year = yr;
+        e.type = EV_HORDE_MOVES;
+        e.culture = biggest;
+        e.culture2 = p;
+        e.cell = from;
+        e.cell2 = dest;
+        e.amount = went;
+        log_event(e, legitimacy_causes(p));
+        crowded[dest] = 1;
+    }
     for (uint32_t c = 0; c < n; ++c) {
         if (riches[c] != 2 || crowded[c] || state_.cell_owner[c] || !herding(c)) continue;   // a realm worth raiding nearby
         if (state_.precip[c] > 700.0f || state_.temp[c] < -2.0f) continue;   // open, dry grazing (not forest or tundra)

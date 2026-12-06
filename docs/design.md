@@ -1573,6 +1573,25 @@ Settled realms with chariots already fight better through the chariot's war bonu
 
 **In one 9000-year run:** horses reach confederations around 3000 BCE; by 1000 BCE every living confederation has them. About 660 demands were made (29% paid) and tribute stopped 58 times. There were 17 horse conquests, 9 of which took the realm.
 
+### What wars leave behind; peoples on the move
+
+**Refugees.** People flee the fighting to the safest land next door: their own realm's, away from the enemy and any army, the least crowded. They keep who they are and what they know, and arrive hungry (stress +0.2). The share that flees: 12% when raiders pillage a district; 5% at a field battle; 10% at a sack (3% at a failed assault).
+
+**Pestilence.** From a siege's third month, sickness kills 0.5% of the besieged town each month (1% after six months), on top of the camp sickness already thinning the besiegers. It is recorded every six months of siege.
+
+**Knowledge through war.** Captives teach their masters what they know: the captor's people raise each skill toward the captives' level, in proportion to how many captives there are among them (whether carried off by raiders or enslaved at a sack). A conqueror's capital takes on the fallen capital's skills at three-quarters strength: its craftsmen and scribes now work for the conqueror.
+
+**Peoples on the move.**
+
+- **Folk migrations no longer make a new people.** The migrants stay who they are and may drift into a people of their own later, as any distant branch does. The migration is still recorded.
+- **A people's restlessness matters.** Each way of life has a usual mobility (foragers and herders high, farmers low). A culture's own mobility trait, measured against that, makes a people move up to about twice as readily (or half as readily) as its neighbours with the same way of life, both in everyday drift and in stress migrations.
+- **Confederations migrate.** Hungry herders, defeats (low legitimacy) and a bold leader make a confederation likelier to strike camp (about 2% a year at the base). It moves to open grazing 4–12 steps away, empty of towns and settled realms and preferably near riches to raid, taking 60% of its herders with it. Its lands follow the camp.
+- **Exiles found new realms.** When a realm is conquered, its living ruler may refuse to submit (25% for a kingdom, half that for a chiefdom; more for a bold or honourable ruler). He leads 15% of the capital's people to an unclaimed town 3–15 steps away, where they found a realm one rank lower, ruled by the old house in exile.
+
+**Maps.** The Cultures, Languages and Language families maps write each people's, language's or family's name inside its land, as large as fits, as the Polities map does for realms. Settlements are not drawn on those maps.
+
+**In one 9000-year run:** about 7,300 refugee flights (13 million people); about 4,400 pestilence records (1.1 million dead); 561 confederation migrations; 128 realms founded by exiles; about 1,000 folk migrations. There were about 2,300 cultures at the end.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.
