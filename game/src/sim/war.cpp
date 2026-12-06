@@ -432,9 +432,32 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
             for (uint32_t c = 0; c < state_.cell_owner.size(); ++c)
                 if (state_.cell_owner[c] == d + 1) land.push_back(c);
             end_polity(d, a + 1, {{ev, 1.0f}});
-            for (uint32_t c : land) {   // the conqueror holds it, lightly, until its rule reaches it properly
+            // The conqueror holds it, lightly, until its rule reaches it properly: the part that joins its own
+            // land, never pieces beyond (those are left to whoever reaches them next year).
+            const World& w = world_;
+            std::vector<uint8_t> theirs(w.n, 0);
+            for (uint32_t c : land) theirs[c] = 1;
+            std::vector<uint32_t> front;
+            for (uint32_t c : land)
+                for (int k = 0; k < w.neighbour_count(c); ++k) {
+                    const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+                    if (m >= 0 && state_.cell_owner[m] == a + 1) {
+                        front.push_back(c);
+                        theirs[c] = 2;
+                        break;
+                    }
+                }
+            for (size_t q = 0; q < front.size(); ++q) {
+                const uint32_t c = front[q];
                 state_.cell_owner[c] = a + 1;
                 state_.cell_control[c] = kHeldControl;
+                for (int k = 0; k < w.neighbour_count(c); ++k) {
+                    const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+                    if (m >= 0 && theirs[m] == 1) {
+                        theirs[m] = 2;
+                        front.push_back(uint32_t(m));
+                    }
+                }
             }
         } else {
             D.overlord = a + 1;

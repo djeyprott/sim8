@@ -1479,6 +1479,14 @@ Two fixes:
 
 Results (seed 7, 1000 BCE): 1,258 languages (was 772), the largest about 200 cells, no continent-wide languages, and the Russian stripes gone. About 16 culture splits a century (was 4.6), and the five largest language families still hold 47% of the people. Some short stripes remain in south-central Africa, and the Sahel is a fine mosaic where herding peoples of different tongues share neighbouring cells. Cost: about 20% slower, from more cultures for every system to handle. A before-and-after map is in `docs/languages_before_after.png`.
 
+**Realms grow only through their own land (Dec 2026).** Each realm's control used to spread from its capital independently, straight through its neighbours, and each cell went to whoever's control was strongest there. A far-reaching realm could win cells behind a neighbour.
+
+- **All realms now grow at once, strongest claim first** (`territory_year`, one priority queue with a total order so every computer agrees). Control spreads only out of cells the realm has already claimed, and each capital is its own realm's.
+- **Within the year, gained land arrives outward.** A cell can't change hands before the cells that join it to its new realm; cells passing on a founding or a fall keep that event's date and are where the new land starts.
+- **A conqueror takes only the conquered land that joins its own.** Pieces beyond are left ungoverned until the next year's territory.
+
+Seed 7, sampled through 4,000 years at seven dates a year: cells held but cut off from their realm's capital fell from 0.27% to 0.013% (at most 2 cells at any moment). The remainder comes from breakaways within a year and heals on 1 January. All batch targets pass.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

@@ -683,9 +683,48 @@ void Simulation::polity_year() {
         if (!ev && was && state_.polities[was - 1].ended == yr) ev = find_event(EV_POLITY_ENDS, was - 1);
         if (ev && state_.events[ev - 1].year == yr) day = state_.events[ev - 1].day;
         else day = uint16_t(1 + Rng(state_.seed, SYS_DATES, 0x100000000ull + c, uint64_t(yr - kStartYear)).below(kDaysPerYear - 1));
-        state_.border_changes.push_back({c, now, state_.cell_control[c], day, 0});
+        state_.border_changes.push_back({c, now, state_.cell_control[c], day, ev ? uint8_t(1) : uint8_t(0)});
         state_.cell_owner[c] = was;
         state_.cell_control[c] = old_control[c];
+    }
+    // Land is gained outward: a cell cannot change hands before the cells that join it to its new realm, so
+    // a realm is never in pieces partway through the year. (Cells passing on a founding or a fall keep the day
+    // of that event and are where the new land starts from.)
+    {
+        auto& bc = state_.border_changes;
+        std::vector<int32_t> idx(n, -1);
+        for (size_t k = 0; k < bc.size(); ++k) idx[bc[k].cell] = int32_t(k);
+        // (day << 32 | change), smallest first
+        std::priority_queue<uint64_t, std::vector<uint64_t>, std::greater<uint64_t>> dq;
+        std::vector<uint8_t> fixed(bc.size(), 0);
+        for (size_t k = 0; k < bc.size(); ++k) {
+            const BorderChange& b = bc[k];
+            if (!b.owner) continue;
+            bool joined = b.pad != 0;   // dated by an event: a starting point
+            for (int j = 0; j < world_.neighbour_count(b.cell) && !joined; ++j) {
+                const int32_t m = world_.nbrs[6 * b.cell + j];
+                joined = m >= 0 && old_owner[m] == b.owner && (idx[m] < 0 || bc[size_t(idx[m])].owner == b.owner);
+            }
+            if (joined) dq.push(uint64_t(b.day) << 32 | k);
+        }
+        std::vector<uint16_t> at(bc.size(), 0);
+        while (!dq.empty()) {
+            const uint64_t top = dq.top();
+            dq.pop();
+            const size_t k = size_t(top & 0xffffffffu);
+            const uint16_t d = uint16_t(top >> 32);
+            if (fixed[k]) continue;
+            fixed[k] = 1;
+            bc[k].day = std::max(bc[k].day, d);
+            for (int j = 0; j < world_.neighbour_count(bc[k].cell); ++j) {
+                const int32_t m = world_.nbrs[6 * bc[k].cell + j];
+                if (m < 0 || idx[m] < 0) continue;
+                const size_t q2 = size_t(idx[m]);
+                if (fixed[q2] || bc[q2].owner != bc[k].owner) continue;
+                dq.push(uint64_t(std::max(bc[q2].day, bc[k].day)) << 32 | q2);
+            }
+        }
+        for (BorderChange& b : bc) b.pad = 0;
     }
     std::stable_sort(state_.border_changes.begin(), state_.border_changes.end(),
                      [](const BorderChange& a, const BorderChange& b) { return a.day < b.day; });
@@ -807,54 +846,63 @@ void Simulation::territory_year() {
         else if (f & 1) cst += 0.3f;            // across a large one
         return cst;
     };
-    using Item = std::pair<float, uint32_t>;
-    // Every capital belongs to its own polity, whoever else's control reaches it.
-    for (uint32_t p = 0; p < state_.polities.size(); ++p) {
+    // All realms grow at once, the strongest claim on a cell first, and only through land they have already
+    // claimed: a realm's rule runs out from its capital across its own land, so it can never reach past a
+    // neighbour to hold land behind it. Control falls off with the cost of the way, and is weaker over people of
+    // another tongue. Every capital belongs to its own polity, whoever else's control reaches it.
+    struct Claim {
+        float ctl, d;
+        uint32_t cell, p;
+    };
+    auto later = [](const Claim& a, const Claim& b) {   // (a total order: the same on every computer)
+        if (a.ctl != b.ctl) return a.ctl < b.ctl;
+        if (a.d != b.d) return a.d > b.d;
+        if (a.cell != b.cell) return a.cell > b.cell;
+        return a.p > b.p;
+    };
+    std::priority_queue<Claim, std::vector<Claim>, decltype(later)> q(later);
+    const uint32_t np = uint32_t(state_.polities.size());
+    std::vector<float> reach(np, 0), dmax(np, 0);
+    std::vector<uint32_t> fam(np, 0);
+    for (uint32_t p = 0; p < np; ++p) {
         const Polity& po = state_.polities[p];
         if (po.flags & PF_ENDED) continue;
+        reach[p] = std::max(0.2f, po.reach);
+        dmax[p] = reach[p] * 1.9f;   // exp(-1.9) = 0.15, the edge of rule
+        fam[p] = state_.cultures[po.culture].language < state_.languages.size()
+                     ? state_.languages[state_.cultures[po.culture].language].family : 0;
         state_.cell_owner[po.capital_cell] = p + 1;
         state_.cell_control[po.capital_cell] = 1.0f;
+        q.push({1.0f, 0.0f, po.capital_cell, p});
     }
-    for (uint32_t p = 0; p < state_.polities.size(); ++p) {
-        Polity& po = state_.polities[p];
-        if (po.flags & PF_ENDED) continue;
-        const float reach = std::max(0.2f, po.reach);
-        const float dmax = reach * 1.9f;   // exp(-1.9) = 0.15, the edge of rule
-        const uint32_t fam = state_.cultures[po.culture].language < state_.languages.size()
-                                 ? state_.languages[state_.cultures[po.culture].language].family : 0;
-        std::priority_queue<Item, std::vector<Item>, std::greater<Item>> q;
-        q.push({0.0f, po.capital_cell});
-        dist_[po.capital_cell] = 0;
-        touched_.push_back(po.capital_cell);
-        while (!q.empty()) {
-            const auto [d, c] = q.top();
-            q.pop();
-            if (d > dist_[c]) continue;
-            // Control here: weaker over people of another tongue.
-            float ctl = dm::exp(-d / reach);
-            if (cell_top_[c]) {
-                const uint32_t cu = state_.groups.culture[cell_top_[c] - 1];
-                if (cu != po.culture) {
+    std::vector<float> best(n, 0.0f);
+    std::vector<uint8_t> done(n, 0);
+    while (!q.empty()) {
+        const Claim cl = q.top();
+        q.pop();
+        const uint32_t c = cl.cell, p = cl.p;
+        if (done[c]) continue;
+        if (state_.cell_owner[c] && state_.cell_owner[c] != p + 1) continue;   // (someone else's capital)
+        done[c] = 1;
+        state_.cell_owner[c] = p + 1;
+        state_.cell_control[c] = std::max(state_.cell_control[c], cl.ctl);
+        for (int k = 0; k < w.neighbour_count(c); ++k) {
+            const int32_t m = w.nbrs[6 * c + k];
+            if (m < 0 || done[m] || !land(uint32_t(m))) continue;
+            const float nd = cl.d + cost(c, uint32_t(m), k);
+            if (nd > dmax[p]) continue;
+            float ctl = dm::exp(-nd / reach[p]);
+            if (cell_top_[m]) {
+                const uint32_t cu = state_.groups.culture[cell_top_[m] - 1];
+                if (cu != state_.polities[p].culture) {
                     const uint32_t l = state_.cultures[cu].language;
-                    ctl *= l < state_.languages.size() && state_.languages[l].family == fam ? 0.9f : 0.75f;
+                    ctl *= l < state_.languages.size() && state_.languages[l].family == fam[p] ? 0.9f : 0.75f;
                 }
             }
-            if (ctl >= kHeldControl && ctl > state_.cell_control[c]) {
-                state_.cell_control[c] = ctl;
-                state_.cell_owner[c] = p + 1;
-            }
-            for (int k = 0; k < w.neighbour_count(c); ++k) {
-                const int32_t m = w.nbrs[6 * c + k];
-                if (m < 0 || !land(uint32_t(m))) continue;
-                const float nd = d + cost(c, uint32_t(m), k);
-                if (nd > dmax || nd >= dist_[m]) continue;
-                if (dist_[m] >= 1e29f) touched_.push_back(uint32_t(m));
-                dist_[m] = nd;
-                q.push({nd, uint32_t(m)});
-            }
+            if (ctl < kHeldControl || ctl <= best[m]) continue;
+            best[m] = ctl;
+            q.push({ctl, nd, uint32_t(m), p});
         }
-        for (uint32_t c : touched_) dist_[c] = 1e30f;
-        touched_.clear();
     }
     // What each holds.
     for (Polity& po : state_.polities) {
