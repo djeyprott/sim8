@@ -62,6 +62,7 @@ struct Snapshot {
     std::vector<Polity> polities;
     std::vector<War> wars;
     std::vector<ArmyStep> army_steps;
+    std::vector<TradeLink> trade_links;
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
     std::vector<Relation> relations;
@@ -215,6 +216,7 @@ private:
         s->polities = st.polities;
         s->wars = st.wars;
         s->army_steps = st.army_steps;
+        s->trade_links = st.trade_links;
         s->figures = st.figures;
         {   // Deaths and falls dated later this year are still to come.
             const int64_t yr_now = int64_t(sim_.year());
@@ -695,7 +697,7 @@ int main(int argc, char** argv) {
             }
             // (On the maps of peoples and tongues, towns would only hide the names.)
             const bool peoples_map = mode == MapMode::Cultures || mode == MapMode::Languages || mode == MapMode::Families;
-            if (show_settlements && !peoples_map) {
+            if (show_settlements && !peoples_map && mode != MapMode::Trade) {   // (the Trade map draws its markets)
                 // In the Polities mode only capitals are drawn, named for their polities.
                 std::vector<uint32_t> capital_of;
                 if (mode == MapMode::Polities) {
@@ -847,6 +849,46 @@ int main(int argc, char** argv) {
                         const ImVec2 at(xs[i] - ts.x / 2, sy(L.y) - ts.y / 2);
                         dl->AddText(font, size, ImVec2(at.x + 1, at.y + 1), IM_COL32(0, 0, 0, 200), L.text.c_str());
                         dl->AddText(font, size, at, IM_COL32(255, 250, 235, 235), L.text.c_str());
+                    }
+                }
+            }
+            if (mode == MapMode::Trade && !snap->trade_links.empty()) {
+                // The year's trade: each route between neighbouring markets, as thick as what it carries (log scale)
+                // and coloured by its main good; the busiest markets as dots.
+                std::vector<float> through(snap->settlements.size(), 0.0f);
+                for (const TradeLink& l : snap->trade_links) {
+                    if (l.flow < 20.0f || l.a >= snap->settlements.size() || l.b >= snap->settlements.size()) continue;
+                    through[l.a] += l.flow;
+                    through[l.b] += l.flow;
+                    int top = 0;
+                    for (int g = 1; g < kGoods; ++g)
+                        if (l.by_good[g] > l.by_good[top]) top = g;
+                    float r, gg, b;
+                    good_colour(top, r, gg, b);
+                    const float thick = std::clamp(0.6f * std::log10(l.flow) - 0.4f, 0.6f, 5.0f) * std::clamp(scale, 0.7f, 2.0f);
+                    float ax, ay, bx, by;
+                    map->map_xy(snap->settlements[l.a].cell, ax, ay);
+                    map->map_xy(snap->settlements[l.b].cell, bx, by);
+                    if (bx - ax > W / 2) bx -= W;
+                    if (ax - bx > W / 2) bx += W;
+                    float xs[4];
+                    const int nx = screen_xs(ax, xs, 4);
+                    for (int i = 0; i < nx; ++i) {
+                        const ImVec2 p0(xs[i], sy(ay)), p1(xs[i] + (bx - ax) * scale, sy(by));
+                        dl->AddLine(p0, p1, IM_COL32(0, 0, 0, 160), thick + 1.5f);
+                        dl->AddLine(p0, p1, IM_COL32(int(r * 255), int(gg * 255), int(b * 255), 235), thick);
+                    }
+                }
+                for (size_t s = 0; s < through.size(); ++s) {
+                    if (through[s] < 500.0f) continue;
+                    float x, y;
+                    map->map_xy(snap->settlements[s].cell, x, y);
+                    const float rr = std::clamp(0.8f * std::log10(through[s]) - 1.0f, 1.5f, 6.0f) * std::clamp(scale, 0.7f, 2.0f);
+                    float xs[4];
+                    const int nx = screen_xs(x, xs, 4);
+                    for (int i = 0; i < nx; ++i) {
+                        dl->AddCircleFilled(ImVec2(xs[i], sy(y)), rr + 1.0f, IM_COL32(0, 0, 0, 200));
+                        dl->AddCircleFilled(ImVec2(xs[i], sy(y)), rr, IM_COL32(255, 245, 220, 255));
                     }
                 }
             }

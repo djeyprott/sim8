@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 14;
+constexpr uint32_t kSaveVersion = 15;
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -193,6 +193,15 @@ struct War {                // 76 bytes (saved raw); side 0 attacks, side 1 defe
     uint8_t flags = 0;              // WF_*
 };
 enum WarFlag : uint8_t { WF_CAPITAL_TAKEN = 1 };
+// Trade (trade.cpp): every town is a market; goods move between neighbouring markets toward higher prices.
+enum Good : int { GD_GRAIN, GD_LIVESTOCK, GD_SALT, GD_COPPER, GD_TIN, GD_IRON, GD_LUXURY, GD_CRAFTS, GD_BRONZE, kGoods };
+const char* good_name(int g);
+struct TradeLink {          // between two neighbouring markets (rebuilt; not saved)
+    uint32_t a = 0, b = 0;          // settlements
+    float cost = 0;                 // travel cost of the way
+    float flow = 0;                 // value carried this year (both ways)
+    float by_good[kGoods] = {};     // ... of each good
+};
 // Where an army stood in a month of this year (for the map): one per side per month of each war.
 enum ArmyDoing : uint8_t { AD_MARCHING, AD_CAMP, AD_SIEGE, AD_GARRISON, AD_FIELD, AD_DISBANDED, AD_PILLAGE };
 struct ArmyStep {           // 16 bytes (saved raw)
@@ -343,6 +352,8 @@ struct SimState {
     std::vector<Relation> relations;                  // what figures think of each other, sorted by (from, to)
     std::vector<War> wars;                            // every war fought (ongoing ones have ended == kAlive)
     std::vector<ArmyStep> army_steps;                 // this year's armies, month by month (for the map)
+    std::vector<float> market_stock;                  // per settlement x kGoods: goods held at its market
+    std::vector<TradeLink> trade_links;               // the market network and this year's flows (rebuilt)
     std::vector<BorderChange> border_changes;         // cells changing hands later this year, by day
     std::vector<RulerChange> ruler_changes;           // rulers taking up the reins later this year, by day
     std::vector<RealmPlan> realm_plans;               // realms' figures moving through this year
@@ -444,6 +455,10 @@ private:
     void apply_realm_changes(bool all);    // realms' figures as of today (all = the year's end)
     void realm_shift(uint32_t p, int field, float amount, uint32_t event);   // note a dated shock (during polity_year)
     void war_year(int32_t yr);             // declare wars and fight this year's months (war.cpp)
+    void trade_year(int32_t yr);           // markets, production and the flow of goods (trade.cpp)
+    std::vector<int32_t> market_of_;       // per cell: the market (settlement) whose hinterland it is, -1 none
+    std::vector<float> market_dist_;
+    uint64_t market_sig_ = 0;
     uint32_t war_commander(uint32_t p) const;
     uint32_t nearest_town(uint32_t c) const;
     bool campaigning(uint32_t c, int month) const;

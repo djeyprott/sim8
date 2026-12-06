@@ -31,7 +31,7 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/tech_data.inc CONTEN
 add_library(sim8_core STATIC
   src/core/jobs.cpp
   src/world/world.cpp
-  src/sim/simulation.cpp src/sim/population.cpp src/sim/events.cpp src/sim/stats.cpp src/sim/climate.cpp src/sim/farming.cpp src/sim/language.cpp src/sim/culture.cpp src/sim/names.cpp src/sim/chronicle.cpp src/sim/conflict.cpp src/sim/polity.cpp src/sim/court.cpp src/sim/tech.cpp src/sim/technology.cpp src/sim/war.cpp)
+  src/sim/simulation.cpp src/sim/population.cpp src/sim/events.cpp src/sim/stats.cpp src/sim/climate.cpp src/sim/farming.cpp src/sim/language.cpp src/sim/culture.cpp src/sim/names.cpp src/sim/chronicle.cpp src/sim/conflict.cpp src/sim/polity.cpp src/sim/court.cpp src/sim/tech.cpp src/sim/technology.cpp src/sim/war.cpp src/sim/trade.cpp)
 target_include_directories(sim8_core PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(sim8_core PUBLIC Threads::Threads)
 

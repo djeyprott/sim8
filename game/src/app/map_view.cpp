@@ -27,6 +27,7 @@ const char* map_mode_name(MapMode m) {
         case MapMode::RainAnomaly: return "Rain anomaly";
         case MapMode::Fertility: return "Soil fertility";
         case MapMode::Regions: return "Regions";
+        case MapMode::Trade: return "Trade";
         default: return "?";
     }
 }
@@ -142,6 +143,13 @@ Rgb crop_colour(int staple) {
 }
 }  // namespace
 
+void good_colour(int good, float& r, float& g, float& b) {
+    static const Rgb k[kGoods] = {{0.95f, 0.85f, 0.35f}, {0.70f, 0.45f, 0.25f}, {0.95f, 0.95f, 0.95f}, {0.90f, 0.45f, 0.20f},
+                                  {0.55f, 0.75f, 0.90f}, {0.45f, 0.50f, 0.60f}, {0.85f, 0.35f, 0.85f}, {0.40f, 0.80f, 0.50f},
+                                  {0.80f, 0.60f, 0.20f}};
+    const Rgb c = good >= 0 && good < kGoods ? k[good] : Rgb{1, 1, 1};
+    r = c.r; g = c.g; b = c.b;
+}
 void realm_colour(uint32_t polity, float& r, float& g, float& b) {
     const Rgb c = id_colour(polity, 43, 0.3f);
     r = c.r; g = c.g; b = c.b;
@@ -351,6 +359,11 @@ void MapView::cell_colours(MapMode mode, const MapData& d, std::vector<uint32_t>
                 break;
             }
             case MapMode::Fertility: col[c] = ramp(fert_stops, 3, w.soil[2 * c + 1] / 240.0f); break;
+            case MapMode::Trade: {   // the land dimmed, so the routes stand out
+                const bool people = c < d.pop.size() && d.pop[c] > 0;
+                col[c] = people ? Rgb{0.40f, 0.40f, 0.38f} : kNobody;
+                break;
+            }
             case MapMode::Regions: {
                 int32_t r = w.rgid[c];
                 uint64_t h = mix64(uint64_t(r) * 7919u + 13u);
@@ -568,6 +581,16 @@ Legend map_legend(MapMode mode, const MapData& d, const World& w, const NameBook
             L.title = "Soil fertility";
             grad(fert_stops, 3, {"poor", "average", "rich"});
             break;
+        case MapMode::Trade: {
+            L.title = "Trade routes (this year)";
+            for (int g = 0; g < kGoods; ++g) {
+                float r, gg, b;
+                good_colour(g, r, gg, b);
+                sw({r, gg, b}, good_name(g));
+            }
+            L.note = "Each route is coloured by what it carries most; thicker carries more.";
+            break;
+        }
         case MapMode::Regions:
             L.title = "Regions";
             L.note = "Each colour is one baked region (the units of climate drift).";

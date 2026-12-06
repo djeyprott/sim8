@@ -1612,6 +1612,33 @@ Phase 9's finish line was that herder–farmer frontiers behave like Barfield's 
 
 With this, Phase 9 is done except naval war and piracy, mercenaries and peace treaties, which are left for later.
 
+### A light trade layer, stage 1: markets and flows
+
+Goods now move between towns along real routes (`trade.cpp`). In this first stage nothing depends on them yet: bronze still follows the fixed tin-reach rule, famine is not relieved, and realms take no tolls. The point is to see the routes look right before anything rests on them.
+
+**Markets.** Every living town is a market. Its hinterland is the land nearer to it than to any other market, by the travel costs armies use (rivers cheap, mountains dear, a stretch of sea 2.5), out to a cost of 15. Markets whose hinterlands touch are linked, at their cheapest crossing. Around 2000 BCE that is about 2,000 markets and 5,700 links. The network is rebuilt each year (it depends on the towns alive and on the coastline), and it is not saved: after loading a game, routes appear at the next new year.
+
+**Nine goods**, in person-years of food: grain, livestock, salt, copper, tin, iron, luxuries (gold, silver, obsidian, lapis, jade, amber and turquoise together), crafts and bronze. Each has a base price, a weight that sets the cost of carrying it, and a yearly spoilage (grain 20%, livestock 10%, metals 2%).
+
+**Production**, from each market's hinterland:
+
+- grain: 2% of its farmers a year, less where they are hungry; livestock: 1% of its herders;
+- salt, copper, tin, iron and luxuries from the world's 109 deposits in the hinterland, at their abundance, if at least a few thousand people live there to dig; copper and tin only for people who know copper-working, iron for those who know iron, silver for copper-workers; sea salt on hot, dry coasts;
+- crafts in the town (more with pottery and the loom);
+- bronze cast in towns that know how, from copper and tin held there (nine parts to one), up to a share of the town's size.
+
+**Demand:** grain where people are hungry and in towns; livestock among farmers; salt everywhere; copper among copper-workers and bronze-smiths; tin where bronze is cast; iron among iron-users; luxuries everywhere a little (more in hierarchical cultures) and at every capital in proportion to its people of rank; crafts; bronze where it is known.
+
+**Prices and flows.** A good's own price at a market is what its people would pay: high where much is wanted against little held, and next to nothing where nobody wants it. Its worth there is the higher of that and what a merchant could get by carrying it on to a better market, less the cost of the way (propagated eight links outward). So demand pulls goods from afar through towns that have no use for them. Three times a year, each market sends up to a quarter of its spare stock of a good to each neighbour where it is worth more by more than the carrying cost. Stocks persist, so tin from a distant mine reaches a far city over years, hand to hand. Then each market uses what it needs.
+
+**The Trade map** dims the land and draws this year's routes between markets, as thick as what they carry (log scale) and coloured by their main good, with the busiest markets as dots.
+
+**What it shows around 2000 BCE:** tin from the Cornish and Galician mines into central Europe, where bronze is cast; copper from Iberia, Anatolia and Mesopotamia's hinterland; luxuries through Anatolia and the Levant; salt across North Africa toward the Sahel; grain around India and the Nile; and cattle drives from the steppe herders to farming peoples, the busiest routes of all.
+
+**Cost:** 3–6 ms a simulated year, growing with the number of towns.
+
+**Next stages:** bronze from tin that actually arrives and grain relieving famine; tolls and luxuries feeding realms; war blocking routes and giving motives, with chronicle events; the Inspector's market view and batch checks.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.
