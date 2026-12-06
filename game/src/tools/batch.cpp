@@ -96,7 +96,7 @@ int main(int argc, char** argv) {
     // Phase 9: war and empire.
     std::vector<double> largest_area(seeds, 0), state_life(seeds, 0), war_months(seeds, 0), conquest_share(seeds, 0),
         fights_per_war(seeds, 0), wars_total(seeds, 0), risings_total(seeds, 0), throne_taken(seeds, 0), rebels_free(seeds, 0),
-        confeds_total(seeds, 0), raids_total(seeds, 0), raid_tribute(seeds, 0);
+        confeds_total(seeds, 0), raids_total(seeds, 0), raid_tribute(seeds, 0), demands_paid(seeds, 0), horse_wins(seeds, 0);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -268,6 +268,17 @@ int main(int argc, char** argv) {
                             rt += w.result == WR_TRIBUTE;
                         }
                     confeds_total[k] = cf;
+                    double dm = 0, dp = 0, hw = 0;
+                    for (const Event& e : st.events)
+                        if (e.type == EV_TRIBUTE_DEMAND) {
+                            dm += 1;
+                            dp += e.flags & 1;
+                        }
+                    for (const War& w : st.wars)
+                        hw += w.declared && st.events[w.declared - 1].type == EV_WAR_DECLARED && st.events[w.declared - 1].flags == 5 &&
+                              w.result == WR_CONQUERED;
+                    demands_paid[k] = dm ? dp / dm : 0;
+                    horse_wins[k] = hw;
                     raids_total[k] = rd;
                     raid_tribute[k] = rd ? rt / rd : 0;
                     throne_taken[k] = ris ? usurped / ris : 0;
@@ -571,6 +582,8 @@ int main(int argc, char** argv) {
               "risings end both ways: 5-60% win the throne or their freedom", quantile(throne_taken, 0.5) + quantile(rebels_free, 0.5));
         std::printf("       herders' confederations per run: median %.0f; their raids: median %.0f, %.0f%% bought off with tribute\n",
                     quantile(confeds_total, 0.5), quantile(raids_total, 0.5), 100 * quantile(raid_tribute, 0.5));
+        std::printf("       tribute demanded of settled realms: %.0f%% pay; horse peoples' conquests per run: median %.0f\n",
+                    100 * quantile(demands_paid, 0.5), quantile(horse_wins, 0.5));
         if (years >= 6000)
             check(quantile(confeds_total, 0) >= 1, "herding clans unite into raiding confederations in every run (Amorites, Gutians, steppe peoples)",
                   quantile(confeds_total, 0));

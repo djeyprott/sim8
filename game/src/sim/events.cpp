@@ -45,6 +45,7 @@ const char* event_type_name(uint16_t type) {
         case EV_SIEGE: return "Siege";
         case EV_PEACE: return "Peace";
         case EV_PILLAGE: return "Pillage";
+        case EV_TRIBUTE_DEMAND: return "Tribute demanded";
         case EV_TRIBUTE_ENDS: return "Tribute ends";
         case EV_BREAKAWAY: return "Breakaway";
         case EV_REVOLT: return "Revolt";
@@ -173,6 +174,8 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_WAR_DECLARED:
             if (e.flags == 2)
                 std::snprintf(b, sizeof b, "%s marches on %s, to overthrow its ruler", Pol(e.culture).c_str(), pol(e.culture2).c_str());
+            else if (e.flags == 5)
+                std::snprintf(b, sizeof b, "The horsemen of %s ride against %s, to conquer it", pol(e.culture).c_str(), pol(e.culture2).c_str());
             else if (e.flags == 4)
                 std::snprintf(b, sizeof b, "The warriors of %s ride out to plunder the land of %s", pol(e.culture).c_str(), pol(e.culture2).c_str());
             else if (e.flags == 3)
@@ -220,6 +223,10 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             std::snprintf(b, sizeof b, "%s (%.0f dead in %.0f months)", head, e.amount, e.amount2);
             break;
         }
+        case EV_TRIBUTE_DEMAND:
+            std::snprintf(b, sizeof b, "%s demands tribute of %s, which %s", Pol(e.culture).c_str(), pol(e.culture2).c_str(),
+                          e.flags & 1 ? "pays to be spared" : "refuses");
+            break;
         case EV_PILLAGE: {
             const std::string near = e.spare && nb ? "around " + nb->settlement(e.spare - 1) : "near " + at;
             if (e.amount2 >= 1)

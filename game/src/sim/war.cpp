@@ -93,6 +93,7 @@ void Simulation::declare_war(uint32_t a, uint32_t d, bool claim, std::vector<Cau
     e.culture2 = d;
     e.cell = W.commander[0] ? W.commander[0] - 1 : 0;
     e.flags = W.aim;
+    if ((A.flags & PF_NOMAD) && W.aim == WA_CONQUEST) e.flags = 5;   // a horse people comes to conquer
     const int keep = forced_day_;
     if (day >= 0) forced_day_ = std::min(day, kDaysPerYear - 1);
     W.declared = log_event(e, causes);
@@ -315,7 +316,7 @@ void Simulation::war_month(uint32_t wi, int month, int32_t yr) {
             if (W.siege) W.siege++;   // a siege goes on through the winter
         } else if (W.cell[0] != D.capital_cell) {
             // March on the capital (halting on crossing into their land: the defender's chance to meet them).
-            float budget = 3.0f;
+            float budget = 3.0f * ((A.flags & PF_NOMAD) ? 1.0f + polity_mod(a, TE_RAID) : 1.0f);   // horsemen ride fast
             while (budget > 0 && W.cell[0] != D.capital_cell) {
                 uint32_t best = W.cell[0];
                 float bd = war_dist_[W.cell[0]], step = 0;
@@ -395,7 +396,7 @@ done:
         // Swallowing a kingdom whole takes a clear edge; otherwise its rulers bow and pay.
         const Polity& A = state_.polities[W.side[0]];
         const Polity& D = state_.polities[W.side[1]];
-        const bool swallow = D.level == 1 || (A.level >= D.level && A.pop >= 2.0f * D.pop);
+        const bool swallow = D.level == 1 || (A.level >= D.level && A.pop >= 2.0f * D.pop) || (A.flags & PF_NOMAD);
         war_ends(wi, W.aim == WA_CONQUEST && swallow ? WR_CONQUERED : WR_TRIBUTE, yr, 0);
     }
     else if (W.score >= 0.6f) war_ends(wi, W.aim == WA_CONQUEST && (W.flags & WF_CAPITAL_TAKEN) ? WR_CONQUERED : WR_TRIBUTE, yr, 0);
@@ -425,7 +426,11 @@ bool Simulation::war_battle(uint32_t wi, int month, int32_t yr, bool assault) {
                      (W.aim == WA_RAID ? 1.0f + polity_mod(a, TE_RAID) : 1.0f) * float(dm::exp(0.25 * rng.normal()));
     const float sd = W.men[1] * W.morale[1] * td * (1.0f + polity_mod(d, TE_WAR)) * ground * walls *
                      float(dm::exp(0.25 * rng.normal()));
-    const bool won = rng.uniform() < double(sa) * sa / (double(sa) * sa + double(sd) * sd + 1.0);
+    // Horsemen of the grasslands are terrible on open ground (not at a city's walls).
+    const float open = std::clamp(1.0f - float(w.rugg[where]) / 800.0f, 0.0f, 1.0f);
+    const float ha = (A.flags & PF_NOMAD) && !assault ? 1.0f + 0.75f * polity_mod(a, TE_RAID) * open : 1.0f;
+    const float hd = (D.flags & PF_NOMAD) && !assault ? 1.0f + 0.75f * polity_mod(d, TE_RAID) * open : 1.0f;
+    const bool won = rng.uniform() < double(sa) * ha * sa * ha / (double(sa) * ha * sa * ha + double(sd) * hd * sd * hd + 1.0);
     const float ratio = won ? sa / std::max(sd, 1.0f) : sd / std::max(sa, 1.0f);
     const bool rout = ratio > 1.6f || rng.uniform() < 0.25;
     const float lose = rout ? 0.25f + 0.2f * float(rng.uniform()) : 0.1f + 0.1f * float(rng.uniform());

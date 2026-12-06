@@ -1559,6 +1559,20 @@ Settled realms can march on a confederation; its camp has no walls, so the fight
 
 **In a 9000-year run:** about 600 confederations form, mostly after 5000 BCE. Three to five are alive at a time, lasting about 33 years on average; the largest reach about 275,000 km². They carried out about 1,400 raids, killing about 3 million people and enslaving about 700,000. About 130 raids ended with the realm buying peace with tribute, and about 25 confederations conquered a realm and settled as its kings.
 
+### Tribute by threat, and horse peoples
+
+**Tribute demanded.** When a confederation turns on a settled neighbour, it usually (60%) sends a demand first. The realm pays if it is outmatched: the chance grows with the confederation's army over its own, falls with a bold ruler, and rises if the realm's legitimacy is low. A realm that pays becomes the confederation's tributary, loses some legitimacy for the humiliation, and is left alone; its tribute keeps the confederation's store full and its clans loyal. A realm that refuses is raided, the refusal recorded as the raid's cause. A tributary still stops paying when its overlord looks weak; the confederation then raids it with three times the usual likelihood for five years.
+
+**Horse peoples.** A confederation with horses (riding, and the composite bow) whose army is at least 1.2 times a settled neighbour's may ride to conquer instead of raid. The chance is about 12% of its attacks, more under an ambitious, bold leader. Horsemen:
+
+- march faster (by their raiding skill: up to 1.6 times);
+- fight up to 45% stronger on open ground, less on rough ground, and not at all at a city's walls (this holds for confederations defending, too);
+- swallow what they conquer whole. Taking the capital ends the realm; the conquerors strike their camp, rule from its capital as kings, and take its rank.
+
+Settled realms with chariots already fight better through the chariot's war bonus.
+
+**In one 9000-year run:** horses reach confederations around 3000 BCE; by 1000 BCE every living confederation has them. About 660 demands were made (29% paid) and tribute stopped 58 times. There were 17 horse conquests, 9 of which took the realm.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

@@ -1476,12 +1476,48 @@ void Simulation::wars_year(int32_t yr) {
             }
             const Figure& ra = F[A.ruler - 1];
             if ((A.flags & PF_NOMAD) && !(D.flags & PF_NOMAD)) {
-                // A confederation raids its settled neighbours (those who pay it tribute are left alone, above).
+                // A confederation and its settled neighbours (those who pay it tribute are left alone, above).
                 Rng rr(state_.seed, SYS_NOMAD, (uint64_t(a) << 32 | d) * 3 + 1, uint64_t(yr - kStartYear));
+                // A realm that stopped paying is punished.
+                uint32_t spurned = 0;
+                if (const uint32_t te = find_event(EV_TRIBUTE_ENDS, a); te && state_.events[te - 1].culture == d &&
+                                                                        state_.events[te - 1].year >= yr - 5)
+                    spurned = te;
                 double p = pol_.raid_war_rate * std::clamp(1.0 + ra.pers[P_BOLDNESS] / 100.0 + ra.pers[P_GREED] / 200.0, 0.3, 2.5) *
-                           std::clamp((A.army + 1.0) / (D.army + 1.0), 0.2, 3.0);
+                           std::clamp((A.army + 1.0) / (D.army + 1.0), 0.2, 3.0) * (spurned ? 3.0 : 1.0);
                 if (rr.uniform() >= p || at_war[a] || at_war[d]) continue;
-                declare_war(a, d, false, legitimacy_causes(a), yr, WA_RAID);
+                std::vector<CauseLink> causes = legitimacy_causes(a);
+                if (spurned) causes.push_back({spurned, 1.0f});
+                // A horse people under an ambitious leader may come to conquer, not to plunder.
+                if (polity_mod(a, TE_RAID) >= 0.3f && A.army >= 1.2f * D.army &&
+                    rr.uniform() < 0.12 * std::clamp(1.0 + ra.pers[P_AMBITION] / 100.0 + ra.pers[P_BOLDNESS] / 200.0, 0.2, 2.5)) {
+                    declare_war(a, d, false, causes, yr, WA_CONQUEST);
+                    at_war[a] = at_war[d] = 1;
+                    break;
+                }
+                // Most often, first a demand: pay, and be spared.
+                if (!spurned && rr.uniform() < 0.6) {
+                    const Figure* rd = D.ruler ? &F[D.ruler - 1] : nullptr;
+                    const double yield = std::clamp((A.army + 1.0) / (D.army + 1.0) - 0.5 - (rd ? rd->pers[P_BOLDNESS] / 200.0 : 0.0) +
+                                                        (D.legitimacy < 0.3f ? 0.2 : 0.0), 0.0, 0.9);
+                    const bool pays = rr.uniform() < yield;
+                    Event e;
+                    e.year = yr;
+                    e.type = EV_TRIBUTE_DEMAND;
+                    e.culture = a;
+                    e.culture2 = d;
+                    e.flags = pays ? 1 : 0;
+                    const uint32_t ev = log_event(e, causes);
+                    if (pays) {
+                        D.overlord = a + 1;
+                        realm_shift(d, RF_LEGITIMACY, -std::min(0.05f, D.legitimacy), ev);
+                        D.legitimacy = std::max(0.0f, D.legitimacy - 0.05f);
+                        add_legitimacy_cause(d, ev, 0.05f);
+                        break;
+                    }
+                    causes = {{ev, 1.0f}};   // refused: the raid follows
+                }
+                declare_war(a, d, false, causes, yr, WA_RAID);
                 at_war[a] = at_war[d] = 1;
                 break;
             }
