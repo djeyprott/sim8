@@ -960,7 +960,7 @@ void Simulation::economy_year(int32_t yr) {
     for (uint32_t p = 0; p < np; ++p) {
         const Polity& po = state_.polities[p];
         if ((po.flags & PF_ENDED) || !po.overlord) continue;
-        tribute_in[po.overlord - 1] += income[p] * float(P.tribute_share);
+        tribute_in[po.overlord - 1] += income[p] * float(P.tribute_share) * ((state_.polities[po.overlord - 1].flags & PF_NOMAD) ? 0.35f : 1.0f);
     }
     for (uint32_t p = 0; p < np; ++p) {
         Polity& po = state_.polities[p];
@@ -968,11 +968,14 @@ void Simulation::economy_year(int32_t yr) {
         const Figure* ruler = po.ruler ? &state_.figures[po.ruler - 1] : nullptr;
         const float* t = &state_.culture_traits[size_t(po.culture) * kTraits];
         float in = income[p] + tribute_in[p];
-        if (po.overlord) in -= income[p] * float(P.tribute_share);
+        if (po.overlord) in -= income[p] * float(P.tribute_share) * ((state_.polities[po.overlord - 1].flags & PF_NOMAD) ? 0.35f : 1.0f);
         if (po.flags & PF_NOMAD) {
             // Every herdsman is a warrior and feeds himself; the leader's store is plunder and tribute, and he
             // must keep handing it out to hold the clans.
-            const float target = 0.1f * po.pop * (1.0f + 0.5f * std::max(0.0f, t[T_MARTIAL]));
+            // A leader who hands out an empire's wealth draws warriors from far beyond his own clans (Barfield's
+            // shadow empires): the richer his store against what the herds give, the larger his following.
+            const float wealth = std::clamp(po.treasury / (income[p] + 50.0f), 0.0f, 3.0f);
+            const float target = 0.1f * po.pop * (1.0f + 0.5f * std::max(0.0f, t[T_MARTIAL])) * (1.0f + 0.15f * wealth);
             po.army += 0.3f * (target - po.army);
             po.army = std::max(po.army, 0.0f);
             po.treasury = 0.75f * std::max(po.treasury, 0.0f) + 0.1f * income[p] + tribute_in[p];
@@ -1077,7 +1080,8 @@ void Simulation::economy_year(int32_t yr) {
         const float admin = po.ruler ? float(state_.figures[po.ruler - 1].talent[TL_ADMIN]) : 40.0f;
         po.reach = kLevelReach[po.level] * (0.7f + 0.6f * po.legitimacy) * (0.85f + admin / 300.0f) *
                    (1.0f + 0.4f * po.admin + 0.2f * polity_mod(p, TE_ADMIN)) * (1.0f + polity_mod(p, TE_REACH));
-        if (po.flags & PF_NOMAD) po.reach *= 3.0f;   // the clans range widely over open grazing
+        if (po.flags & PF_NOMAD)   // the clans range widely over open grazing, and more of them follow a rich leader
+            po.reach *= 3.0f * (1.0f + 0.1f * std::clamp(po.treasury / (income[p] + 50.0f), 0.0f, 3.0f));
         // Taxes weigh on the people (a little stress in the land it holds).
     }
 }
@@ -1489,7 +1493,8 @@ void Simulation::wars_year(int32_t yr) {
                 std::vector<CauseLink> causes = legitimacy_causes(a);
                 if (spurned) causes.push_back({spurned, 1.0f});
                 // A horse people under an ambitious leader may come to conquer, not to plunder.
-                if (polity_mod(a, TE_RAID) >= 0.3f && A.army >= 1.2f * D.army &&
+                // (They prey on the weak or the small; a strong, rich realm is a goose to be plucked, not killed.)
+                if (polity_mod(a, TE_RAID) >= 0.3f && A.army >= 1.6f * D.army && (D.legitimacy < 0.4f || D.pop < 150000.0f) &&
                     rr.uniform() < 0.12 * std::clamp(1.0 + ra.pers[P_AMBITION] / 100.0 + ra.pers[P_BOLDNESS] / 200.0, 0.2, 2.5)) {
                     declare_war(a, d, false, causes, yr, WA_CONQUEST);
                     at_war[a] = at_war[d] = 1;
@@ -1498,8 +1503,18 @@ void Simulation::wars_year(int32_t yr) {
                 // Most often, first a demand: pay, and be spared.
                 if (!spurned && rr.uniform() < 0.6) {
                     const Figure* rd = D.ruler ? &F[D.ruler - 1] : nullptr;
+                    // Paying is weighed against the raids: how often these raiders have ravaged the land lately, and
+                    // whether they ride (horsemen cannot be caught, so even a strong realm may find gifts cheaper).
+                    int ravaged = 0;
+                    for (size_t k = state_.events.size(); k-- > 0;) {
+                        const Event& x = state_.events[k];
+                        if (x.year < yr - 10) break;
+                        if (x.type == EV_PILLAGE && x.culture == a && x.culture2 == d) ++ravaged;
+                    }
                     const double yield = std::clamp((A.army + 1.0) / (D.army + 1.0) - 0.5 - (rd ? rd->pers[P_BOLDNESS] / 200.0 : 0.0) +
-                                                        (D.legitimacy < 0.3f ? 0.2 : 0.0), 0.0, 0.9);
+                                                        (D.legitimacy < 0.3f ? 0.2 : 0.0) + 0.06 * std::min(ravaged, 4) +
+                                                        (polity_mod(a, TE_RAID) >= 0.3f ? 0.08 : 0.0),
+                                                    0.0, 0.9);
                     const bool pays = rr.uniform() < yield;
                     Event e;
                     e.year = yr;

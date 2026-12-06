@@ -96,7 +96,8 @@ int main(int argc, char** argv) {
     // Phase 9: war and empire.
     std::vector<double> largest_area(seeds, 0), state_life(seeds, 0), war_months(seeds, 0), conquest_share(seeds, 0),
         fights_per_war(seeds, 0), wars_total(seeds, 0), risings_total(seeds, 0), throne_taken(seeds, 0), rebels_free(seeds, 0),
-        confeds_total(seeds, 0), raids_total(seeds, 0), raid_tribute(seeds, 0), demands_paid(seeds, 0), horse_wins(seeds, 0);
+        confeds_total(seeds, 0), raids_total(seeds, 0), raid_tribute(seeds, 0), demands_paid(seeds, 0), horse_wins(seeds, 0),
+        shadow_life(seeds, 0);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -278,6 +279,23 @@ int main(int argc, char** argv) {
                         hw += w.declared && st.events[w.declared - 1].type == EV_WAR_DECLARED && st.events[w.declared - 1].flags == 5 &&
                               w.result == WR_CONQUERED;
                     demands_paid[k] = dm ? dp / dm : 0;
+                    {   // Shadow empires: confederations that live off a big realm's tribute (one of 200,000+ people paid
+                        // them) outlast those that never got tribute.
+                        std::vector<uint8_t> fed(st.polities.size(), 0);   // 1 = got tribute, 2 = from a big realm
+                        for (const Event& e : st.events)
+                            if (e.type == EV_TRIBUTE_DEMAND && (e.flags & 1))
+                                fed[e.culture] = std::max<uint8_t>(fed[e.culture], st.polities[e.culture2].peak_pop >= 2e5 ? 2 : 1);
+                        std::vector<double> big, none;
+                        for (size_t q = 0; q < st.polities.size(); ++q) {
+                            const Polity& p = st.polities[q];
+                            if (!p.cause || st.events[p.cause - 1].type != EV_POLITY_FOUNDED || st.events[p.cause - 1].flags != 5) continue;
+                            const double life = double(((p.flags & PF_ENDED) ? p.ended : int32_t(sim.year())) - p.founded);
+                            if (fed[q] == 2) big.push_back(life);
+                            else if (!fed[q]) none.push_back(life);
+                        }
+                        const double mn = quantile(none, 0.5);
+                        shadow_life[k] = big.empty() ? 0 : quantile(big, 0.5) / std::max(mn, 1.0);
+                    }
                     horse_wins[k] = hw;
                     raids_total[k] = rd;
                     raid_tribute[k] = rd ? rt / rd : 0;
@@ -584,6 +602,10 @@ int main(int argc, char** argv) {
                     quantile(confeds_total, 0.5), quantile(raids_total, 0.5), 100 * quantile(raid_tribute, 0.5));
         std::printf("       tribute demanded of settled realms: %.0f%% pay; horse peoples' conquests per run: median %.0f\n",
                     100 * quantile(demands_paid, 0.5), quantile(horse_wins, 0.5));
+        if (years >= 6000)
+            check(quantile(shadow_life, 0.5) >= 1.5,
+                  "shadow empires: confederations fed by a big realm's tribute outlast those never paid (median life ratio)",
+                  quantile(shadow_life, 0.5));
         if (years >= 6000)
             check(quantile(confeds_total, 0) >= 1, "herding clans unite into raiding confederations in every run (Amorites, Gutians, steppe peoples)",
                   quantile(confeds_total, 0));

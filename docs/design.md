@@ -1592,6 +1592,26 @@ Settled realms with chariots already fight better through the chariot's war bonu
 
 **In one 9000-year run:** about 7,300 refugee flights (13 million people); about 4,400 pestilence records (1.1 million dead); 561 confederation migrations; 128 realms founded by exiles; about 1,000 folk migrations. There were about 2,300 cultures at the end.
 
+### The shadow-empire check (Phase 9 done)
+
+Phase 9's finish line was that herder–farmer frontiers behave like Barfield's shadow empires: steppe empires that grow by extorting rich farming empires and live off them.
+
+**First measurement.** Confederations beside realms of over 500,000 people were no larger and no longer-lived than those beside small chiefdoms (correlation of sizes about 0 in two runs). A big neighbour's wealth only steadied a leader's hold; it never drew more clans to him. And a big realm's army meant it never paid and could crush the confederation.
+
+**What changed.**
+
+- **Wealth draws followers.** A leader's store against what his herds give (0–3) adds 15% per unit to his army and 10% per unit to his reach over the grazing lands.
+- **Tribute to nomads is lighter.** A realm pays a confederation about a third of what a vassal pays its overlord (about 10% of its income), so even a big realm can afford it.
+- **Paying is weighed against the raids.** Besides the armies, a realm is likelier to pay the more often these raiders have ravaged it in the last ten years (+0.06 each, up to four), and if they ride (+0.08).
+- **Nomads can't be caught.** An army that marches on a confederation's camp usually finds it empty: unless the warriors choose to stand (they have at least 80% of the attackers' numbers) or are caught (half the time, less on horseback), the attackers only wear themselves out on the grassland (+0.15 exhaustion).
+- **Horse peoples conquer the weak, not the strong.** Horse conquest now needs 1.6 times the target's army, and a target whose ruler's hold is weak (legitimacy under 0.4) or that has under 150,000 people. A strong, rich realm is a goose to be plucked, not killed.
+
+**The check.** Confederations fed by tribute from a realm of 200,000+ people should last at least 1.5 times as long as those never paid. Across four seeds the median ratio is about 9. That figure is inflated by survivorship: a confederation must live a while to be paid at all, and many unpaid ones are bands that fall apart in a couple of years. It confirms that tribute sustains confederations, not how strongly. Size itself still correlates only weakly with the neighbour's size, because a confederation can hold only the herders its grazing land carries, and the biggest realms sit in river valleys ringed by desert with little grazing.
+
+**Side effects.** Horse conquests rose to a median of 42 per run (from 12–15); about 57% of demands are paid. Every other target holds, including the share of people under states in 2500–2000 BCE (4.8%). Tuning along the way showed this balance is delicate: stronger wealth effects or long-lived confederations quickly crushed early states.
+
+With this, Phase 9 is done except naval war and piracy, mercenaries and peace treaties, which are left for later.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

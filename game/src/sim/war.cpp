@@ -349,10 +349,16 @@ void Simulation::war_month(uint32_t wi, int month, int32_t yr) {
                     state_.wars[wi].score = std::min(1.0f, state_.wars[wi].score + 0.03f);
             }
         } else if (D.flags & PF_NOMAD) {
-            // A confederation's camp has no walls: its warriors stand and fight for it, or it is taken.
-            W.siege = 1;
-            war_battle(wi, month, yr, true);
-            if (state_.wars[wi].ended != kAlive) return;
+            // A confederation's camp has no walls, but its people can ride away: unless the warriors choose to stand
+            // or are caught, the army finds an empty camp and wears itself out on the open grassland.
+            const double catch_chance = 0.5 / (1.0 + 1.5 * double(polity_mod(d, TE_RAID)));
+            if (W.men[1] >= 0.8f * W.men[0] || rng.uniform() < catch_chance) {
+                W.siege = 1;
+                war_battle(wi, month, yr, true);
+                if (state_.wars[wi].ended != kAlive) return;
+            } else {
+                W.exhaustion[0] += 0.15f;
+            }
         } else {
             // At the walls: starve them out, or storm them.
             W.siege++;
