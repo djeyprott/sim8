@@ -856,8 +856,24 @@ int main(int argc, char** argv) {
                 // The year's trade: each route between neighbouring markets, as thick as what it carries (log scale)
                 // and coloured by its main good; the busiest markets as dots.
                 std::vector<float> through(snap->settlements.size(), 0.0f);
-                for (const TradeLink& l : snap->trade_links) {
-                    if (l.flow < 20.0f || l.a >= snap->settlements.size() || l.b >= snap->settlements.size()) continue;
+                // Only the busier routes (a tenth of what the 90th-percentile route carries, or more), the houses' last.
+                float floor_flow = 20.0f;
+                {
+                    std::vector<float> f;
+                    for (const TradeLink& l : snap->trade_links) f.push_back(l.flow);
+                    if (!f.empty()) {
+                        std::nth_element(f.begin(), f.begin() + std::ptrdiff_t(f.size() * 9 / 10), f.end());
+                        floor_flow = std::max(floor_flow, 0.1f * f[f.size() * 9 / 10]);
+                    }
+                }
+                std::vector<const TradeLink*> order;
+                for (const TradeLink& l : snap->trade_links)
+                    if (!l.house) order.push_back(&l);
+                for (const TradeLink& l : snap->trade_links)
+                    if (l.house) order.push_back(&l);
+                for (const TradeLink* lp : order) {
+                    const TradeLink& l = *lp;
+                    if (l.flow < floor_flow || l.a >= snap->settlements.size() || l.b >= snap->settlements.size()) continue;
                     through[l.a] += l.flow;
                     through[l.b] += l.flow;
                     int top = 0;
@@ -865,6 +881,7 @@ int main(int argc, char** argv) {
                         if (l.by_good[g] > l.by_good[top]) top = g;
                     float r, gg, b;
                     good_colour(top, r, gg, b);
+                    if (l.house) { r = 0.9f; gg = 0.1f; b = 0.25f; }   // a merchant house's own route: crimson
                     const float thick = std::clamp(0.6f * std::log10(l.flow) - 0.4f, 0.6f, 5.0f) * std::clamp(scale, 0.7f, 2.0f);
                     float ax, ay, bx, by;
                     map->map_xy(snap->settlements[l.a].cell, ax, ay);

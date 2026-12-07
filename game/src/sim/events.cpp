@@ -48,6 +48,8 @@ const char* event_type_name(uint16_t type) {
         case EV_TRIBUTE_DEMAND: return "Tribute demanded";
         case EV_REFUGEES: return "Refugees";
         case EV_HORDE_MOVES: return "Horde moves";
+        case EV_TRADE_POST: return "Trading post";
+        case EV_CONFISCATION: return "Confiscation";
         case EV_PESTILENCE: return "Pestilence";
         case EV_TRIBUTE_ENDS: return "Tribute ends";
         case EV_BREAKAWAY: return "Breakaway";
@@ -286,8 +288,29 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             std::snprintf(b, sizeof b, "%s marries %s, binding %s to %s", fig(e.cell).c_str(), fig(e.cell2).c_str(),
                           e.culture ? pol(e.culture - 1).c_str() : "?", e.culture2 ? pol(e.culture2 - 1).c_str() : "?");
             break;
-        case EV_ORG_FOUNDED:
-            std::snprintf(b, sizeof b, "%s founds %s in %s", fig(e.cell).c_str(), org(e.culture2).c_str(), pol(e.culture).c_str());
+        case EV_ORG_FOUNDED: {
+            const std::string seat = e.cell2 && nb ? " at " + nb->settlement(e.cell2 - 1) : "";
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "%s founds %s%s", fig(e.cell).c_str(), org(e.culture2).c_str(), seat.c_str());
+            else
+                std::snprintf(b, sizeof b, "%s founds %s in %s%s", fig(e.cell).c_str(), org(e.culture2).c_str(), pol(e.culture).c_str(),
+                              seat.c_str());
+            break;
+        }
+        case EV_TRADE_POST: {
+            const std::string post = nb ? nb->settlement(e.cell) : "a distant town";
+            static const char* why[] = {"opens a trading post at %s", "loses its post at %s: the town is no more",
+                                        "loses its post at %s, seized in war"};
+            char what[160];
+            std::snprintf(what, sizeof what, why[std::min<int>(e.flags, 2)], post.c_str());
+            std::string who = org(e.culture2);
+            if (!who.empty()) who[0] = char(std::toupper(static_cast<unsigned char>(who[0])));
+            std::snprintf(b, sizeof b, "%s %s", who.c_str(), what);
+            break;
+        }
+        case EV_CONFISCATION:
+            std::snprintf(b, sizeof b, "%s of %s seizes %.0f of the wealth of %s", fig(e.cell).c_str(), pol(e.culture).c_str(), e.amount,
+                          org(e.culture2).c_str());
             break;
         case EV_FISCAL_CRISIS:
             std::snprintf(b, sizeof b, "%s cannot pay its warriors: %.0f desert", Pol(e.culture2).c_str(), e.amount);

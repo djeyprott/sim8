@@ -12,6 +12,7 @@
 #include <queue>
 
 #include "core/dmath.h"
+#include "core/rng.h"
 #include "sim/simulation.h"
 #include "sim/tech.h"
 
@@ -25,6 +26,10 @@ constexpr float kSpoil[kGoods] = {0.2f, 0.1f, 0.02f, 0.02f, 0.02f, 0.02f, 0.01f,
 constexpr float kMaxDist = 15.0f;   // a market's hinterland reaches this far (travel cost)
 constexpr float kSeaCost = 2.5f;    // a stretch of sea, hugging the coast
 constexpr int kPasses = 3;
+constexpr float kToll = 0.02f;        // a realm's dues on what leaves and on what enters its towns' markets
+constexpr float kHouseCut = 0.05f;    // a merchant house's profit on what it carries on its own routes
+constexpr float kHomeCut = 0.01f;     // ... and its commission on trade through its home market
+constexpr int kMaxPosts = 6;
 // World resource kinds (bake/curated.py): 0 copper 1 tin 2 iron 3 gold 4 silver 5 salt 6 obsidian 7 lapis 8 jade
 // 9 amber 10 turquoise.
 enum { DK_COPPER, DK_TIN, DK_IRON, DK_GOLD, DK_SILVER, DK_SALT, DK_OBSIDIAN, DK_LAPIS, DK_JADE, DK_AMBER, DK_TURQUOISE, DK_COUNT };
@@ -110,6 +115,23 @@ void Simulation::trade_year(int32_t yr) {
         }
     }
 
+    // Merchant houses' own routes, home to each trading post: organized caravans and ships, at half the usual cost.
+    {
+        for (const TradePost& tp : state_.trade_posts) {
+            const Organization& og = state_.orgs[tp.org];
+            if (og.ended != kAlive || !og.hq || og.hq - 1 >= ns || tp.settlement >= ns) continue;
+            const uint32_t a = og.hq - 1, b = tp.settlement;
+            if (!S[a].alive || !S[b].alive || a == b) continue;
+            const double km = km_between(S[a].cell, S[b].cell);
+            TradeLink l;
+            l.a = a;
+            l.b = b;
+            l.cost = float(0.0065 * km);
+            l.house = tp.org + 1;
+            L.push_back(l);
+        }
+    }
+
     // What each hinterland has: people, farmers, herders, hunger, deposits.
     std::vector<float> people(ns, 0), farmers(ns, 0), herders(ns, 0), hunger(ns, 0);
     std::vector<float> deposit(ns * DK_COUNT, 0.0f);
@@ -185,7 +207,7 @@ void Simulation::trade_year(int32_t yr) {
         wa[GD_COPPER] = cu ? 0.0005f * P + 0.9f * smiths : 0.0f;
         wa[GD_TIN] = br ? 0.1f * smiths : cu ? 0.0002f * P : 0.0f;   // (copper-workers try it in their alloys)
         wa[GD_IRON] = fe ? 0.001f * P : 0.0f;
-        wa[GD_LUXURY] = 0.0003f * P * std::max(0.2f, 1.0f + tr[T_HIERARCHY]);
+        wa[GD_LUXURY] = 0.0001f * P * std::max(0.2f, 1.0f + tr[T_HIERARCHY]);
         wa[GD_CRAFTS] = 0.001f * P;
         wa[GD_BRONZE] = br ? 0.0008f * P : 0.0f;
     }
@@ -216,6 +238,16 @@ void Simulation::trade_year(int32_t yr) {
                     pb = std::max(pb, pa - c);
                 }
     };
+    // Who takes a cut: the realm holding each market, and the merchant house at home there.
+    const size_t npol = state_.polities.size();
+    std::vector<uint32_t> realm_of(ns, 0), house_at(ns, 0);
+    for (size_t s = 0; s < ns; ++s)
+        if (S[s].alive && S[s].cell < state_.cell_owner.size()) realm_of[s] = state_.cell_owner[S[s].cell];
+    for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+        const Organization& og = state_.orgs[o];
+        if (og.kind == OK_MERCHANTS && og.ended == kAlive && og.hq && og.hq - 1 < ns) house_at[og.hq - 1] = o + 1;
+    }
+    std::vector<float> tolls(npol, 0.0f), profit(state_.orgs.size(), 0.0f);
     // Goods move toward where they are worth more, a few steps a year.
     for (int pass = 0; pass < kPasses; ++pass) {
         set_prices();
@@ -238,10 +270,35 @@ void Simulation::trade_year(int32_t yr) {
                     const float value = move * kBase[g];
                     l.flow += value;
                     l.by_good[g] += value;
+                    if (realm_of[from]) tolls[realm_of[from] - 1] += kToll * value;
+                    if (realm_of[to]) tolls[realm_of[to] - 1] += kToll * value;
+                    if (l.house) profit[l.house - 1] += kHouseCut * value;
+                    if (house_at[from]) profit[house_at[from] - 1] += kHomeCut * value;
+                    if (house_at[to]) profit[house_at[to] - 1] += kHomeCut * value;
                 }
             }
         }
     }
+    // Tolls go to the realms' treasuries; the houses keep their profits.
+    if (state_.toll_income.size() < npol) state_.toll_income.resize(npol, 0.0f);
+    for (size_t p = 0; p < npol; ++p) {
+        state_.toll_income[p] = tolls[p];
+        if (tolls[p] > 0 && !(state_.polities[p].flags & PF_ENDED)) state_.polities[p].treasury += tolls[p];
+    }
+    for (size_t o = 0; o < profit.size(); ++o) state_.orgs[o].wealth += profit[o];
+    // How well each court is supplied with luxuries (what its capital's market holds against what it wants).
+    if (state_.court_luxury.size() < npol) state_.court_luxury.resize(npol, 0.0f);
+    for (size_t p = 0; p < npol; ++p) {
+        const Polity& po = state_.polities[p];
+        float met = 0;
+        if (!(po.flags & PF_ENDED) && po.capital < ns && S[po.capital].alive) {
+            const float wl = want[size_t(po.capital) * kGoods + GD_LUXURY];
+            met = wl > 0 ? std::min(1.0f, stock[size_t(po.capital) * kGoods + GD_LUXURY] / wl) : 0.0f;
+        }
+        state_.court_luxury[p] = met;
+    }
+    merchants_year(yr, realm_of);
+
     // What each cell's market has at hand this year (for what its people can know and do), and which market it is
     // (where the hungry turn for grain: population.cpp).
     state_.cell_market = market_of_;
@@ -258,6 +315,165 @@ void Simulation::trade_year(int32_t yr) {
             float& st = stock[s * kGoods + g];
             st = std::max(0.0f, st - std::min(st, want[s * kGoods + g]));
         }
+    }
+}
+
+double Simulation::km_between(uint32_t c1, uint32_t c2) const {
+    const World& w = world_;
+    const double d2r = 3.14159265358979323846 / 180.0;
+    const double la1 = w.lat[c1] * d2r, la2 = w.lat[c2] * d2r, dl = (w.lon[c2] - w.lon[c1]) * d2r;
+    const double h = dm::sin((la2 - la1) / 2) * dm::sin((la2 - la1) / 2) + dm::cos(la1) * dm::cos(la2) * dm::sin(dl / 2) * dm::sin(dl / 2);
+    return 2.0 * 6371.0 * dm::asin(std::min(1.0, std::sqrt(h)));
+}
+
+// Merchant houses: founded in busy markets among commercial peoples; they open trading posts in distant markets
+// (their own routes, at half the cost), lose them when a town dies or the realms go to war, are ruined when their
+// home town dies, and may have their wealth seized by a greedy, short-of-money ruler.
+void Simulation::merchants_year(int32_t yr, const std::vector<uint32_t>& realm_of) {
+    const auto& S = state_.settlements;
+    const size_t ns = S.size();
+    const std::vector<TradeLink>& L = state_.trade_links;
+    auto& F = state_.figures;
+    // Trade through each market this year, and its neighbours by road (not the houses' own routes).
+    std::vector<float> through(ns, 0.0f);
+    std::vector<std::vector<uint32_t>> adj(ns);
+    for (const TradeLink& l : L) {
+        through[l.a] += l.flow;
+        through[l.b] += l.flow;
+        if (!l.house) {
+            adj[l.a].push_back(l.b);
+            adj[l.b].push_back(l.a);
+        }
+    }
+    // Realms at war with each other (their merchants' posts are seized).
+    std::vector<uint64_t> enemies;
+    for (const War& wr : state_.wars)
+        if (wr.ended == kAlive) {
+            enemies.push_back(uint64_t(std::min(wr.side[0], wr.side[1])) << 32 | std::max(wr.side[0], wr.side[1]));
+        }
+    std::sort(enemies.begin(), enemies.end());
+    auto at_war = [&](uint32_t r1, uint32_t r2) {   // (realms + 1)
+        if (!r1 || !r2 || r1 == r2) return false;
+        const uint64_t k = uint64_t(std::min(r1, r2) - 1) << 32 | (std::max(r1, r2) - 1);
+        return std::binary_search(enemies.begin(), enemies.end(), k);
+    };
+    std::vector<uint8_t> has_house(ns, 0);
+    std::vector<int> posts(state_.orgs.size(), 0);
+    for (const Organization& og : state_.orgs)
+        if (og.kind == OK_MERCHANTS && og.ended == kAlive && og.hq && og.hq - 1 < ns) has_house[og.hq - 1] = 1;
+    // Posts lost: the town died, or its realm is at war with the house's.
+    {
+        std::vector<TradePost> keep;
+        for (const TradePost& tp : state_.trade_posts) {
+            Organization& og = state_.orgs[tp.org];
+            if (og.ended != kAlive) continue;
+            const bool gone = tp.settlement >= ns || !S[tp.settlement].alive;
+            const bool war = !gone && og.hq && og.hq - 1 < ns && at_war(realm_of[tp.settlement], realm_of[og.hq - 1]);
+            if (gone || war) {
+                Event e;
+                e.year = yr;
+                e.type = EV_TRADE_POST;
+                e.culture2 = tp.org;
+                e.cell = tp.settlement;
+                e.cell2 = og.hq ? og.hq - 1 : 0;
+                e.flags = gone ? 1 : 2;
+                log_event(e);
+                if (war) og.wealth *= 0.8f;   // the goods in the post are seized
+                continue;
+            }
+            keep.push_back(tp);
+            ++posts[tp.org];
+        }
+        state_.trade_posts.swap(keep);
+    }
+    if (org_members_.size() < state_.orgs.size()) index_members();
+    for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+        Organization& og = state_.orgs[o];
+        if (og.kind != OK_MERCHANTS || og.ended != kAlive) continue;
+        const uint32_t home = og.hq ? og.hq - 1 : UINT32_MAX;
+        // Ruined when its home town dies.
+        if (home >= ns || !S[home].alive) {
+            dissolve_org(o, 0);
+            continue;
+        }
+        og.polity = realm_of[home];   // it serves whoever holds its town
+        og.members = 15.0f + 10.0f * float(posts[o]);
+        Rng rng(state_.seed, SYS_TRADE, uint64_t(o) * 4 + 1, uint64_t(yr - kStartYear));
+        // A greedy ruler short of money may seize its wealth.
+        if (og.polity) {
+            Polity& po = state_.polities[og.polity - 1];
+            const float income = og.polity - 1 < income_.size() ? income_[og.polity - 1] : 0.0f;
+            if (po.ruler && og.wealth > 200.0f && po.treasury < 0.5f * income && F[po.ruler - 1].pers[P_GREED] > 40 &&
+                rng.uniform() < 0.05 + 0.002 * F[po.ruler - 1].pers[P_GREED]) {
+                const float take = 0.5f * og.wealth;
+                Event e;
+                e.year = yr;
+                e.type = EV_CONFISCATION;
+                e.culture = og.polity - 1;
+                e.culture2 = o;
+                e.cell = po.ruler - 1;
+                e.amount = take;
+                const uint32_t ev = log_event(e);
+                og.wealth -= take;
+                po.treasury += take;
+                og.loyalty = std::max(0.0f, og.loyalty - 0.4f);
+                og.grievance = ev;
+                if (og.leader && F[og.leader - 1].died == kAlive) relate(og.leader - 1, po.ruler - 1, -40.0f, ev);
+            }
+        }
+        // A new post: in a busy market a few roads off, if the house can afford another.
+        if (posts[o] < std::min(kMaxPosts, 1 + int(og.wealth / 300.0f)) && rng.uniform() < 0.15) {
+            std::vector<int> depth(ns, -1);
+            std::vector<uint32_t> frontier{home}, next;
+            depth[home] = 0;
+            uint32_t pick = UINT32_MAX;
+            double best = -1;
+            for (int d = 1; d <= 8 && !frontier.empty(); ++d) {
+                next.clear();
+                for (uint32_t s : frontier)
+                    for (uint32_t m : adj[s]) {
+                        if (depth[m] >= 0) continue;
+                        depth[m] = d;
+                        next.push_back(m);
+                        if (d < 3 || at_war(realm_of[m], realm_of[home])) continue;
+                        if (km_between(S[home].cell, S[m].cell) > 1500.0) continue;   // (Kanesh was 1,000 km from Ashur)
+                        bool already = false;
+                        for (const TradePost& tp : state_.trade_posts) already = already || (tp.org == o && tp.settlement == m);
+                        if (already) continue;
+                        const double score = double(through[m]) * (0.5 + rng.uniform());
+                        if (score > best) {
+                            best = score;
+                            pick = m;
+                        }
+                    }
+                frontier.swap(next);
+            }
+            if (pick != UINT32_MAX && best > 200.0) {
+                state_.trade_posts.push_back({o, pick, yr});
+                Event e;
+                e.year = yr;
+                e.type = EV_TRADE_POST;
+                e.culture2 = o;
+                e.cell = pick;
+                e.cell2 = home;
+                log_event(e);
+            }
+        }
+    }
+    // New houses: in busy markets among commercial peoples, where none is at home yet.
+    for (uint32_t s = 0; s < ns; ++s) {
+        if (!S[s].alive || has_house[s] || through[s] < 1500.0f || S[s].pop < 3000.0f) continue;
+        if (!realm_of[s] || state_.polities[realm_of[s] - 1].level < 2) continue;   // (the age of palaces and kingdoms)
+        const uint32_t cu = S[s].culture;
+        const float tr = state_.culture_traits[size_t(cu) * kTraits + T_TRADE];
+        if (tr < -0.3f) continue;
+        Rng rng(state_.seed, SYS_TRADE, uint64_t(s) * 4 + 2, uint64_t(yr - kStartYear));
+        if (rng.uniform() >= 0.003 * std::min(3.0, double(through[s]) / 3000.0) * (1.0 + double(tr))) continue;
+        const uint32_t lf = new_figure(cu, realm_of[s], yr - 30 - int32_t(rng.below(15)), 0, 0, 0, 0);
+        if (org_members_.size() < state_.orgs.size()) index_members();
+        const uint32_t o = found_org(OK_MERCHANTS, realm_of[s], cu, lf, s + 1, 0, {});
+        state_.orgs[o].wealth = 0.05f * through[s];
+        has_house[s] = 1;
     }
 }
 

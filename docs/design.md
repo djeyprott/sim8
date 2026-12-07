@@ -1652,6 +1652,24 @@ Goods now move between towns along real routes (`trade.cpp`). In this first stag
 
 Iron is still gated by distance to ore.
 
+### Trade, stage 3: tolls, luxuries at court, merchant houses
+
+**Tolls.** The realm holding a market takes 2% of the value of what leaves it and 2% of what enters it, into its treasury. Goods that pass through many towns are tolled many times. Around 1000 BCE tolls bring realms about half what their armies cost (roughly a fifth to a third of their income), most to those astride busy routes.
+
+**Luxuries at court.** Each capital's court wants luxuries in proportion to its people of rank. How fully its market met that want (0–1) adds up to 0.06 to the ruler's legitimacy target the next year. It only adds: few courts get much (about 5–10% of their want, on average), and a penalty against a baseline lowered every ruler at once. Ordinary people want fewer luxuries than at first, leaving more for courts.
+
+**Merchant houses** are a new kind of organization. Everyday exchange stays anonymous (the flows of stages 1–2); houses are the organized long-distance trade on top of it, the trade that shapes politics.
+
+- **Founding:** in a market that carries a lot of trade (1,500+ a year), a town of 3,000+ people in a kingdom or state, among a people not averse to trade (its trade trait decides how likely). A merchant figure founds "the merchant house of X", seated in that town. A house serves whichever realm holds its town.
+- **Trading posts:** a house with the means (one post, plus one per 300 of wealth, up to six) may open a post in a busy market 3–8 roads from home and no more than 1,500 km away (without that cap, posts crossed the Sahara, where towns are few and roads long). Each post is the house's own route, home to post, at half the usual carrying cost (about 0.0065 per km), so long-distance trade runs through the houses. The Assyrian merchants' colony at Kanesh, 1,000 km from Ashur, is the model.
+- **Profit:** 5% of what moves on its own routes, and 1% of all trade through its home market. Its wealth makes it powerful at court through the existing organization rules, and its leader can plot like any other.
+- **Losses:** a post is lost when its town dies, or seized (with a fifth of the house's wealth) when the post's realm and the house's go to war. A house whose home town dies is ruined.
+- **Confiscation:** a greedy ruler (greed over 40) short of money (treasury under half the year's income) may seize half the wealth of a rich house (over 200). The house's loyalty falls and its leader hates the ruler for it.
+
+**On the map** each house's own routes are drawn in crimson on the Trade map, on top of the rest. The map draws only the busier routes (at least a tenth of what the 90th-percentile route carries), since by 1000 BCE there are over 5,000 markets and drawing every route makes a solid web.
+
+**In one 9000-year run:** about 100 houses and 570 posts are active by 1000 BCE; about 1,500 posts were opened in all and 420 lost; 16 confiscations.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

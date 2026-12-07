@@ -588,6 +588,7 @@ Legend map_legend(MapMode mode, const MapData& d, const World& w, const NameBook
                 good_colour(g, r, gg, b);
                 sw({r, gg, b}, good_name(g));
             }
+            sw({0.9f, 0.1f, 0.25f}, "a merchant house's own route");
             L.note = "Each route is coloured by what it carries most; thicker carries more.";
             break;
         }

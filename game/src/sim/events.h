@@ -97,7 +97,11 @@ enum EventType : uint16_t {
                               // amount = dead this month, amount2 = months of siege
     EV_HORDE_MOVES = 60,      // a confederation strikes camp and moves: culture2 = it (polity), culture = its people,
                               // cell = old camp, cell2 = new camp, amount = people who went with it
-    EV_TYPE_COUNT = 61,
+    EV_TRADE_POST = 61,       // a merchant house opens (flags 0) or loses (flags 1: the town died, 2: war) a trading post:
+                              // culture2 = the house (organization), cell = the post (settlement), cell2 = its home (settlement)
+    EV_CONFISCATION = 62,     // a ruler seizes a merchant house's wealth: culture = the realm (polity), culture2 = the house,
+                              // cell = the ruler (figure), amount = what was taken
+    EV_TYPE_COUNT = 63,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

@@ -107,6 +107,16 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_CULTURE, e.culture, "refugees");
             if (e.culture2 != UINT32_MAX) add(ET_POLITY, e.culture2, "realm");
             break;
+        case EV_TRADE_POST:
+            add(ET_ORG, e.culture2, "merchant house");
+            add(ET_SETTLEMENT, e.cell, "post");
+            add(ET_SETTLEMENT, e.cell2, "home");
+            break;
+        case EV_CONFISCATION:
+            add(ET_POLITY, e.culture, "realm");
+            add(ET_ORG, e.culture2, "merchant house");
+            add(ET_FIGURE, e.cell, "ruler");
+            break;
         case EV_HORDE_MOVES:
             add(ET_POLITY, e.culture2, "confederation");
             add(ET_CULTURE, e.culture, "people");

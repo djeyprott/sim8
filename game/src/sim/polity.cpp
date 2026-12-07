@@ -49,7 +49,7 @@ const char* talent_name(int t) {
 }
 
 const char* org_kind_name(uint8_t kind) {
-    static const char* k[] = {"ruling house", "warrior band", "priesthood", "noble house", "sect", "governor's household", "rebel band", "scribal college"};
+    static const char* k[] = {"ruling house", "warrior band", "priesthood", "noble house", "sect", "governor's household", "rebel band", "scribal college", "merchant house"};
     return kind < OK_COUNT ? k[kind] : "?";
 }
 
@@ -1015,6 +1015,9 @@ void Simulation::economy_year(int32_t yr) {
         if (ruler) leg_target += (float(ruler->talent[TL_CHARISMA]) / 255.0f - 0.15f) * 0.3f;
         if (po.treasury > 2.0f * income[p] && income[p] > 0) leg_target += 0.08f;
         else if (po.treasury < 0) leg_target -= 0.1f;
+        // A court well supplied with luxuries (gold, lapis, amber...) displays its ruler's greatness; one starved of
+        // them looks poor (trade.cpp measures it at the capital's market).
+        if (p < state_.court_luxury.size()) leg_target += 0.06f * state_.court_luxury[p];
         if (po.flags & PF_NOMAD)   // the clans follow a leader who brings them plunder
             leg_target = 0.2f + 0.35f * std::clamp(po.treasury / (2.0f * income[p] + 50.0f), 0.0f, 1.0f) +
                          (ruler ? (float(ruler->talent[TL_CHARISMA]) / 255.0f - 0.15f) * 0.3f : 0.0f);

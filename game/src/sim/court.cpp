@@ -240,6 +240,17 @@ uint32_t Simulation::found_org(uint8_t kind, uint32_t p1, uint32_t culture, uint
             o.agenda[AG_PIETY] = ag(85);
             o.agenda[AG_INDEPENDENCE] = ag(40);
             break;
+        case OK_MERCHANTS:
+            o.name_a = f.name_a;
+            o.name_b = f.name_b;
+            o.rule = OR_HEREDITARY;
+            o.status = OS_SANCTIONED;
+            o.members = 15;
+            o.agenda[AG_WEALTH] = ag(80);
+            o.agenda[AG_INFLUENCE] = ag(30);
+            o.agenda[AG_PIETY] = ag(100.0 * t[T_RELIGIOSITY] * 0.3);
+            o.agenda[AG_INDEPENDENCE] = ag(30);
+            break;
         case OK_REBELS:
             o.name_a = f.name_a;
             o.name_b = C_SPEAR;
@@ -264,6 +275,8 @@ uint32_t Simulation::found_org(uint8_t kind, uint32_t p1, uint32_t culture, uint
     e.culture = p1 ? p1 - 1 : 0;
     e.culture2 = id;
     e.cell = leader;
+    e.cell2 = hq1;           // its seat (settlement + 1), if any
+    e.flags = p1 ? 0 : 1;    // 1: under no realm
     log_event(e, causes);
     return id;
 }

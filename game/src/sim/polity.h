@@ -121,6 +121,7 @@ enum OrgKind : uint8_t {
     OK_ROYAL_HOUSE, OK_WARRIOR_BAND, OK_PRIESTHOOD,   // Phase 6
     OK_NOBLE_HOUSE, OK_SECT, OK_HOUSEHOLD, OK_REBELS,  // Phase 7
     OK_SCRIBES,                                        // Phase 8: keepers of writing and learning
+    OK_MERCHANTS,                                      // trade: a merchant house, with trading posts abroad
     OK_COUNT
 };
 const char* org_kind_name(uint8_t kind);   // "ruling house"

@@ -182,6 +182,7 @@ std::string NameBook::organization(uint32_t o, int32_t year) const {
         }
         case OK_HOUSEHOLD: return "the household of " + n;
         case OK_REBELS: return "the " + n + " rebels";
+        case OK_MERCHANTS: return "the merchant house of " + n;
         default: return n;
     }
 }
