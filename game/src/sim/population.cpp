@@ -819,6 +819,27 @@ void Simulation::population_year() {
     });
 
     // What the hungry bought comes out of the markets, and what full granaries could not hold goes in (in group order).
+    if (markets) {
+        // A market whose grain fed many hungry this year is remembered for it.
+        std::vector<float> relief(state_.settlements.size(), 0.0f);
+        for (size_t g = 0; g < slots; ++g) {
+            const int32_t m = state_.cell_market[G.cell[g]];
+            if (m >= 0 && size_t(m) < relief.size()) relief[size_t(m)] += grain_drawn[g];
+        }
+        // Only the year's greatest relief makes the chronicle, and only when it fed a multitude.
+        size_t best = relief.size();
+        for (size_t m = 0; m < relief.size(); ++m)
+            if (relief[m] >= 10000.0f && state_.settlements[m].alive && (best == relief.size() || relief[m] > relief[best]))
+                best = m;
+        if (best < relief.size()) {
+            Event e;
+            e.year = int32_t(yr);
+            e.type = EV_GRAIN_RELIEF;
+            e.cell = uint32_t(best);
+            e.amount = relief[best];
+            log_event(e);
+        }
+    }
     if (markets)
         for (size_t g = 0; g < slots; ++g) {
             const int32_t m = state_.cell_market[G.cell[g]];

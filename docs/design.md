@@ -1670,6 +1670,18 @@ Iron is still gated by distance to ore.
 
 **In one 9000-year run:** about 100 houses and 570 posts are active by 1000 BCE; about 1,500 posts were opened in all and 420 lost; 16 confiscations.
 
+### Trade, stage 4: war and the chronicle
+
+War now shapes trade, and trade shapes war.
+
+- **Cut roads.** No goods flow between two realms at war, and none pass through a capital under siege. Each war counts the trade it cut, and the chronicle records the first cut of every war once.
+- **Reasons to fight.** A realm looking for a war weighs the ore its neighbour holds (half again as tempting when it has none of its own) and the tolls its neighbour's markets bring in.
+- **Chronicle.** Four new events: the first copper, tin, bronze, iron or luxuries to reach each region; a market becoming its region's chief market (at least 2000 a year passing through, and a quarter more than the old hub); a war cutting trade; and the year's greatest famine relief, when a market's grain fed the hungry from 10,000 or more of its stock.
+- **Inspector.** On the Trade map, the Inspector shows a market's realm, last year's trade passing through it, its tolls, the goods it holds, the merchant houses based there and their posts.
+- **Batch checks.** Tin must reach at least 1,000 km from its mines, merchant houses must form in every run, and where bronze is known most of its people must have tin at hand.
+
+The first version recorded every relief of 2000 or more: 30,000 per run, which buried the chronicle. Only the year's largest relief is now recorded, and only above 10,000.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

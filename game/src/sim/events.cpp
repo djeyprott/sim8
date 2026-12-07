@@ -50,6 +50,10 @@ const char* event_type_name(uint16_t type) {
         case EV_HORDE_MOVES: return "Horde moves";
         case EV_TRADE_POST: return "Trading post";
         case EV_CONFISCATION: return "Confiscation";
+        case EV_TRADE_CUT: return "Trade cut by war";
+        case EV_GOOD_ARRIVES: return "New goods arrive";
+        case EV_GRAIN_RELIEF: return "Grain relief";
+        case EV_CHIEF_MARKET: return "Chief market";
         case EV_PESTILENCE: return "Pestilence";
         case EV_TRIBUTE_ENDS: return "Tribute ends";
         case EV_BREAKAWAY: return "Breakaway";
@@ -306,6 +310,31 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             std::string who = org(e.culture2);
             if (!who.empty()) who[0] = char(std::toupper(static_cast<unsigned char>(who[0])));
             std::snprintf(b, sizeof b, "%s %s", who.c_str(), what);
+            break;
+        }
+        case EV_TRADE_CUT:
+            std::snprintf(b, sizeof b, "War between %s and %s cuts the trade between them (worth %.0f a year)", pol(e.culture).c_str(),
+                          pol(e.culture2).c_str(), e.amount);
+            break;
+        case EV_GOOD_ARRIVES: {
+            std::string g = good_name(int(e.culture));
+            if (!g.empty()) g[0] = char(std::toupper(static_cast<unsigned char>(g[0])));
+            const std::string town = nb ? nb->settlement(e.cell) : "a market";
+            std::snprintf(b, sizeof b, "%s reach%s these lands for the first time, at the market of %s", g.c_str(),
+                          e.culture == GD_LUXURY ? "" : "es", town.c_str());
+            break;
+        }
+        case EV_GRAIN_RELIEF: {
+            const std::string town = nb ? nb->settlement(e.cell) : "a market";
+            std::snprintf(b, sizeof b, "Grain bought at the market of %s feeds the hungry in a bad year (%.0f people's food for a year)",
+                          town.c_str(), e.amount);
+            break;
+        }
+        case EV_CHIEF_MARKET: {
+            const std::string town = nb ? nb->settlement(e.cell) : "a town";
+            const std::string old = e.cell2 && nb ? ", outdoing " + nb->settlement(e.cell2 - 1) : "";
+            std::snprintf(b, sizeof b, "%s becomes the chief market of its lands%s (trade worth %.0f a year)", town.c_str(), old.c_str(),
+                          e.amount);
             break;
         }
         case EV_CONFISCATION:

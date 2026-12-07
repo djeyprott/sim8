@@ -112,6 +112,18 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_SETTLEMENT, e.cell, "post");
             add(ET_SETTLEMENT, e.cell2, "home");
             break;
+        case EV_TRADE_CUT:
+            add(ET_POLITY, e.culture, "attacker");
+            add(ET_POLITY, e.culture2, "defender");
+            break;
+        case EV_GOOD_ARRIVES:
+        case EV_GRAIN_RELIEF:
+            add(ET_SETTLEMENT, e.cell, "market");
+            break;
+        case EV_CHIEF_MARKET:
+            add(ET_SETTLEMENT, e.cell, "market");
+            if (e.cell2) add(ET_SETTLEMENT, e.cell2 - 1, "outdone");
+            break;
         case EV_CONFISCATION:
             add(ET_POLITY, e.culture, "realm");
             add(ET_ORG, e.culture2, "merchant house");

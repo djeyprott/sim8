@@ -1460,6 +1460,12 @@ void Simulation::wars_year(int32_t yr) {
     std::vector<uint8_t> at_war(state_.polities.size(), 0);
     for (const War& wr : state_.wars)
         if (wr.ended == kAlive) at_war[wr.side[0]] = at_war[wr.side[1]] = 1;
+    // What each realm holds worth fighting for: ore (copper, tin, iron, gold, silver) and rich trade.
+    std::vector<uint8_t> ore(state_.polities.size(), 0);
+    for (size_t k = 0; k + 2 < w.rsrc.size(); k += 3) {
+        const uint32_t c = w.rsrc[k], r = w.rsrc[k + 1];
+        if (c < state_.cell_owner.size() && r <= 4 && state_.cell_owner[c]) ore[state_.cell_owner[c] - 1] |= uint8_t(1u << r);
+    }
     for (uint64_t pr : pairs) {
         for (int dir = 0; dir < 2; ++dir) {
             const uint32_t a = (dir ? uint32_t(pr) : uint32_t(pr >> 32)) - 1, d = (dir ? uint32_t(pr >> 32) : uint32_t(pr)) - 1;
@@ -1555,6 +1561,10 @@ void Simulation::wars_year(int32_t yr) {
             const bool claim = ra.mother && F[ra.mother - 1].house && F[ra.mother - 1].house == D.house;
             if (tied) p *= 0.3;
             if (claim) p *= 3.0;
+            // Ore it lacks, and a neighbour grown rich on trade, tempt a ruler.
+            if (ore[d] & ~ore[a]) p *= 1.5;
+            if (d < state_.toll_income.size() && a < state_.toll_income.size())
+                p *= 1.0 + 0.5 * std::clamp(double(state_.toll_income[d]) / (double(state_.toll_income[a]) + 100.0) - 1.0, 0.0, 1.0);
             if (rng.uniform() >= p) continue;
             if (at_war[a] || at_war[d]) continue;   // one war at a time
             // War: declared now, fought month by month (war.cpp).

@@ -97,7 +97,8 @@ int main(int argc, char** argv) {
     std::vector<double> largest_area(seeds, 0), state_life(seeds, 0), war_months(seeds, 0), conquest_share(seeds, 0),
         fights_per_war(seeds, 0), wars_total(seeds, 0), risings_total(seeds, 0), throne_taken(seeds, 0), rebels_free(seeds, 0),
         confeds_total(seeds, 0), raids_total(seeds, 0), raid_tribute(seeds, 0), demands_paid(seeds, 0), horse_wins(seeds, 0),
-        shadow_life(seeds, 0);
+        shadow_life(seeds, 0), tin_km(seeds, 0), bronze_tin(seeds, -1), houses_total(seeds, 0), trade_cuts(seeds, 0),
+        grain_reliefs(seeds, 0), arrivals(seeds, 0);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -295,6 +296,54 @@ int main(int argc, char** argv) {
                         }
                         const double mn = quantile(none, 0.5);
                         shadow_life[k] = big.empty() ? 0 : quantile(big, 0.5) / std::max(mn, 1.0);
+                    }
+                    {   // Trade: how far tin travels from its mines, whether bronze is known where tin arrives, the houses.
+                        const World& wd = world;
+                        auto km = [&](uint32_t c1, uint32_t c2) {
+                            const double d2r = 3.14159265358979323846 / 180.0;
+                            const double la1 = wd.lat[c1] * d2r, la2 = wd.lat[c2] * d2r, dl = (wd.lon[c2] - wd.lon[c1]) * d2r;
+                            const double h = std::sin((la2 - la1) / 2) * std::sin((la2 - la1) / 2) +
+                                             std::cos(la1) * std::cos(la2) * std::sin(dl / 2) * std::sin(dl / 2);
+                            return 2.0 * 6371.0 * std::asin(std::min(1.0, std::sqrt(h)));
+                        };
+                        std::vector<uint32_t> mines;
+                        for (size_t q = 0; q + 2 < wd.rsrc.size(); q += 3)
+                            if (wd.rsrc[q + 1] == 1) mines.push_back(wd.rsrc[q]);
+                        double far = 0;
+                        for (size_t s = 0; s < st.settlements.size(); ++s) {
+                            if (!st.settlements[s].alive || st.market_stock.size() < (s + 1) * kGoods ||
+                                st.market_stock[s * kGoods + GD_TIN] < 0.5f)
+                                continue;
+                            double near = 1e30;
+                            for (uint32_t mc : mines) near = std::min(near, km(st.settlements[s].cell, mc));
+                            far = std::max(far, near);
+                        }
+                        tin_km[k] = far;
+                        const TechTable& TT = techs();
+                        const int bz = TT.find("bronze");
+                        const int bslot = bz >= 0 ? TT[size_t(bz)].slot : -1;
+                        double with = 0, all = 0;
+                        const Groups& GG = st.groups;
+                        for (size_t g = 0; g < GG.slots(); ++g) {
+                            if (GG.pop[g] <= 0 || bslot < 0 || GG.culture[g] >= st.culture_tech.size() ||
+                                !(st.culture_tech[GG.culture[g]] >> bslot & 1))
+                                continue;
+                            all += GG.pop[g];
+                            if (GG.cell[g] < st.cell_goods.size() && (st.cell_goods[GG.cell[g]] & CG_TIN)) with += GG.pop[g];
+                        }
+                        bronze_tin[k] = all > 0 ? with / all : -1.0;
+                        double hs = 0;
+                        for (const Organization& og : st.orgs) hs += og.kind == OK_MERCHANTS;
+                        houses_total[k] = hs;
+                        double cutn = 0, rel = 0, arr = 0;
+                        for (const Event& e : st.events) {
+                            cutn += e.type == EV_TRADE_CUT;
+                            rel += e.type == EV_GRAIN_RELIEF;
+                            arr += e.type == EV_GOOD_ARRIVES;
+                        }
+                        trade_cuts[k] = cutn;
+                        grain_reliefs[k] = rel;
+                        arrivals[k] = arr;
                     }
                     horse_wins[k] = hw;
                     raids_total[k] = rd;
@@ -600,6 +649,23 @@ int main(int argc, char** argv) {
               "risings end both ways: 5-60% win the throne or their freedom", quantile(throne_taken, 0.5) + quantile(rebels_free, 0.5));
         std::printf("       herders' confederations per run: median %.0f; their raids: median %.0f, %.0f%% bought off with tribute\n",
                     quantile(confeds_total, 0.5), quantile(raids_total, 0.5), 100 * quantile(raid_tribute, 0.5));
+        {   // Trade.
+            std::vector<double> bt;
+            for (double v : bronze_tin)
+                if (v >= 0) bt.push_back(v);
+            std::printf("       trade: tin held up to %.0f km from its mines (median run); merchant houses per run %.0f; "
+                        "wars cutting trade %.0f, grain reliefs %.0f, goods first reaching lands %.0f\n",
+                        quantile(tin_km, 0.5), quantile(houses_total, 0.5), quantile(trade_cuts, 0.5), quantile(grain_reliefs, 0.5),
+                        quantile(arrivals, 0.5));
+            if (years >= 9000) {
+                check(quantile(tin_km, 0.5) >= 1000, "tin travels over 1,000 km from its mines by 1000 BCE (as into Mesopotamia)",
+                      quantile(tin_km, 0.5));
+                check(quantile(houses_total, 0) >= 1, "merchant houses form in every run", quantile(houses_total, 0));
+                if (!bt.empty())
+                    check(quantile(bt, 0.5) >= 0.6, "where bronze is known, most of its people have tin at hand (runs with bronze)",
+                          quantile(bt, 0.5));
+            }
+        }
         std::printf("       tribute demanded of settled realms: %.0f%% pay; horse peoples' conquests per run: median %.0f\n",
                     100 * quantile(demands_paid, 0.5), quantile(horse_wins, 0.5));
         if (years >= 6000)

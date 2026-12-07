@@ -63,6 +63,10 @@ struct Snapshot {
     std::vector<War> wars;
     std::vector<ArmyStep> army_steps;
     std::vector<TradeLink> trade_links;
+    std::vector<float> market_stock, market_through;
+    std::vector<int32_t> cell_market;
+    std::vector<TradePost> trade_posts;
+    std::vector<float> toll_income;
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
     std::vector<Relation> relations;
@@ -217,6 +221,11 @@ private:
         s->wars = st.wars;
         s->army_steps = st.army_steps;
         s->trade_links = st.trade_links;
+        s->market_stock = st.market_stock;
+        s->market_through = st.market_through;
+        s->cell_market = st.cell_market;
+        s->trade_posts = st.trade_posts;
+        s->toll_income = st.toll_income;
         s->figures = st.figures;
         {   // Deaths and falls dated later this year are still to come.
             const int64_t yr_now = int64_t(sim_.year());
@@ -1212,6 +1221,43 @@ int main(int argc, char** argv) {
                 uint32_t c = uint32_t(hover);
                 ImGui::Text("Cell %u   %.2f, %.2f", c, w.lat[c], w.lon[c]);
                 ImGui::Separator();
+                // On the Trade map: the market this land trades through.
+                if (mode == MapMode::Trade && c < snap->cell_market.size() && snap->cell_market[c] >= 0) {
+                    const uint32_t m = uint32_t(snap->cell_market[c]);
+                    const uint32_t mc = m < snap->settlements.size() ? snap->settlements[m].cell : 0;
+                    const uint32_t realm = mc < snap->map.owner.size() ? snap->map.owner[mc] : 0;
+                    ImGui::Text("Market: %s%s%s", names.settlement(m).c_str(), realm ? ", in " : "", realm ? names.polity(realm - 1).c_str() : "");
+                    if (m < snap->market_through.size()) ImGui::Text("Trade through it last year: %.0f", snap->market_through[m]);
+                    if (realm && realm - 1 < snap->toll_income.size()) ImGui::Text("Its realm's tolls last year: %.0f", snap->toll_income[realm - 1]);
+                    if (ImGui::BeginTable("market", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
+                        ImGui::TableSetupColumn("Good");
+                        ImGui::TableSetupColumn("Held");
+                        ImGui::TableHeadersRow();
+                        for (int g = 0; g < kGoods; ++g) {
+                            const size_t k = size_t(m) * kGoods + size_t(g);
+                            const float held = k < snap->market_stock.size() ? snap->market_stock[k] : 0.0f;
+                            if (held < 0.05f) continue;
+                            ImGui::TableNextRow();
+                            ImGui::TableNextColumn();
+                            ImGui::TextUnformatted(good_name(g));
+                            ImGui::TableNextColumn();
+                            ImGui::Text("%.1f", held);
+                        }
+                        ImGui::EndTable();
+                    }
+                    for (uint32_t o = 0; o < snap->orgs.size(); ++o) {
+                        const Organization& og = snap->orgs[o];
+                        if (og.kind == OK_MERCHANTS && og.ended == kAlive && og.hq == m + 1) {
+                            int np = 0;
+                            for (const TradePost& tp : snap->trade_posts) np += tp.org == o;
+                            ImGui::Text("Home of %s (wealth %.0f, %d posts)", names.organization(o).c_str(), og.wealth, np);
+                        }
+                    }
+                    for (const TradePost& tp : snap->trade_posts)
+                        if (tp.settlement == m && tp.org < snap->orgs.size())
+                            ImGui::Text("Post of %s, since %s", names.organization(tp.org).c_str(), format_year(tp.founded).c_str());
+                    ImGui::Separator();
+                }
                 ImGui::Text("Land fraction  %.2f", snap->map.land[c]);
                 ImGui::Text("Ice            %.2f", snap->map.ice[c]);
                 ImGui::Text("Elevation      %d m (ruggedness %u m)", w.elev[c], w.rugg[c]);

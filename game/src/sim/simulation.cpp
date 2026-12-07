@@ -499,6 +499,9 @@ uint64_t Simulation::hash() const {
     h.vec(state_.trade_posts);
     h.vec(state_.court_luxury);
     h.vec(state_.toll_income);
+    h.vec(state_.market_through);
+    h.vec(state_.region_goods);
+    h.vec(state_.region_hub);
     if (!state_.realm_plans.empty()) h.vec(state_.realm_plans);   // (empty on 31 December: year-end hashes unchanged)
     if (!state_.realm_shifts.empty()) h.vec(state_.realm_shifts);
     h.vec(g.tech);
@@ -585,6 +588,9 @@ void Simulation::save(const std::string& path) const {
     w.put("TPST", state_.trade_posts);
     w.put("CLUX", state_.court_luxury);
     w.put("TOLL", state_.toll_income);
+    w.put("MTHR", state_.market_through);
+    w.put("RGDS", state_.region_goods);
+    w.put("RHUB", state_.region_hub);
     w.put("RPLN", state_.realm_plans);
     w.put("RSHF", state_.realm_shifts);
     w.put("GTEC", g.tech);
@@ -674,6 +680,9 @@ void Simulation::load(const std::string& path) {
     if (r.has("TPST")) s.trade_posts = r.get<TradePost>("TPST");
     if (r.has("CLUX")) s.court_luxury = r.get<float>("CLUX");
     if (r.has("TOLL")) s.toll_income = r.get<float>("TOLL");
+    if (r.has("MTHR")) s.market_through = r.get<float>("MTHR");
+    if (r.has("RGDS")) s.region_goods = r.get<uint8_t>("RGDS");
+    if (r.has("RHUB")) s.region_hub = r.get<int32_t>("RHUB");
     if (r.has("RPLN")) {
         s.realm_plans = r.get<RealmPlan>("RPLN");
         s.realm_shifts = r.get<RealmShift>("RSHF");

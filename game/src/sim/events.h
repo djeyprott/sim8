@@ -101,7 +101,15 @@ enum EventType : uint16_t {
                               // culture2 = the house (organization), cell = the post (settlement), cell2 = its home (settlement)
     EV_CONFISCATION = 62,     // a ruler seizes a merchant house's wealth: culture = the realm (polity), culture2 = the house,
                               // cell = the ruler (figure), amount = what was taken
-    EV_TYPE_COUNT = 63,
+    EV_TRADE_CUT = 63,        // a war cuts the trade between two realms: culture, culture2 = the sides (polities),
+                              // amount = the trade it stops (value a year, from the year before)
+    EV_GOOD_ARRIVES = 64,     // a good reaches a region for the first time: culture = the good (Good), cell = the market
+                              // (settlement) where it is first held
+    EV_GRAIN_RELIEF = 65,     // grain bought at a market feeds the hungry in a bad year: cell = the market (settlement),
+                              // amount = person-years of food
+    EV_CHIEF_MARKET = 66,     // a town becomes its region's chief market: cell = it (settlement), cell2 = the old one + 1,
+                              // amount = trade through it (value a year)
+    EV_TYPE_COUNT = 67,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

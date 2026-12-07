@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 16;
+constexpr uint32_t kSaveVersion = 17;
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -192,7 +192,7 @@ struct War {                // 76 bytes (saved raw); side 0 attacks, side 1 defe
     uint8_t aim = WA_CONQUEST, result = WR_ONGOING, siege = 0;   // siege: months at the capital's walls
     uint8_t flags = 0;              // WF_*
 };
-enum WarFlag : uint8_t { WF_CAPITAL_TAKEN = 1 };
+enum WarFlag : uint8_t { WF_CAPITAL_TAKEN = 1, WF_TRADE_CUT = 2 };
 // Trade (trade.cpp): every town is a market; goods move between neighbouring markets toward higher prices.
 enum Good : int { GD_GRAIN, GD_LIVESTOCK, GD_SALT, GD_COPPER, GD_TIN, GD_IRON, GD_LUXURY, GD_CRAFTS, GD_BRONZE, kGoods };
 enum CellGoods : uint8_t { CG_TIN = 1 };   // what a cell's market has at hand (for what its people can do)
@@ -365,6 +365,9 @@ struct SimState {
     std::vector<TradePost> trade_posts;               // merchant houses' posts abroad
     std::vector<float> court_luxury;                  // per polity: how fully its court's want of luxuries was met (0..1)
     std::vector<float> toll_income;                   // per polity: what it took in tolls last year
+    std::vector<float> market_through;                // per settlement: trade through its market last year (value)
+    std::vector<uint8_t> region_goods;                // per region: goods that have reached it (bit per tracked good)
+    std::vector<int32_t> region_hub;                  // per region: its chief market (settlement), -1 none
     std::vector<BorderChange> border_changes;         // cells changing hands later this year, by day
     std::vector<RulerChange> ruler_changes;           // rulers taking up the reins later this year, by day
     std::vector<RealmPlan> realm_plans;               // realms' figures moving through this year

@@ -248,10 +248,44 @@ void Simulation::trade_year(int32_t yr) {
         if (og.kind == OK_MERCHANTS && og.ended == kAlive && og.hq && og.hq - 1 < ns) house_at[og.hq - 1] = o + 1;
     }
     std::vector<float> tolls(npol, 0.0f), profit(state_.orgs.size(), 0.0f);
+    // War stops trade: none between realms at war, and none in or out of a besieged capital.
+    std::vector<uint64_t> war_pairs;   // (min side, max side) << 32 | war index
+    std::vector<uint8_t> blocked(ns, 0);
+    for (uint32_t wi = 0; wi < state_.wars.size(); ++wi) {
+        const War& wr = state_.wars[wi];
+        if (wr.ended != kAlive) continue;
+        const uint32_t lo = std::min(wr.side[0], wr.side[1]), hi = std::max(wr.side[0], wr.side[1]);
+        war_pairs.push_back(uint64_t(lo) << 32 | hi);
+        const Polity& D = state_.polities[wr.side[1]];
+        if (wr.cell[0] == D.capital_cell && D.capital < ns) blocked[D.capital] = 1;
+    }
+    std::sort(war_pairs.begin(), war_pairs.end());
+    auto war_between = [&](uint32_t r1, uint32_t r2) -> int32_t {   // (realms + 1) -> war index, -1 none
+        if (!r1 || !r2 || r1 == r2) return -1;
+        const uint64_t k = uint64_t(std::min(r1, r2) - 1) << 32 | (std::max(r1, r2) - 1);
+        if (!std::binary_search(war_pairs.begin(), war_pairs.end(), k)) return -1;
+        for (uint32_t wi = 0; wi < state_.wars.size(); ++wi) {
+            const War& wr = state_.wars[wi];
+            if (wr.ended == kAlive && uint64_t(std::min(wr.side[0], wr.side[1])) << 32 == (k & 0xFFFFFFFF00000000ull) &&
+                std::max(wr.side[0], wr.side[1]) == uint32_t(k))
+                return int32_t(wi);
+        }
+        return -1;
+    };
+    if (state_.market_through.size() < ns) state_.market_through.resize(ns, 0.0f);
+    std::vector<float> cut(state_.wars.size(), 0.0f);
+    std::vector<int32_t> link_war(L.size(), -1);
+    for (size_t i = 0; i < L.size(); ++i) {
+        link_war[i] = war_between(realm_of[L[i].a], realm_of[L[i].b]);
+        if (link_war[i] >= 0)
+            cut[size_t(link_war[i])] += std::min(state_.market_through[L[i].a], state_.market_through[L[i].b]);
+    }
     // Goods move toward where they are worth more, a few steps a year.
     for (int pass = 0; pass < kPasses; ++pass) {
         set_prices();
-        for (TradeLink& l : L) {
+        for (size_t li = 0; li < L.size(); ++li) {
+            TradeLink& l = L[li];
+            if (link_war[li] >= 0 || blocked[l.a] || blocked[l.b]) continue;   // (war)
             for (int dir = 0; dir < 2; ++dir) {
                 const size_t from = dir ? l.b : l.a, to = dir ? l.a : l.b;
                 for (int g = 0; g < kGoods; ++g) {
@@ -297,6 +331,65 @@ void Simulation::trade_year(int32_t yr) {
         }
         state_.court_luxury[p] = met;
     }
+    // A war that cuts much trade is remembered (once a war).
+    for (uint32_t wi = 0; wi < cut.size(); ++wi) {
+        War& wr = state_.wars[wi];
+        if (cut[wi] < 500.0f || (wr.flags & WF_TRADE_CUT)) continue;
+        wr.flags |= WF_TRADE_CUT;
+        Event e;
+        e.year = yr;
+        e.type = EV_TRADE_CUT;
+        e.culture = wr.side[0];
+        e.culture2 = wr.side[1];
+        e.amount = cut[wi];
+        log_event(e, {{wr.declared, 1.0f}});
+    }
+    // Trade through each market this year; goods reaching a region for the first time; its chief market.
+    std::vector<float> through(ns, 0.0f);
+    for (const TradeLink& l : L) {
+        through[l.a] += l.flow;
+        through[l.b] += l.flow;
+    }
+    {
+        const int nreg = w.regions();
+        if (state_.region_goods.size() < size_t(nreg)) state_.region_goods.resize(size_t(nreg), 0);
+        if (state_.region_hub.size() < size_t(nreg)) state_.region_hub.resize(size_t(nreg), -1);
+        static const int tracked[5] = {GD_COPPER, GD_TIN, GD_BRONZE, GD_IRON, GD_LUXURY};
+        std::vector<int32_t> best(size_t(nreg), -1);
+        for (uint32_t s = 0; s < ns; ++s) {
+            if (!S[s].alive || S[s].cell >= n) continue;
+            const int32_t r = w.rgid[S[s].cell];
+            if (r < 0 || r >= nreg) continue;
+            for (int k = 0; k < 5; ++k) {
+                const uint8_t bit = uint8_t(1u << k);
+                if ((state_.region_goods[size_t(r)] & bit) || stock[size_t(s) * kGoods + tracked[k]] < 0.5f) continue;
+                state_.region_goods[size_t(r)] |= bit;
+                if (yr <= kStartYear + 1) continue;
+                Event e;
+                e.year = yr;
+                e.type = EV_GOOD_ARRIVES;
+                e.culture = uint32_t(tracked[k]);
+                e.cell = s;
+                log_event(e);
+            }
+            if (best[size_t(r)] < 0 || through[s] > through[size_t(best[size_t(r)])]) best[size_t(r)] = int32_t(s);
+        }
+        for (int r = 0; r < nreg; ++r) {
+            const int32_t b = best[size_t(r)], old = state_.region_hub[size_t(r)];
+            if (b < 0 || b == old || through[size_t(b)] < 2000.0f) continue;
+            const bool old_alive = old >= 0 && size_t(old) < ns && S[size_t(old)].alive;
+            if (old_alive && through[size_t(b)] < 1.25f * through[size_t(old)]) continue;   // (it must clearly outdo the old)
+            state_.region_hub[size_t(r)] = b;
+            Event e;
+            e.year = yr;
+            e.type = EV_CHIEF_MARKET;
+            e.cell = uint32_t(b);
+            e.cell2 = old_alive ? uint32_t(old) + 1 : 0;
+            e.amount = through[size_t(b)];
+            log_event(e);
+        }
+    }
+    for (size_t s = 0; s < ns; ++s) state_.market_through[s] = through[s];
     merchants_year(yr, realm_of);
 
     // What each cell's market has at hand this year (for what its people can know and do), and which market it is
