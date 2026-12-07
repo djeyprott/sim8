@@ -161,11 +161,11 @@ void Simulation::trade_year(int32_t yr) {
         const float* tr = &state_.culture_traits[size_t(S[s].culture) * kTraits];
         // Spoilage, then what comes in from the hinterland.
         for (int g = 0; g < kGoods; ++g) st[g] *= 1.0f - kSpoil[g];
-        st[GD_GRAIN] += 0.02f * F * (1.0f - hu);
+        // (grain comes in from full granaries through the year: population.cpp)
         st[GD_LIVESTOCK] += 0.01f * H;
         st[GD_SALT] += 60.0f * dep[DK_SALT] * workers;
-        if (cu) st[GD_COPPER] += 40.0f * dep[DK_COPPER] * workers;
-        if (cu) st[GD_TIN] += 15.0f * dep[DK_TIN] * workers;
+        if (cu) st[GD_COPPER] += 80.0f * dep[DK_COPPER] * workers;
+        if (cu) st[GD_TIN] += 60.0f * dep[DK_TIN] * workers;   // (tin was exported in quantity: Cornwall, Afghanistan)
         if (fe) st[GD_IRON] += 40.0f * dep[DK_IRON] * workers;
         st[GD_LUXURY] += 5.0f * workers * (dep[DK_GOLD] + dep[DK_OBSIDIAN] + dep[DK_LAPIS] + dep[DK_JADE] + dep[DK_AMBER] +
                                            dep[DK_TURQUOISE] + (cu ? dep[DK_SILVER] : 0.0f));
@@ -183,7 +183,7 @@ void Simulation::trade_year(int32_t yr) {
         wa[GD_LIVESTOCK] = 0.004f * F;
         wa[GD_SALT] = 0.002f * P;
         wa[GD_COPPER] = cu ? 0.0005f * P + 0.9f * smiths : 0.0f;
-        wa[GD_TIN] = br ? 0.1f * smiths : 0.0f;
+        wa[GD_TIN] = br ? 0.1f * smiths : cu ? 0.0002f * P : 0.0f;   // (copper-workers try it in their alloys)
         wa[GD_IRON] = fe ? 0.001f * P : 0.0f;
         wa[GD_LUXURY] = 0.0003f * P * std::max(0.2f, 1.0f + tr[T_HIERARCHY]);
         wa[GD_CRAFTS] = 0.001f * P;
@@ -242,10 +242,19 @@ void Simulation::trade_year(int32_t yr) {
             }
         }
     }
-    // Then this year's needs are met from what is held.
+    // What each cell's market has at hand this year (for what its people can know and do), and which market it is
+    // (where the hungry turn for grain: population.cpp).
+    state_.cell_market = market_of_;
+    state_.cell_goods.assign(n, 0);
+    for (uint32_t c = 0; c < n; ++c) {
+        const int32_t m = market_of_[c];
+        if (m < 0) continue;
+        if (stock[size_t(m) * kGoods + GD_TIN] >= 0.2f) state_.cell_goods[c] |= CG_TIN;
+    }
+    // Then this year's needs are met from what is held (grain is left for the hungry to draw on through the year).
     for (size_t s = 0; s < ns; ++s) {
         if (!S[s].alive) continue;
-        for (int g = 0; g < kGoods; ++g) {
+        for (int g = 1; g < kGoods; ++g) {
             float& st = stock[s * kGoods + g];
             st = std::max(0.0f, st - std::min(st, want[s * kGoods + g]));
         }

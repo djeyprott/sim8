@@ -195,6 +195,7 @@ struct War {                // 76 bytes (saved raw); side 0 attacks, side 1 defe
 enum WarFlag : uint8_t { WF_CAPITAL_TAKEN = 1 };
 // Trade (trade.cpp): every town is a market; goods move between neighbouring markets toward higher prices.
 enum Good : int { GD_GRAIN, GD_LIVESTOCK, GD_SALT, GD_COPPER, GD_TIN, GD_IRON, GD_LUXURY, GD_CRAFTS, GD_BRONZE, kGoods };
+enum CellGoods : uint8_t { CG_TIN = 1 };   // what a cell's market has at hand (for what its people can do)
 const char* good_name(int g);
 struct TradeLink {          // between two neighbouring markets (rebuilt; not saved)
     uint32_t a = 0, b = 0;          // settlements
@@ -354,6 +355,8 @@ struct SimState {
     std::vector<ArmyStep> army_steps;                 // this year's armies, month by month (for the map)
     std::vector<float> market_stock;                  // per settlement x kGoods: goods held at its market
     std::vector<TradeLink> trade_links;               // the market network and this year's flows (rebuilt)
+    std::vector<int32_t> cell_market;                 // per cell: its market (settlement), -1 none (as of 1 January)
+    std::vector<uint8_t> cell_goods;                  // per cell: CG_* goods at hand in its market (as of 1 January)
     std::vector<BorderChange> border_changes;         // cells changing hands later this year, by day
     std::vector<RulerChange> ruler_changes;           // rulers taking up the reins later this year, by day
     std::vector<RealmPlan> realm_plans;               // realms' figures moving through this year

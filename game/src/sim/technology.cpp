@@ -142,7 +142,7 @@ void Simulation::compute_cell_geo() {
     if (cell_geo_static_.size() != n) {   // what never changes: rivers, rough ground, metals within reach
         cell_geo_static_.assign(n, 0);
         for (uint32_t c = 0; c < n; ++c)
-            for (int k : {TCN_RIVER, TCN_RUGGED, TCN_COPPER, TCN_TIN, TCN_IRON})
+            for (int k : {TCN_RIVER, TCN_RUGGED, TCN_COPPER, TCN_IRON})
                 if (geo_cond_slow(c, k)) cell_geo_static_[c] |= 1u << k;
     }
     cell_geo_.resize(n);
@@ -155,6 +155,7 @@ void Simulation::compute_cell_geo() {
                 if (state_.precip[c] < 450.0f) bits |= 1u << TCN_DRY;
                 else if (state_.temp[c] > -3.0f) bits |= 1u << TCN_FOREST;
             }
+            if (geo_cond_slow(uint32_t(c), TCN_TIN)) bits |= 1u << TCN_TIN;   // tin that reached the market
             cell_geo_[c] = bits;
         }
     });
@@ -181,7 +182,7 @@ bool Simulation::geo_cond_slow(uint32_t c, int cond) const {
         case TCN_RUGGED: return w.rugg[c] > 450;
         case TCN_FOREST: return state_.precip[c] >= 450.0f && state_.temp[c] > -3.0f;
         case TCN_COPPER: return res_km_[0][c] <= kResourceReach[0];
-        case TCN_TIN: return res_km_[1][c] <= kResourceReach[1];
+        case TCN_TIN: return c < state_.cell_goods.size() && (state_.cell_goods[c] & CG_TIN);   // (trade.cpp)
         case TCN_IRON: return res_km_[2][c] <= kResourceReach[2];
         default: return false;
     }

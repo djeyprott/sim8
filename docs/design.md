@@ -1639,6 +1639,19 @@ Goods now move between towns along real routes (`trade.cpp`). In this first stag
 
 **Next stages:** bronze from tin that actually arrives and grain relieving famine; tolls and luxuries feeding realms; war blocking routes and giving motives, with chronicle events; the Inspector's market view and batch checks.
 
+### Trade, stage 2: bronze from real tin, grain against famine
+
+**Bronze needs tin that arrives.** The fixed rule (tin within 2,500 km) is gone. A cell has tin at hand when its market held at least 0.2 units of tin at the last new year, after the year's trade. Bronze can be invented, taken up and practised only where tin is at hand; where tin stops arriving, people stop practising and slowly lose the craft, so cutting a tin route can end a realm's bronze age. Copper-workers want a little tin before bronze exists (to try in their alloys), so tin reaches them before anyone knows what to do with it. Tin and copper come out of the mines in quantity (tin was exported in bulk from Cornwall and Afghanistan): 60 and 80 units a year per unit of abundance. Which market each cell belongs to and what each has at hand are kept in the saved state, so a loaded game runs exactly as an unbroken one.
+
+**Grain against famine.** Market grain is real surplus: once a farming group's granaries are full, half of what is left of a good harvest goes to its market (it used to vanish). When a group's own stores run out, it buys from its market's grain, up to its share by numbers. Grain is no longer used up in the trade step; being eaten by the hungry is its use. It still spoils (20% a year) and still flows toward hungry markets, where the want for it is highest. (The parallel group loop sees fixed allowances; what is bought and sold is settled afterwards in a fixed order.)
+
+**Results.**
+
+- **Bronze:** in the four-seed batch, invented in 3619 BCE and 1851 BCE in two runs, and not by 1000 BCE in the other two (under the old rule it came around 4000–4700 BCE; the real date is about 3300 BCE). Technology timing is parked, but bronze in only half the runs is worth revisiting. Once it exists, tin demand jumps and tin reaches about 480 markets by 2000 BCE. In the first attempt, tin mines produced too little and nearby copper-workers used it all up, so bronze was never invented in four runs.
+- **Famine:** against the same build without grain relief, famine deaths fell 4% (6000–3000 BCE) and 9% (after 3000 BCE) in one seed, and 16% and 10% in another. A modest effect, as pre-modern grain trade was.
+
+Iron is still gated by distance to ore.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

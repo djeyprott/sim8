@@ -494,6 +494,8 @@ uint64_t Simulation::hash() const {
     h.vec(state_.wars);
     h.vec(state_.army_steps);
     h.vec(state_.market_stock);
+    h.vec(state_.cell_market);
+    h.vec(state_.cell_goods);
     if (!state_.realm_plans.empty()) h.vec(state_.realm_plans);   // (empty on 31 December: year-end hashes unchanged)
     if (!state_.realm_shifts.empty()) h.vec(state_.realm_shifts);
     h.vec(g.tech);
@@ -575,6 +577,8 @@ void Simulation::save(const std::string& path) const {
     w.put("WARS", state_.wars);
     w.put("ARMY", state_.army_steps);
     w.put("MKTS", state_.market_stock);
+    w.put("CMKT", state_.cell_market);
+    w.put("CGDS", state_.cell_goods);
     w.put("RPLN", state_.realm_plans);
     w.put("RSHF", state_.realm_shifts);
     w.put("GTEC", g.tech);
@@ -659,6 +663,8 @@ void Simulation::load(const std::string& path) {
     if (r.has("WARS")) s.wars = r.get<War>("WARS");
     if (r.has("ARMY")) s.army_steps = r.get<ArmyStep>("ARMY");
     if (r.has("MKTS")) s.market_stock = r.get<float>("MKTS");
+    if (r.has("CMKT")) s.cell_market = r.get<int32_t>("CMKT");
+    if (r.has("CGDS")) s.cell_goods = r.get<uint8_t>("CGDS");
     if (r.has("RPLN")) {
         s.realm_plans = r.get<RealmPlan>("RPLN");
         s.realm_shifts = r.get<RealmShift>("RSHF");

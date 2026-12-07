@@ -633,6 +633,20 @@ void Simulation::population_year() {
 
     // --- Pass 2: food, growth, famine, stress, and movement.
     pop_start_ = G.pop;   // others are read as they were at the start of the pass
+    // Grain in the market: the hungry may buy up to their share of it (by their numbers) when their own stores run out.
+    const bool markets = state_.cell_market.size() == n && !state_.market_stock.empty();
+    std::vector<float> grain_share(slots, 0.0f), grain_drawn(slots, 0.0f), grain_sold(slots, 0.0f);
+    if (markets) {
+        std::vector<float> mpop(state_.settlements.size(), 0.0f);
+        for (size_t g = 0; g < slots; ++g)
+            if (G.pop[g] > 0 && state_.cell_market[G.cell[g]] >= 0) mpop[size_t(state_.cell_market[G.cell[g]])] += G.pop[g];
+        for (size_t g = 0; g < slots; ++g) {
+            if (G.pop[g] <= 0) continue;
+            const int32_t m = state_.cell_market[G.cell[g]];
+            if (m < 0 || size_t(m) * kGoods >= state_.market_stock.size() || mpop[size_t(m)] <= 0) continue;
+            grain_share[g] = state_.market_stock[size_t(m) * kGoods + GD_GRAIN] * G.pop[g] / mpop[size_t(m)];
+        }
+    }
     jobs_.parallel_for(slots, kGroupChunk, [&](size_t b, size_t e, size_t ci) {
         uint32_t tgt[48];
         float wt[48];
@@ -669,13 +683,19 @@ void Simulation::population_year() {
             // Food: growth when there is enough, stores in good years, famine when stores run out.
             float growth = 0, famine = 0, residual = 0;
             if (harvest >= p) {
-                G.stores[g] = std::min(G.stores[g] + 0.5f * (harvest - p), store_years * p);
+                // Into the stores; once the granaries are full, farmers take half of what is left to market.
+                const float add = 0.5f * (harvest - p), room = std::max(0.0f, store_years * p - G.stores[g]);
+                G.stores[g] = std::min(G.stores[g] + add, store_years * p);
+                if (lv == LV_FARMING && add > room) grain_sold[g] = 0.5f * (add - room);
                 // near-full growth until food gets tight: populations press on what the land can feed
                 growth = growth_max * p * std::clamp(4.0f * (share / p - 1.0f), 0.0f, 1.0f);
             } else {
                 float deficit = p - harvest, take = std::min(G.stores[g], deficit);
                 G.stores[g] -= take;
                 residual = deficit - take;
+                const float bought = std::min(residual, grain_share[g]);   // grain brought in from the market
+                grain_drawn[g] = bought;
+                residual -= bought;
                 famine = float(P.famine_deaths) * residual;
             }
             const float crowd = share > 0 ? std::max(0.0f, p / share - 1.0f) : 1.0f;
@@ -798,6 +818,14 @@ void Simulation::population_year() {
         }
     });
 
+    // What the hungry bought comes out of the markets, and what full granaries could not hold goes in (in group order).
+    if (markets)
+        for (size_t g = 0; g < slots; ++g) {
+            const int32_t m = state_.cell_market[G.cell[g]];
+            if (m < 0 || size_t(m + 1) * kGoods > state_.market_stock.size()) continue;
+            float& st = state_.market_stock[size_t(m) * kGoods + GD_GRAIN];
+            st = std::max(0.0f, st - grain_drawn[g]) + grain_sold[g];
+        }
     // Serial, in chunk order: famines, then arrivals.
     famines.apply([&](const Famine& f) {
         Event e;
