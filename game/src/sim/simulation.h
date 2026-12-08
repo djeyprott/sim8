@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 18;
+constexpr uint32_t kSaveVersion = 19;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -199,6 +199,22 @@ struct War {                // 76 bytes (saved raw); side 0 attacks, side 1 defe
     uint8_t flags = 0;              // WF_*
 };
 enum WarFlag : uint8_t { WF_CAPITAL_TAKEN = 1, WF_TRADE_CUT = 2 };
+// A mercenary company (mercenaries.cpp): its organization carries its name, captain and chest (wealth); this, its men
+// and its contract. Saved raw.
+struct Company {            // 36 bytes
+    uint32_t org = 0;               // organization
+    uint32_t employer = 0;          // polity + 1 paying it now (0: free, looking for work)
+    uint32_t war = 0;               // war + 1 it fights in
+    uint32_t cell = 0;              // where it stands
+    uint32_t contract = 0;          // event + 1: its present hire
+    float men = 0;
+    float share = 0;                // its part of its side's men in the field (so it shares their losses)
+    float pay = 0;                  // a year, as agreed
+    uint8_t side = 0, unpaid = 0;   // which side it fights on; months without pay
+    uint16_t idle = 0;              // years without work
+};
+static_assert(sizeof(Company) == 36, "Company must stay 36 bytes with no padding");
+constexpr float kMercPay = 0.6f;            // a year's pay for one man (a levy costs a realm about 0.25-0.5 a year in the field)
 // Trade (trade.cpp): every town is a market; goods move between neighbouring markets toward higher prices.
 enum Good : int { GD_GRAIN, GD_LIVESTOCK, GD_SALT, GD_COPPER, GD_TIN, GD_IRON, GD_LUXURY, GD_CRAFTS, GD_BRONZE, kGoods };
 enum CellGoods : uint8_t { CG_TIN = 1 };   // what a cell's market has at hand (for what its people can do)
@@ -375,6 +391,7 @@ struct SimState {
     // Slavery (slavery.cpp): per polity, whether its law allows it, and what its masters' slaves yield.
     std::vector<uint8_t> slave_law;                   // SLAW_ (0 lawful, 1 abolished)
     std::vector<float> slave_income;                  // per polity: income from enslaved labour last year
+    std::vector<Company> companies;                   // mercenary companies, living and dead (mercenaries.cpp)
     std::vector<float> market_through;                // per settlement: trade through its market last year (value)
     std::vector<uint8_t> region_goods;                // per region: goods that have reached it (bit per tracked good)
     std::vector<int32_t> region_hub;                  // per region: its chief market (settlement), -1 none
@@ -502,6 +519,14 @@ private:
     void enslave_in(uint32_t polity, uint32_t from_group, float people, uint32_t cause);   // over the realm's heartland
     bool slavery_lawful(uint32_t p) const { return p >= state_.slave_law.size() || state_.slave_law[p] == 0; }
     void slavery_year(int32_t yr);
+    // Mercenary companies (mercenaries.cpp): formed, hired, paid, fighting, betraying, idle.
+    void mercs_year(int32_t yr);                          // hiring and the idle (polity phase, before the year's fighting)
+    void merc_month(uint32_t war, int month, int32_t yr); // pay, losses and betrayal, each month of a war
+    void merc_sync(uint32_t war);                         // each company's men from its side's (after losses)
+    void merc_reshare(uint32_t war);                      // shares from men (after its side's numbers change)
+    float merc_men(uint32_t war, int side) const;         // hired men on a side
+    void merc_release(uint32_t war, uint8_t result);      // the war is over: the companies go
+    uint32_t found_company(uint32_t culture, uint32_t captain, float men, uint32_t cell, std::vector<CauseLink> causes);
     std::vector<float> cell_bond_;         // per cell: enslaved people (build_cell_people)
     void confederation_year(int32_t yr);   // herding clans unite under a war leader (polity.cpp)
     bool nomad(uint32_t p) const { return state_.polities[p].flags & PF_NOMAD; }

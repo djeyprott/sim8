@@ -226,11 +226,18 @@ void Simulation::war_year(int32_t yr) {
                 for (int s = 0; s < 2; ++s) W.morale[s] = std::min(1.0f, W.morale[s] + 0.1f);
                 if (W.aim == WA_THRONE) W.morale[cs] = std::min(W.morale[cs], 0.45f + 0.55f * state_.polities[W.side[cs]].legitimacy);
                 W.cell[1] = D.capital_cell;
-            } else if (W.began < yr) {   // a new year's levies fill the ranks
+            } else if (W.began < yr) {   // a new year's levies fill the ranks (the hired men are counted apart)
+                merc_sync(i);
+                const float h0 = merc_men(i, 0), h1 = merc_men(i, 1);
+                W.men[0] -= h0;
+                W.men[1] -= h1;
                 W.men[0] = std::max(W.men[0], 0.5f * A.army);
                 W.men[1] = std::max(W.men[1], 0.5f * D.army);
                 W.men[0] = std::min(W.men[0], 0.85f * A.army);
                 W.men[1] = std::min(W.men[1], 0.85f * D.army);
+                W.men[0] += h0;
+                W.men[1] += h1;
+                merc_reshare(i);
                 W.morale[0] = std::min(1.0f, W.morale[0] + 0.2f);
                 W.morale[1] = std::min(1.0f, W.morale[1] + 0.2f);
                 W.cell[1] = D.capital_cell;
@@ -278,6 +285,10 @@ void Simulation::war_month(uint32_t wi, int month, int32_t yr) {
     if (state_.wars[wi].began == yr && state_.wars[wi].declared)   // never before it was declared
         forced_day_ = std::max(forced_day_, std::min(int(state_.events[state_.wars[wi].declared - 1].day) + 1 + int(rng.below(10)),
                                                      kDaysPerYear - 1));
+    if (state_.wars[wi].aim != WA_RAID) {   // the hired men: paid, or not (and then they may turn)
+        merc_month(wi, month, yr);
+        if (state_.wars[wi].ended != kAlive) return;
+    }
     {
         War& W = state_.wars[wi];
         const uint32_t a = W.side[0], d = W.side[1];
@@ -622,6 +633,7 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
         if ((W.flags & WF_CAPITAL_TAKEN) || result == WR_CONQUERED) result = WR_CRUSHED;
         else if (result != WR_TRIBUTE) result = WR_INDEPENDENT;
     }
+    merc_release(wi, result);   // (the companies go: their contract is over)
     W.ended = yr;
     W.result = result;
     army_step(wi, 0, AD_DISBANDED);
@@ -650,6 +662,7 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
     for (size_t k = state_.events.size(); k-- > 0 && causes.size() < 4;) {   // its last battle or siege
         const Event& x = state_.events[k];
         if (x.year < W.began) break;
+        if (forced_day_ >= 0 && x.year == yr && int(x.day) > forced_day_) continue;   // (another war's, fought later this year)
         if ((x.type == EV_BATTLE || x.type == EV_SIEGE) && x.culture == a && x.culture2 == d) causes.push_back({uint32_t(k) + 1, 0.8f});
     }
     const uint32_t ev = log_event(e, causes);
@@ -739,6 +752,13 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
                 if (state_.cell_owner[c] == d + 1) land.push_back(c);
             // The conqueror carries off part of the conquered as slaves, to work the estates of his heartland (the
             // fallen capital and its district hardest hit; more under a greedy ruler).
+            // What is left of its army does not go home: under its commander it sells its swords.
+            if (W.men[1] >= 600.0f) {
+                const uint32_t cm = W.commander[1] && F[W.commander[1] - 1].died == kAlive && F[W.commander[1] - 1].role != FR_RULER
+                                        ? W.commander[1] - 1
+                                        : new_figure(D.culture, 0, yr - 30, 0, 0, 0, 0);
+                found_company(D.culture, cm, 0.5f * W.men[1], D.capital_cell, {{ev, 1.0f}});
+            }
             if (slavery_lawful(a) && !land.empty()) {
                 Groups& G = state_.groups;
                 const Figure* rf = A.ruler ? &F[A.ruler - 1] : nullptr;

@@ -69,6 +69,7 @@ struct Snapshot {
     std::vector<float> toll_income;
     std::vector<uint8_t> slave_law;
     std::vector<float> slave_income;
+    std::vector<Company> companies;
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
     std::vector<Relation> relations;
@@ -233,6 +234,7 @@ private:
         s->toll_income = st.toll_income;
         s->slave_law = st.slave_law;
         s->slave_income = st.slave_income;
+        s->companies = st.companies;
         s->figures = st.figures;
         {   // Deaths and falls dated later this year are still to come.
             const int64_t yr_now = int64_t(sim_.year());
@@ -1228,6 +1230,15 @@ int main(int argc, char** argv) {
                 uint32_t c = uint32_t(hover);
                 ImGui::Text("Cell %u   %.2f, %.2f", c, w.lat[c], w.lon[c]);
                 ImGui::Separator();
+                // Mercenary companies camped here, between contracts.
+                for (const Company& co : snap->companies) {
+                    if (co.cell != c || co.employer || co.org >= snap->orgs.size() || snap->orgs[co.org].ended != kAlive) continue;
+                    const Organization& og = snap->orgs[co.org];
+                    std::string nm = names.organization(co.org);
+                    if (!nm.empty()) nm[0] = char(std::toupper(static_cast<unsigned char>(nm[0])));
+                    ImGui::TextWrapped("%s camps here: %.0f men under %s, without work for %u years (chest %.0f)", nm.c_str(), co.men,
+                                       og.leader ? names.figure(og.leader - 1).c_str() : "no captain", unsigned(co.idle), og.wealth);
+                }
                 // On the Trade map: the market this land trades through.
                 if (mode == MapMode::Trade && c < snap->cell_market.size() && snap->cell_market[c] >= 0) {
                     const uint32_t m = uint32_t(snap->cell_market[c]);

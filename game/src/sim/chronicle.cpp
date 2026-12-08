@@ -133,6 +133,20 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_CULTURE, e.culture, "rebels");
             if (e.flags == 2 && e.cell2) add(ET_POLITY, e.cell2 - 1, "realm of the freed");
             break;
+        case EV_MERC_HIRED:
+            add(ET_ORG, e.culture2, "company");
+            add(ET_POLITY, e.culture, "paymaster");
+            if (e.cell2) add(ET_POLITY, e.cell2 - 1, "enemy");
+            break;
+        case EV_MERC_TURNS:
+            add(ET_ORG, e.culture2, "company");
+            add(ET_POLITY, e.culture, "paymaster");
+            if (e.cell2) add(ET_POLITY, e.cell2 - 1, e.flags == 1 ? "new paymaster" : "its realm");
+            break;
+        case EV_MERC_RAVAGES:
+            add(ET_ORG, e.culture2, "company");
+            add(ET_POLITY, e.culture, "land");
+            break;
         case EV_ABOLITION:
         case EV_SLAVERY_RESTORED:
             add(ET_POLITY, e.culture2, "realm");

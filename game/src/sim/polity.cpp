@@ -49,7 +49,7 @@ const char* talent_name(int t) {
 }
 
 const char* org_kind_name(uint8_t kind) {
-    static const char* k[] = {"ruling house", "warrior band", "priesthood", "noble house", "sect", "governor's household", "rebel band", "scribal college", "merchant house"};
+    static const char* k[] = {"ruling house", "warrior band", "priesthood", "noble house", "sect", "governor's household", "rebel band", "scribal college", "merchant house", "mercenary company"};
     return kind < OK_COUNT ? k[kind] : "?";
 }
 
@@ -829,6 +829,7 @@ void Simulation::polity_year_core() {
     slavery_year(yr);  // the enslaved: freedom, flight, debt bondage, revolts, laws (slavery.cpp)
     confederation_year(yr);   // herding clans unite under a war leader
     wars_year(yr);     // who declares war on whom
+    mercs_year(yr);    // who hires soldiers for it, and what the idle companies do (mercenaries.cpp)
     war_year(yr);      // and this year's months of every war (war.cpp)
     if ((yr - kStartYear) % 10 == 0) formation_year(yr);
 }

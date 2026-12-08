@@ -99,7 +99,9 @@ int main(int argc, char** argv) {
         confeds_total(seeds, 0), raids_total(seeds, 0), raid_tribute(seeds, 0), demands_paid(seeds, 0), horse_wins(seeds, 0),
         shadow_life(seeds, 0), tin_km(seeds, 0), bronze_tin(seeds, -1), houses_total(seeds, 0), trade_cuts(seeds, 0),
         grain_reliefs(seeds, 0), arrivals(seeds, 0), slave_share(seeds, 0), slave_revolts(seeds, 0), freed_realms(seeds, 0),
-        slaves_assimilated(seeds, 0), debt_total(seeds, 0), abolitions(seeds, 0), slaves_taken(seeds, 0);
+        slaves_assimilated(seeds, 0), debt_total(seeds, 0), abolitions(seeds, 0), slaves_taken(seeds, 0), merc_founded(seeds, 0),
+        merc_hires(seeds, 0), merc_men(seeds, 0), merc_desert(seeds, 0), merc_switch(seeds, 0), merc_seize(seeds, 0), merc_ravage(seeds, 0),
+        merc_life(seeds, 0);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -376,6 +378,25 @@ int main(int argc, char** argv) {
                             if (e.type == EV_BATTLE) tk += 100.0 * (e.flags >> 4);
                             if (e.type == EV_SIEGE && ((e.flags >> 2) & 3) == 2) tk += e.amount;
                             if (e.type == EV_PILLAGE) tk += e.amount2;
+                        }
+                        {   // Mercenary companies.
+                            double h = 0, hm = 0, de = 0, sw = 0, se = 0, ra = 0;
+                            for (const Event& e : st.events) {
+                                if (e.type == EV_MERC_HIRED) { h += 1; hm += e.amount; }
+                                if (e.type == EV_MERC_TURNS) { de += e.flags == 0; sw += e.flags == 1; se += e.flags == 2; }
+                                if (e.type == EV_MERC_RAVAGES) ra += 1;
+                            }
+                            std::vector<double> life;
+                            for (const Company& c : st.companies)
+                                if (st.orgs[c.org].ended != kAlive) life.push_back(st.orgs[c.org].ended - st.orgs[c.org].founded);
+                            merc_founded[k] = double(st.companies.size());
+                            merc_hires[k] = h;
+                            merc_men[k] = h > 0 ? hm / h : 0;
+                            merc_desert[k] = de;
+                            merc_switch[k] = sw;
+                            merc_seize[k] = se;
+                            merc_ravage[k] = ra;
+                            merc_life[k] = life.empty() ? 0 : quantile(life, 0.5);
                         }
                         slave_revolts[k] = rv;
                         freed_realms[k] = fr;
@@ -717,6 +738,19 @@ int main(int argc, char** argv) {
                 check(quantile(slave_revolts, 0) >= 1, "the enslaved rise in every run", quantile(slave_revolts, 0));
                 check(quantile(slaves_assimilated, 0.5) >= 0.3, "most slaves come to share their masters' culture over the generations (30%+)",
                       quantile(slaves_assimilated, 0.5));
+            }
+        }
+        {   // Mercenary companies.
+            std::printf("       mercenaries: %.0f companies per run, hired %.0f times (%.0f men a contract); unpaid, %.0f desert, %.0f go over "
+                        "to the enemy, %.0f seize a town; %.0f ravagings by idle companies; companies last %.0f years (median)\n",
+                        quantile(merc_founded, 0.5), quantile(merc_hires, 0.5), quantile(merc_men, 0.5), quantile(merc_desert, 0.5),
+                        quantile(merc_switch, 0.5), quantile(merc_seize, 0.5), quantile(merc_ravage, 0.5), quantile(merc_life, 0.5));
+            if (years >= 9000) {
+                check(quantile(merc_hires, 0) >= 1, "realms at war hire mercenary companies, in every run", quantile(merc_hires, 0));
+                check(quantile(merc_desert, 0) + quantile(merc_switch, 0) + quantile(merc_seize, 0) >= 1,
+                      "unpaid companies turn on their paymasters, in every run", quantile(merc_desert, 0));
+                check(quantile(merc_life, 0.5) >= 5 && quantile(merc_life, 0.5) <= 60, "a company lasts years, not generations (5-60, median)",
+                      quantile(merc_life, 0.5));
             }
         }
         std::printf("       tribute demanded of settled realms: %.0f%% pay; horse peoples' conquests per run: median %.0f\n",

@@ -1734,6 +1734,48 @@ A first version dumped every captive at the victor's capital, where they starved
 
 **Still to come (stage 2):** slaves as a trade good bought and sold along the routes; wars fought for captives; abolition moved by religion and organizations rather than a single ruler's conscience.
 
+## Mercenary companies
+
+A mercenary company is soldiers who fight for pay under a captain they choose. It is an organization, "the free company of" its first captain, with a chest (its wealth) and officers who elect the next captain. It serves no realm. A saved record of its own holds its men, where it stands, and its contract: paymaster, war, side, pay, and months unpaid.
+
+**Where companies come from.**
+
+- **A conquered realm's army.** When a realm is conquered, half of what is left of its army stays under arms, led by its commander (a new captain if he is dead or was its ruler).
+- **Warlike peoples.** When a realm at war wants men and no company is within reach, it may send to a warlike people nearby. That means a free people of strong martial bent, 3,000 or more in a cell, within 1,200 km, and not its own or its enemy's. It raises up to 8% of them, at most 4,000 and no more than the realm can pay, under a new captain.
+
+**Hiring.** Each year, a realm at war (not a raid) that is outnumbered and has silver hires up to two companies. It takes the largest free company within 1,500 km that it can pay a year for.
+
+- The price is 0.6 a man a year, about twice what a levy costs in the field, with a quarter paid in advance.
+- The company marches to the realm's army and counts among its men, sharing its losses in battle, hunger and sickness.
+- New levies each year fill only the realm's own ranks.
+- When the war ends, the winners' companies get a share of the spoils.
+
+**Pay, and when it stops.** Each month the paymaster pays a twelfth of the year's pay from its treasury. After three months unpaid, a company may turn, with a 35% chance each month:
+
+- **Going over.** If the enemy can pay, the company may go over to it, 40% of the time.
+- **Seizing a town.** If it is stronger than the loyal troops beside it (500 men or more), it may seize a provincial town. Its captain then rules a new realm, and its old paymaster marches to win the town back.
+- **Desertion.** Otherwise it deserts, taking plunder from its paymaster's lands as it goes. That costs the ruler a little legitimacy.
+
+**Between contracts.** An idle company lives on its chest, at a quarter of its pay. A rich company draws recruits. A broke one loses men (8% a year) and lives off the land around it: people die and their stores are taken. A company that falls under 100 men, or has gone 40 years without work, settles where it stands.
+
+**Chronicle and app.**
+
+- New events: hires (with men and pay); companies turning unpaid (desertion, going over, seizing a town, which founds a realm by a new route); idle companies ravaging the land.
+- Foundings and dissolutions use the existing organization events.
+- The Inspector shows any company camped in a cell, with its men, captain, idle years and chest.
+
+**What a realm can afford.** A realm hires only with what it has in hand, keeping a quarter back, and spends at most two-fifths of its income on hired men in all. A long war can still empty its treasury, and then the hired men go unpaid. The first version let realms hire whenever they had anything at all. They spent themselves into ruin, and fewer states formed: the first five arose about 900 years later, and too few people lived under states. A version capped at a quarter of income left companies almost always paid, so they never turned.
+
+**In a 9000-year run (median of four):**
+
+- About 930 companies form and are hired about 2,900 times, at about 760 men a contract.
+- Unpaid, 8 desert and 6 go over to the enemy. Seizing a town is rare: none in the median run, though it happens in some.
+- Idle companies ravage the land about 420 times.
+- A company lasts about 12 years (median); the longest-lived tenth last 70 years or more.
+- The simulation runs at 45 ms per simulated year.
+
+**Fixes found along the way.** A peace could cite a battle of another war between the same two realms fought later in the year. It now cites only what came before it. A company hired later in the year than a month's fighting no longer takes part in that month.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

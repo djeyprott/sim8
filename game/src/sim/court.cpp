@@ -251,6 +251,14 @@ uint32_t Simulation::found_org(uint8_t kind, uint32_t p1, uint32_t culture, uint
             o.agenda[AG_PIETY] = ag(100.0 * t[T_RELIGIOSITY] * 0.3);
             o.agenda[AG_INDEPENDENCE] = ag(30);
             break;
+        case OK_MERCENARIES:   // named for its first captain; it chooses the next from among its officers
+            o.name_a = f.name_a;
+            o.name_b = f.name_b;
+            o.rule = OR_ELECTED;
+            o.status = OS_TOLERATED;
+            o.agenda[AG_WEALTH] = ag(90);
+            o.agenda[AG_INDEPENDENCE] = ag(70);
+            break;
         case OK_REBELS:
             o.name_a = f.name_a;
             o.name_b = C_SPEAR;
@@ -387,6 +395,10 @@ void Simulation::orgs_year(int32_t yr) {
     for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
         if (state_.orgs[o].ended != kAlive) continue;
         Organization& og0 = state_.orgs[o];
+        if (og0.kind == OK_MERCENARIES) {   // (a company serves whoever pays: mercenaries.cpp) - it only chooses captains here
+            if (!og0.leader || !alive(F[og0.leader - 1]) || F[og0.leader - 1].org != o + 1) org_succession(o, og0.leader ? F[og0.leader - 1].death_event : 0);
+            continue;
+        }
         // Free organizations look for a patron: whoever holds their seat now.
         if (og0.kind != OK_ROYAL_HOUSE && (!og0.polity || (state_.polities[og0.polity - 1].flags & PF_ENDED))) {
             uint32_t holder = 0;

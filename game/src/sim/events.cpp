@@ -59,6 +59,9 @@ const char* event_type_name(uint16_t type) {
         case EV_SLAVES_FLEE: return "Slaves flee";
         case EV_ABOLITION: return "Abolition";
         case EV_SLAVERY_RESTORED: return "Slavery restored";
+        case EV_MERC_HIRED: return "Mercenaries hired";
+        case EV_MERC_TURNS: return "Mercenaries turn";
+        case EV_MERC_RAVAGES: return "Free company ravages";
         case EV_PESTILENCE: return "Pestilence";
         case EV_TRIBUTE_ENDS: return "Tribute ends";
         case EV_BREAKAWAY: return "Breakaway";
@@ -148,8 +151,9 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             static const char* how[] = {"gathers followers and rules from", "unites the villages against raiders at",
                                         "breaks away and rules from", "rises from the ruins and rules from",
                                         "leads the rising and rules from", "unites the clans and rules from a camp at",
-                                        "leads the exiles of a fallen realm and rules from"};
-            std::snprintf(b, sizeof b, "%s %s %s: %s begins", fig(e.cell2).c_str(), how[std::min<int>(e.flags, 6)],
+                                        "leads the exiles of a fallen realm and rules from",
+                                        "turns on his paymasters, seizes the town and rules from"};
+            std::snprintf(b, sizeof b, "%s %s %s: %s begins", fig(e.cell2).c_str(), how[std::min<int>(e.flags, 7)],
                           where(w, e.cell).c_str(), pol(e.culture2).c_str());
             break;
         }
@@ -377,6 +381,34 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             else
                 std::snprintf(b, sizeof b, "%s abolishes slavery in %s", fig(e.cell).c_str(), pol(e.culture2).c_str());
             break;
+        case EV_MERC_HIRED: {
+            std::string who = org(e.culture2);
+            std::snprintf(b, sizeof b, "%s hires %s, %.0f men, for its war on %s, at %.0f a year", Pol(e.culture).c_str(), who.c_str(),
+                          e.amount, e.cell2 ? pol(e.cell2 - 1).c_str() : "its enemies", e.amount2);
+            break;
+        }
+        case EV_MERC_TURNS: {
+            std::string who = org(e.culture2);
+            if (!who.empty()) who[0] = char(std::toupper(static_cast<unsigned char>(who[0])));
+            if (e.flags == 1)
+                std::snprintf(b, sizeof b, "%s, unpaid by %s for months, goes over to %s with its %.0f men", who.c_str(),
+                              pol(e.culture).c_str(), e.cell2 ? pol(e.cell2 - 1).c_str() : "the enemy", e.amount);
+            else if (e.flags == 2)
+                std::snprintf(b, sizeof b, "%s, unpaid by %s for months, turns on it near %s with its %.0f men and seizes a town%s%s",
+                              who.c_str(), pol(e.culture).c_str(), at.c_str(), e.amount, e.cell2 ? ": " : "",
+                              e.cell2 ? (pol(e.cell2 - 1) + " begins").c_str() : "");
+            else
+                std::snprintf(b, sizeof b, "%s, unpaid by %s for months, deserts near %s with its %.0f men and takes %.0f in plunder "
+                              "from its lands as it goes", who.c_str(), pol(e.culture).c_str(), at.c_str(), e.amount, e.amount2);
+            break;
+        }
+        case EV_MERC_RAVAGES: {
+            std::string who = org(e.culture2);
+            if (!who.empty()) who[0] = char(std::toupper(static_cast<unsigned char>(who[0])));
+            std::snprintf(b, sizeof b, "%s, without work or pay, lives off the land around %s in %s: %.0f die, %.0f of food is taken",
+                          who.c_str(), at.c_str(), pol(e.culture).c_str(), e.amount, e.amount2);
+            break;
+        }
         case EV_SLAVERY_RESTORED:
             std::snprintf(b, sizeof b, "%s makes slavery lawful again in %s", fig(e.cell).c_str(), pol(e.culture2).c_str());
             break;

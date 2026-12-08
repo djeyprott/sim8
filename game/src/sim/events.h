@@ -119,7 +119,15 @@ enum EventType : uint16_t {
     EV_ABOLITION = 70,        // a ruler abolishes slavery: culture2 = the realm (polity), cell = the ruler (figure),
                               // amount = people freed
     EV_SLAVERY_RESTORED = 71, // a ruler makes slavery lawful again: culture2 = the realm (polity), cell = the ruler (figure)
-    EV_TYPE_COUNT = 72,
+    EV_MERC_HIRED = 72,       // a realm hires a mercenary company: culture2 = the company (organization), culture = the realm
+                              // (polity), cell2 = its enemy + 1 (polity), amount = men, amount2 = pay a year
+    EV_MERC_TURNS = 73,       // an unpaid company turns on its paymaster: culture2 = the company (organization), culture =
+                              // the realm (polity), cell = where, amount = men; flags 0 deserts and plunders (amount2 =
+                              // plunder), 1 goes over to the enemy (cell2 = it + 1, polity), 2 seizes a town and rules
+                              // (cell2 = the new realm + 1, polity)
+    EV_MERC_RAVAGES = 74,     // an idle, unpaid company lives off the land: culture2 = the company (organization),
+                              // culture = whose land (polity), cell = where, amount = dead, amount2 = taken
+    EV_TYPE_COUNT = 75,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).
