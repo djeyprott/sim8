@@ -109,7 +109,17 @@ enum EventType : uint16_t {
                               // amount = person-years of food
     EV_CHIEF_MARKET = 66,     // a town becomes its region's chief market: cell = it (settlement), cell2 = the old one + 1,
                               // amount = trade through it (value a year)
-    EV_TYPE_COUNT = 67,
+    EV_DEBT_BONDAGE = 67,     // famine-struck farmers sell themselves into slavery: culture2 = the realm (polity), cell = where
+                              // most did, amount = people
+    EV_SLAVE_REVOLT = 68,     // the enslaved rise: culture2 = the realm (polity), culture = the rebels' people, cell = where,
+                              // amount = dead, amount2 = rebels; flags 0 crushed, 1 they break out (cell2 = where they flee
+                              // + 1), 2 they take a town and found a realm (cell2 = it + 1, polity)
+    EV_SLAVES_FLEE = 69,      // the enslaved slip away to free land this year: culture2 = the realm (polity), cell = from
+                              // (where most fled), cell2 = to, amount = people
+    EV_ABOLITION = 70,        // a ruler abolishes slavery: culture2 = the realm (polity), cell = the ruler (figure),
+                              // amount = people freed
+    EV_SLAVERY_RESTORED = 71, // a ruler makes slavery lawful again: culture2 = the realm (polity), cell = the ruler (figure)
+    EV_TYPE_COUNT = 72,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

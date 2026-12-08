@@ -1682,6 +1682,58 @@ War now shapes trade, and trade shapes war.
 
 The first version recorded every relief of 2000 or more: 30,000 per run, which buried the chronicle. Only the year's largest relief is now recorded, and only above 10,000.
 
+## Slavery, stage 1: the institution
+
+The enslaved are population groups of their own, marked as held by the free people of their cell. They keep their culture, language and knowledge, and never merge with free groups, even of their own people. They do not drift or migrate. A cell's people, its town's culture and the map's peoples are its free people.
+
+**Where slaves come from.** Every source is a war or a hunger, and each is told in the chronicle with its numbers.
+
+- **Conquest.** A conqueror whose law allows it carries off 4% of the conquered realm's free people, and three times as many at the fallen capital. A greedy ruler takes twice as many; a compassionate one a quarter.
+- **Battles.** The victor leads away a fifth of the beaten army's dead as captives, half after a rout. These are men of the beaten realm's heartland. Wars among a realm's own people take no captives.
+- **Sacks and raids,** as before: the town carried off at a greedy commander's sack, and the district's people driven home by raiders.
+- **Debt.** Farming families with no stores left and hard-pressed (stress above 0.5) sell 1% of their number into bondage each year.
+- **Birth.** Children of the enslaved are born enslaved.
+
+Captives are shared among the estates of the victor's heartland: the capital and up to twelve firmly held cells around it, each taking no more than a fifth of its free people. Their grievance remembers the event that enslaved them.
+
+**Their lives.**
+
+- **Work.** Their labour yields the realm twice a free farmer's dues on top of those dues, shown in the Inspector.
+- **Death.** They raise 60% of the children free farmers do and die 0.4% a year faster, so a slave-holding realm must keep taking more.
+- **Freedom.** Masters free a household now and then, about 0.3% a year, more where rank matters less.
+- **Assimilation.** Over the generations, about 3% of groups a year take up their masters' culture, and as many their speech, but not their freedom.
+- **Flight.** At the edge of a realm, some slip away to free land: more in war and under a weak ruler.
+- **Loss of masters.** If the free people of a cell become too few to hold them, they go free. A war that drives a district's people out sets its slaves free too.
+
+**Revolts.** Each year a realm's worst district (a cell and its neighbours) may rise. The chance grows with how many are held there, their share of its people, their hardship, a weak ruler and war. The slaves are unarmed, so most risings are crushed, and the dead include those put to death after. Some break out to free land. Now and then, with 2,500 or more rising, they beat the troops, take a town and found a realm of the freed. That realm forbids slavery, and its old masters march to win it back.
+
+**Law.** Every realm starts with slavery lawful.
+
+- **Abolition.** A compassionate, devout ruler of a kingdom where rank matters little may abolish it. That frees every slave in the realm and costs him the masters' goodwill: more legitimacy the more they held.
+- **Restoration.** A greedy, hard ruler may bring slavery back.
+- **Effects of abolition.** A realm that forbids slavery takes no captives, and its greedy commanders plunder rather than enslave.
+
+**On the map and in the Inspector.**
+
+- The Slavery map mode shades each cell by the share of its people who are held.
+- The Inspector marks each group free or enslaved.
+- For a realm, the Inspector gives its law, how many it holds, their share of its people and what their labour yielded.
+
+**In a 9000-year run (median of four):**
+
+- About 1.75 million people are taken in war, most of them carried off after conquests. About 8,000 are sold for debt.
+- By 1000 BCE, 1.4% of the people of kingdoms and states are held as slaves, mostly in Mesopotamia and Iran, the Nile, northern India, northern China and West Africa. That is a modest share, fitting the Bronze Age.
+- The enslaved rise about 80 times. Two risings found realms of the freed.
+- Two rulers abolish slavery.
+- 93% of slaves share their masters' culture by the end.
+- The simulation runs at 51 ms per simulated year, as before.
+
+A first version dumped every captive at the victor's capital, where they starved or outnumbered their masters, so few were ever held. Captives are now shared out over the heartland. Without conquest captives, inflow was about 500 a year worldwide; with them it is several thousand.
+
+**Two old bugs fixed along the way.** Famine never cost a ruler legitimacy: the check looked for famines dated the new year, but they are logged on the last day of the old one. A famine joined to an earlier one pointed its people at the wrong event.
+
+**Still to come (stage 2):** slaves as a trade good bought and sold along the routes; wars fought for captives; abolition moved by religion and organizations rather than a single ruler's conscience.
+
 Known gaps:
 
 - Single inventions make first dates vary a lot between seeds; one seed works copper by 7400 BCE.

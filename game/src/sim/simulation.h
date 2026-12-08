@@ -26,7 +26,13 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 17;
+constexpr uint32_t kSaveVersion = 18;
+// Slavery (design doc: "Slavery"; slavery.cpp).
+constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
+constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
+constexpr float kManumission = 0.003f;      // share of the enslaved freed each year by custom (more where masters are kind)
+constexpr float kConquestSlaves = 0.04f;    // share of a conquered realm's people its conqueror carries off (3x at its capital)
+constexpr float kDebtBondage = 0.01f;       // share of a hungry farming group (no stores left) that sells itself into bondage
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -287,6 +293,7 @@ struct Groups {
     std::vector<float> stress_amt;       // 3 per group
     // Common knowledge (Phase 8): kMaxCommonTech bytes of proficiency per group (0 = unknown, 255 = mastered).
     std::vector<uint8_t> tech;
+    std::vector<uint8_t> bond;           // 1 = enslaved: held by the free people of its cell (design doc: "Slavery")
     std::vector<uint32_t> free;          // free slots, used last-in first-out
     size_t slots() const { return pop.size(); }
 };
@@ -365,6 +372,9 @@ struct SimState {
     std::vector<TradePost> trade_posts;               // merchant houses' posts abroad
     std::vector<float> court_luxury;                  // per polity: how fully its court's want of luxuries was met (0..1)
     std::vector<float> toll_income;                   // per polity: what it took in tolls last year
+    // Slavery (slavery.cpp): per polity, whether its law allows it, and what its masters' slaves yield.
+    std::vector<uint8_t> slave_law;                   // SLAW_ (0 lawful, 1 abolished)
+    std::vector<float> slave_income;                  // per polity: income from enslaved labour last year
     std::vector<float> market_through;                // per settlement: trade through its market last year (value)
     std::vector<uint8_t> region_goods;                // per region: goods that have reached it (bit per tracked good)
     std::vector<int32_t> region_hub;                  // per region: its chief market (settlement), -1 none
@@ -486,6 +496,13 @@ private:
     float flee(uint32_t cell, float share, uint32_t enemy, uint32_t cause, int32_t yr);
     float move_people(uint32_t from, uint32_t to, float share, int lv_only);   // (lv_only < 0: everyone)
     void teach(uint32_t learner_group, uint32_t teacher_group, float strength);
+    // Slavery (slavery.cpp): captives and debtors become enslaved groups; their lives, freedom, flight and revolts.
+    // (cause: the event that enslaved them, remembered as their grievance)
+    uint32_t enslave(uint32_t cell, uint32_t from_group, float people, uint32_t cause = 0);   // the new group, or kNone
+    void enslave_in(uint32_t polity, uint32_t from_group, float people, uint32_t cause);   // over the realm's heartland
+    bool slavery_lawful(uint32_t p) const { return p >= state_.slave_law.size() || state_.slave_law[p] == 0; }
+    void slavery_year(int32_t yr);
+    std::vector<float> cell_bond_;         // per cell: enslaved people (build_cell_people)
     void confederation_year(int32_t yr);   // herding clans unite under a war leader (polity.cpp)
     bool nomad(uint32_t p) const { return state_.polities[p].flags & PF_NOMAD; }
     uint32_t province_town(uint32_t p, uint32_t near_cell) const;   // settlement + 1, or 0

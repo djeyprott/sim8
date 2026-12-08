@@ -124,6 +124,20 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_SETTLEMENT, e.cell, "market");
             if (e.cell2) add(ET_SETTLEMENT, e.cell2 - 1, "outdone");
             break;
+        case EV_DEBT_BONDAGE:
+        case EV_SLAVES_FLEE:
+            add(ET_POLITY, e.culture2, "realm");
+            break;
+        case EV_SLAVE_REVOLT:
+            add(ET_POLITY, e.culture2, "realm");
+            add(ET_CULTURE, e.culture, "rebels");
+            if (e.flags == 2 && e.cell2) add(ET_POLITY, e.cell2 - 1, "realm of the freed");
+            break;
+        case EV_ABOLITION:
+        case EV_SLAVERY_RESTORED:
+            add(ET_POLITY, e.culture2, "realm");
+            add(ET_FIGURE, e.cell, "ruler");
+            break;
         case EV_CONFISCATION:
             add(ET_POLITY, e.culture, "realm");
             add(ET_ORG, e.culture2, "merchant house");

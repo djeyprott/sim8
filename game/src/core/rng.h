@@ -64,6 +64,7 @@ enum SystemId : uint32_t {
     SYS_WAR = 20,
     SYS_NOMAD = 21,
     SYS_TRADE = 22,
+    SYS_SLAVERY = 23,
     SYS_TEST = 1000,
 };
 

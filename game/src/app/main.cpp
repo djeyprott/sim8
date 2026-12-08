@@ -38,7 +38,7 @@ using namespace sim8;
 
 namespace {
 
-struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; int8_t staple; uint64_t known; uint32_t language; uint64_t tech; };
+struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; int8_t staple; uint64_t known; uint32_t language; uint64_t tech; uint8_t bond; };
 
 // The chronicle grows to megabytes; it is shared between snapshots and refreshed at most twice a second.
 struct ChronicleData {
@@ -67,6 +67,8 @@ struct Snapshot {
     std::vector<int32_t> cell_market;
     std::vector<TradePost> trade_posts;
     std::vector<float> toll_income;
+    std::vector<uint8_t> slave_law;
+    std::vector<float> slave_income;
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
     std::vector<Relation> relations;
@@ -193,7 +195,7 @@ private:
                 for (int k = 0; k < kMaxCommonTech && i * kMaxCommonTech + k < g.tech.size(); ++k)
                     if (g.tech[i * kMaxCommonTech + k] >= 64) tm |= 1ull << k;
                 s->groups.push_back({g.cell[i], g.culture[i], g.pop[i], g.stores[i], g.stress[i], g.livelihood[i],
-                                     g.staple[i], g.known[i], g.language[i], tm});
+                                     g.staple[i], g.known[i], g.language[i], tm, g.bond[i]});
             }
         // Way of life and main crop of the most people in each cell.
         s->map.livelihood.assign(world_n_, 255);
@@ -202,8 +204,11 @@ private:
         s->map.top_family.assign(world_n_, 0xFFFFFFFFu);
         {
             std::vector<float> most(world_n_, 0.0f);
+            s->map.bond.assign(world_n_, 0.0f);
             for (const GroupRow& r : s->groups)
-                if (r.pop > most[r.cell]) {
+                if (r.bond) s->map.bond[r.cell] += r.pop;
+            for (const GroupRow& r : s->groups)
+                if (r.pop > most[r.cell] && !r.bond) {
                     most[r.cell] = r.pop;
                     s->map.livelihood[r.cell] = r.livelihood;
                     s->map.staple[r.cell] = r.staple;
@@ -226,6 +231,8 @@ private:
         s->cell_market = st.cell_market;
         s->trade_posts = st.trade_posts;
         s->toll_income = st.toll_income;
+        s->slave_law = st.slave_law;
+        s->slave_income = st.slave_income;
         s->figures = st.figures;
         {   // Deaths and falls dated later this year are still to come.
             const int64_t yr_now = int64_t(sim_.year());
@@ -258,7 +265,7 @@ private:
             s->map.age.assign(world_n_, 255);
             std::vector<float> most(world_n_, 0.0f);
             for (const GroupRow& r : s->groups)
-                if (r.pop > most[r.cell]) {
+                if (r.pop > most[r.cell] && !r.bond) {
                     most[r.cell] = r.pop;
                     s->map.age[r.cell] = fe >= 0 && (r.tech >> fe & 1) ? 3 : br >= 0 && (r.tech >> br & 1) ? 2 : cu >= 0 && (r.tech >> cu & 1) ? 1 : 0;
                 }
@@ -1276,13 +1283,14 @@ int main(int argc, char** argv) {
                 float people = c < snap->map.pop.size() ? snap->map.pop[c] : 0.0f;
                 float food = c < snap->map.capacity.size() ? snap->map.capacity[c] : 0.0f;
                 ImGui::Text("People         %.0f (wild food alone could feed %.0f)", people, food);
-                if (ImGui::BeginTable("groups", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
+                if (ImGui::BeginTable("groups", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
                     ImGui::TableSetupColumn("Culture");
                     ImGui::TableSetupColumn("Speaks");
                     ImGui::TableSetupColumn("Way of life");
                     ImGui::TableSetupColumn("People");
                     ImGui::TableSetupColumn("Stores");
                     ImGui::TableSetupColumn("Stress");
+                    ImGui::TableSetupColumn("Status");
                     ImGui::TableHeadersRow();
                     for (const GroupRow& gr : snap->groups) {
                         if (gr.cell != c) continue;
@@ -1297,6 +1305,7 @@ int main(int argc, char** argv) {
                         ImGui::TableNextColumn(); ImGui::Text("%.0f", gr.pop);
                         ImGui::TableNextColumn(); ImGui::Text("%.0f d", gr.pop > 0 ? 365.0f * gr.stores / gr.pop : 0.0f);
                         ImGui::TableNextColumn(); ImGui::Text("%.2f", gr.stress);
+                        ImGui::TableNextColumn(); ImGui::TextUnformatted(gr.bond ? "enslaved" : "free");
                     }
                     ImGui::EndTable();
                 }
@@ -1333,6 +1342,16 @@ int main(int argc, char** argv) {
                                        po.overlord ? (", paying tribute to " + names.polity(po.overlord - 1)).c_str() : "");
                     if (po.ruler) ImGui::Text("  %s rules; legitimacy %.2f, %.0f warriors", names.figure(po.ruler - 1).c_str(),
                                               po.legitimacy, po.army);
+                    // Slavery in the realm: its law, how many it holds, what their labour yields.
+                    float held = 0;
+                    for (uint32_t k = 0; k < snap->map.owner.size() && k < snap->map.bond.size(); ++k)
+                        if (snap->map.owner[k] == pid + 1) held += snap->map.bond[k];
+                    const bool abolished = pid < snap->slave_law.size() && snap->slave_law[pid] == SLAW_ABOLISHED;
+                    if (abolished) ImGui::Text("  Slavery is abolished here%s", held >= 1 ? " (some are still held)" : "");
+                    else if (held >= 1)
+                        ImGui::Text("  %.0f slaves (%.0f%% of its people); their labour yielded %.0f last year", held,
+                                    100.0f * held / std::max(po.pop, 1.0f), pid < snap->slave_income.size() ? snap->slave_income[pid] : 0.0f);
+                    else ImGui::TextUnformatted("  Slavery is lawful; no slaves are held");
                 }
                 for (const Settlement& st : snap->settlements)
                     if (st.alive && st.cell == c) {

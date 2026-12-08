@@ -54,6 +54,11 @@ const char* event_type_name(uint16_t type) {
         case EV_GOOD_ARRIVES: return "New goods arrive";
         case EV_GRAIN_RELIEF: return "Grain relief";
         case EV_CHIEF_MARKET: return "Chief market";
+        case EV_DEBT_BONDAGE: return "Debt bondage";
+        case EV_SLAVE_REVOLT: return "Slave revolt";
+        case EV_SLAVES_FLEE: return "Slaves flee";
+        case EV_ABOLITION: return "Abolition";
+        case EV_SLAVERY_RESTORED: return "Slavery restored";
         case EV_PESTILENCE: return "Pestilence";
         case EV_TRIBUTE_ENDS: return "Tribute ends";
         case EV_BREAKAWAY: return "Breakaway";
@@ -101,7 +106,7 @@ const char* species_name(const World& w, uint32_t bit) {
 }
 
 std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
-    char b[320];
+    char b[400];
     // "the Akhtu" with names, "culture 12" without.
     const int32_t when = e.year;   // names as they were said then
     auto cul = [&](uint32_t c) { return nb ? "the " + nb->culture(c, when) : "culture " + std::to_string(c); };
@@ -200,9 +205,11 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             const std::string winner = aw ? Pol(e.culture) : Pol(e.culture2), loser = aw ? pol(e.culture2) : pol(e.culture);
             const std::string name = e.spare && nb ? "The battle of " + nb->settlement(e.spare - 1) : "A battle " + at;
             const std::string led = e.cell2 ? ", led by " + fig(e.cell2 - 1) + "," : "";
-            std::snprintf(b, sizeof b, "%s: %s%s %s %s (the victors lose %.0f, the beaten %.0f)%s", name.c_str(), winner.c_str(),
+            char slaves[64] = "";
+            if (e.flags >> 4) std::snprintf(slaves, sizeof slaves, "; about %d of the beaten are led away as slaves", int(e.flags >> 4) * 100);
+            std::snprintf(b, sizeof b, "%s: %s%s %s %s (the victors lose %.0f, the beaten %.0f)%s%s", name.c_str(), winner.c_str(),
                           led.c_str(), e.flags & 2 ? "routs" : "defeats", loser.c_str(), aw ? e.amount : e.amount2,
-                          aw ? e.amount2 : e.amount, e.flags & 4 ? "; a commander falls" : "");
+                          aw ? e.amount2 : e.amount, e.flags & 4 ? "; a commander falls" : "", slaves);
             break;
         }
         case EV_SIEGE: {
@@ -230,7 +237,11 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             else
                 std::snprintf(head, sizeof head, how[std::min<int>(e.flags, 7)], e.flags == 4 || e.flags == 7 ? pol(e.culture).c_str() : Pol(e.culture).c_str(),
                               pol(e.culture2).c_str());
-            std::snprintf(b, sizeof b, "%s (%.0f dead in %.0f months)", head, e.amount, e.amount2);
+            if (e.flags == 2 && e.spare)
+                std::snprintf(b, sizeof b, "%s and carries about %d of its people off as slaves (%.0f dead in %.0f months)", head,
+                              int(e.spare) * 100, e.amount, e.amount2);
+            else
+                std::snprintf(b, sizeof b, "%s (%.0f dead in %.0f months)", head, e.amount, e.amount2);
             break;
         }
         case EV_REFUGEES:
@@ -337,6 +348,38 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
                           e.amount);
             break;
         }
+        case EV_DEBT_BONDAGE:
+            std::snprintf(b, sizeof b, "Famine drives %.0f farmers of %s to sell themselves and their children into slavery to pay "
+                          "their debts, most around %s", e.amount, pol(e.culture2).c_str(), at.c_str());
+            break;
+        case EV_SLAVE_REVOLT: {
+            char head[240];
+            std::snprintf(head, sizeof head, "%.0f slaves of %s, most of them %s, rise around %s", e.amount2, pol(e.culture2).c_str(),
+                          cul(e.culture).c_str(), at.c_str());
+            if (e.flags == 2)
+                std::snprintf(b, sizeof b, "%s: they beat the troops sent against them, take a town and proclaim %s, a realm of the freed "
+                              "(%.0f dead)", head, e.cell2 ? pol(e.cell2 - 1).c_str() : "a realm of their own", e.amount);
+            else if (e.flags == 1)
+                std::snprintf(b, sizeof b, "%s: they break out and flee to free land at %s (%.0f dead)", head,
+                              e.cell2 ? where(w, e.cell2 - 1).c_str() : "the frontier", e.amount);
+            else
+                std::snprintf(b, sizeof b, "%s: the rising is crushed, and %.0f are killed or put to death", head, e.amount);
+            break;
+        }
+        case EV_SLAVES_FLEE:
+            std::snprintf(b, sizeof b, "%.0f slaves of %s run away to free land beyond its borders this year, most of them from around %s",
+                          e.amount, pol(e.culture2).c_str(), at.c_str());
+            break;
+        case EV_ABOLITION:
+            if (e.amount >= 1)
+                std::snprintf(b, sizeof b, "%s abolishes slavery in %s and frees %.0f slaves", fig(e.cell).c_str(), pol(e.culture2).c_str(),
+                              e.amount);
+            else
+                std::snprintf(b, sizeof b, "%s abolishes slavery in %s", fig(e.cell).c_str(), pol(e.culture2).c_str());
+            break;
+        case EV_SLAVERY_RESTORED:
+            std::snprintf(b, sizeof b, "%s makes slavery lawful again in %s", fig(e.cell).c_str(), pol(e.culture2).c_str());
+            break;
         case EV_CONFISCATION:
             std::snprintf(b, sizeof b, "%s of %s seizes %.0f of the wealth of %s", fig(e.cell).c_str(), pol(e.culture).c_str(), e.amount,
                           org(e.culture2).c_str());

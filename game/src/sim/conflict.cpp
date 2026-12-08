@@ -37,12 +37,14 @@ void Simulation::build_cell_people() {
     cell_top_.assign(n, 0);
     cell_people_.assign(n, 0.0f);
     cell_tilled_.assign(n, 0.0f);
+    cell_bond_.assign(n, 0.0f);
     for (size_t g = 0; g < G.slots(); ++g) {
         const float p = G.pop[g];
         if (p <= 0) continue;
         const uint32_t c = G.cell[g];
         cell_people_[c] += p;
         if (G.livelihood[g] == LV_FARMING || G.livelihood[g] == LV_HERDING) cell_tilled_[c] += p;
+        if (G.bond[g]) { cell_bond_[c] += p; continue; }   // (the people of a cell are its free people)
         if (!cell_top_[c] || p > G.pop[cell_top_[c] - 1]) cell_top_[c] = uint32_t(g) + 1;
     }
 }

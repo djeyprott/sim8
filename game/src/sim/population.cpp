@@ -135,6 +135,7 @@ uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8
         g.known.push_back(0);
         g.last_famine.push_back(0);
         g.language.push_back(0);
+        g.bond.push_back(0);
         g.dev.resize(g.dev.size() + kTraits, 0.0f);
         g.stress_ev.resize(g.stress_ev.size() + 3, 0);
         g.stress_amt.resize(g.stress_amt.size() + 3, 0.0f);
@@ -153,6 +154,7 @@ uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8
     g.known[i] = known;
     g.last_famine[i] = 0;
     g.language[i] = language;
+    g.bond[i] = 0;
     for (int k = 0; k < kTraits; ++k) g.dev[size_t(i) * kTraits + k] = dev ? dev[k] : 0.0f;
     // Knowledge goes with the people who carry it.
     if (g.tech.size() < g.pop.size() * kMaxCommonTech) g.tech.resize(g.pop.size() * kMaxCommonTech, 0);
@@ -710,6 +712,13 @@ void Simulation::population_year() {
                 add_stress_cause(uint32_t(g), state_.climate_cause[c], 0.2f * std::clamp(6.0f * residual / p, 0.0f, 1.0f));
             // only famines worth a chronicle line
             if (famine >= 30.0f && famine >= 0.15f * p) famines.chunks[ci].push_back({uint32_t(g), famine, famine / p});
+            // The enslaved work hard and die young, and raise fewer children (design doc: "Slavery"); they go nowhere
+            // of their own will (flight, freedom and revolt are settled in slavery_year).
+            if (G.bond[g]) {
+                p = std::max(0.0f, p + 0.6f * growth - famine - kSlaveDeaths * p);
+                G.pop[g] = p;
+                continue;
+            }
             p = std::max(0.0f, p + growth - famine);
             const float stress = G.stress[g];
 
@@ -717,7 +726,7 @@ void Simulation::population_year() {
             if ((lv == LV_FORAGING || lv == LV_AQUATIC) && cell_pfarm_[c] > 2.0f * cell_pfor_[c] && p > 0) {
                 uint32_t host = kNone;
                 for (uint32_t i = cell_head_[c]; i != kNone; i = group_next_[i])
-                    if (pop_start_[i] > 0 && G.livelihood[i] == LV_FARMING && (host == kNone || pop_start_[i] > pop_start_[host])) host = i;
+                    if (pop_start_[i] > 0 && G.livelihood[i] == LV_FARMING && !G.bond[i] && (host == kNone || pop_start_[i] > pop_start_[host])) host = i;
                 if (host != kNone) {
                     const float a = p * float(P.absorb_rate);
                     moves.chunks[ci].push_back({uint32_t(g), host, a, 2});
@@ -866,7 +875,7 @@ void Simulation::population_year() {
             if (o.type == EV_FAMINE && o.culture == e.culture && o.cause == e.cause) {
                 o.amount += e.amount;
                 o.amount2 = std::max(o.amount2, e.amount2);
-                idx = uint32_t(k);
+                idx = uint32_t(k) + 1;   // (index + 1, as log_event returns)
                 break;
             }
         }
@@ -901,6 +910,7 @@ void Simulation::population_year() {
             uint32_t largest = kNone;
             for (uint32_t i = cell_head_[mv.to]; i != kNone; i = group_next_[i]) {
                 if (G.pop[i] <= 0) continue;
+                if (G.bond[i]) continue;   // (free newcomers do not join the enslaved)
                 if (G.culture[i] == culture && G.livelihood[i] == lv) {
                     G.pop[i] += mv.amount;
                     if (lv == LV_FARMING || lv == LV_HERDING) G.known[i] |= known;   // farmers bring their crops
@@ -923,12 +933,12 @@ void Simulation::population_year() {
         // Colonists stay who they are: a small band, or one settling among its own people, joins them.
         bool kin_near = false;
         for (uint32_t i = cell_head_[mv.to]; i != kNone; i = group_next_[i])
-            if (G.pop[i] > 0 && G.culture[i] == culture) { kin_near = true; break; }
+            if (G.pop[i] > 0 && G.culture[i] == culture && !G.bond[i]) { kin_near = true; break; }
         // (foraging bands are small, so a hundred is already a people on the move)
         const float need = float(P.folk_culture_min) * (lv == LV_FORAGING || lv == LV_AQUATIC ? 0.33f : 1.0f);
         if (kin_near || mv.amount < need) {
             for (uint32_t i = cell_head_[mv.to]; i != kNone; i = group_next_[i])
-                if (G.pop[i] > 0 && G.culture[i] == culture && G.livelihood[i] == lv) {
+                if (G.pop[i] > 0 && G.culture[i] == culture && G.livelihood[i] == lv && !G.bond[i]) {
                     G.pop[i] += mv.amount;
                     G.known[i] |= known;
                     merge_tech(&G.tech[size_t(i) * kMaxCommonTech], &G.tech[size_t(mv.group) * kMaxCommonTech]);
@@ -970,12 +980,12 @@ void Simulation::population_year() {
         arrive(g, mv.to, ev);
     });
 
-    // Groups of one culture with the same way of life in the same cell become one group.
+    // Groups of one culture with the same way of life (and the same freedom) in the same cell become one group.
     for (uint32_t c = 0; c < n; ++c) {
         for (uint32_t a = cell_head_[c]; a != kNone; a = group_next_[a]) {
             if (G.pop[a] <= 0) continue;
             for (uint32_t b = group_next_[a]; b != kNone; b = group_next_[b]) {
-                if (G.pop[b] <= 0 || G.culture[b] != G.culture[a] || G.livelihood[b] != G.livelihood[a]) continue;
+                if (G.pop[b] <= 0 || G.culture[b] != G.culture[a] || G.livelihood[b] != G.livelihood[a] || G.bond[b] != G.bond[a]) continue;
                 const uint32_t keep = std::min(a, b), drop = std::max(a, b);
                 G.stores[keep] += G.stores[drop];
                 G.stress[keep] = (G.stress[keep] * G.pop[keep] + G.stress[drop] * G.pop[drop]) / (G.pop[keep] + G.pop[drop]);
@@ -1010,7 +1020,7 @@ void Simulation::population_year() {
         const uint32_t c = G.cell[i];
         const float s = G.livelihood[i] == LV_FARMING ? p : G.livelihood[i] == LV_AQUATIC ? 0.5f * p : 0.0f;
         settled[c] += s;
-        if (s > top_pop[c]) { top_pop[c] = s; top[c] = G.culture[i]; }
+        if (s > top_pop[c] && !G.bond[i]) { top_pop[c] = s; top[c] = G.culture[i]; }   // (a town is named by its free people)
     }
     settlements_year(settled, top);
 }
@@ -1174,7 +1184,7 @@ void Simulation::cell_totals(std::vector<float>& pop, std::vector<uint32_t>& top
         if (p <= 0) continue;
         uint32_t c = G.cell[i];
         pop[c] += p;
-        if (p > best[c]) { best[c] = p; top[c] = G.culture[i]; }
+        if (p > best[c] && !G.bond[i]) { best[c] = p; top[c] = G.culture[i]; }   // (the people of a cell are its free people)
     }
 }
 

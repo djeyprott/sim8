@@ -28,6 +28,7 @@ const char* map_mode_name(MapMode m) {
         case MapMode::Fertility: return "Soil fertility";
         case MapMode::Regions: return "Regions";
         case MapMode::Trade: return "Trade";
+        case MapMode::Slavery: return "Slavery";
         default: return "?";
     }
 }
@@ -108,6 +109,7 @@ const Rgb pop_stops[] = {{0.20f, 0.18f, 0.35f}, {0.40f, 0.25f, 0.50f}, {0.80f, 0
 const Rgb fert_stops[] = {{0.85f, 0.80f, 0.65f}, {0.70f, 0.80f, 0.40f}, {0.10f, 0.45f, 0.15f}};
 const Rgb lv_col[] = {{0.55f, 0.45f, 0.30f}, {0.30f, 0.58f, 0.66f}, {0.90f, 0.78f, 0.25f}, {0.88f, 0.45f, 0.22f}};
 const Rgb kNobody = {0.32f, 0.32f, 0.30f};
+const Rgb slave_stops[] = {{0.85f, 0.75f, 0.55f}, {0.88f, 0.50f, 0.25f}, {0.75f, 0.20f, 0.15f}, {0.40f, 0.05f, 0.10f}};
 const Rgb kOtherLife = {0.42f, 0.40f, 0.36f};
 // Fixed, distinct colours for the crops and herds people live on; anything else gets a hashed colour.
 struct KeyColour { const char* key; Rgb c; };
@@ -364,6 +366,12 @@ void MapView::cell_colours(MapMode mode, const MapData& d, std::vector<uint32_t>
                 col[c] = people ? Rgb{0.40f, 0.40f, 0.38f} : kNobody;
                 break;
             }
+            case MapMode::Slavery: {   // the share of a cell's people held as slaves
+                const float p = c < d.pop.size() ? d.pop[c] : 0.0f;
+                const float s = p > 0 && c < d.bond.size() ? d.bond[c] / p : 0.0f;
+                col[c] = p <= 0 ? kNobody : s <= 0.005f ? Rgb{0.42f, 0.42f, 0.40f} : ramp(slave_stops, 4, std::min(1.0f, s / 0.5f));
+                break;
+            }
             case MapMode::Regions: {
                 int32_t r = w.rgid[c];
                 uint64_t h = mix64(uint64_t(r) * 7919u + 13u);
@@ -580,6 +588,12 @@ Legend map_legend(MapMode mode, const MapData& d, const World& w, const NameBook
         case MapMode::Fertility:
             L.title = "Soil fertility";
             grad(fert_stops, 3, {"poor", "average", "rich"});
+            break;
+        case MapMode::Slavery:
+            L.title = "Share of the people held as slaves";
+            grad(slave_stops, 4, {"a few", "", "", "half or more"});
+            sw({0.42f, 0.42f, 0.40f}, "none");
+            L.note = "Slaves keep their own people and tongue until they take up their masters'.";
             break;
         case MapMode::Trade: {
             L.title = "Trade routes (this year)";

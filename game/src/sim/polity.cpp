@@ -826,6 +826,7 @@ void Simulation::polity_year_core() {
     }
     court_year(yr);
     unrest_year(yr);   // breakaways and risings (which may turn into wars, fought below)
+    slavery_year(yr);  // the enslaved: freedom, flight, debt bondage, revolts, laws (slavery.cpp)
     confederation_year(yr);   // herding clans unite under a war leader
     wars_year(yr);     // who declares war on whom
     war_year(yr);      // and this year's months of every war (war.cpp)
@@ -939,21 +940,27 @@ void Simulation::economy_year(int32_t yr) {
     const World& w = world_;
     const PolityParams& P = pol_;
     const size_t np = state_.polities.size();
-    std::vector<float> income(np, 0.0f);
+    std::vector<float> income(np, 0.0f), slaves(np, 0.0f);
     for (uint32_t c = 0; c < w.n; ++c) {
         const uint32_t o = state_.cell_owner[c];
         if (!o || cell_tilled_[c] <= 0) continue;
         const float ctl = state_.cell_control[c];
         const float tier = ctl >= kCoreControl ? 1.0f : ctl >= kProvinceControl ? 0.6f : 0.3f;
         income[o - 1] += cell_tilled_[c] * float(P.income_rate) * tier;
+        // The enslaved yield their masters far more than a free farmer pays in dues: the surplus of the estates and
+        // workshops of the great families, which the realm shares in.
+        if (c < cell_bond_.size() && cell_bond_[c] > 0) slaves[o - 1] += cell_bond_[c] * float(P.income_rate) * kSlaveYield * tier;
     }
+    for (uint32_t p = 0; p < np; ++p) income[p] += slaves[p];
+    state_.slave_income.assign(np, 0.0f);
+    for (uint32_t p = 0; p < np; ++p) state_.slave_income[p] = slaves[p] * state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));
     for (uint32_t p = 0; p < np; ++p) income[p] *= state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));   // harder taxes, more taken
     income_ = income;
     // Hunger in the land this year costs a ruler (unless they feed the hungry).
     std::vector<uint32_t> famine(np, 0);
     for (size_t k = state_.events.size(); k-- > 0;) {
         const Event& e = state_.events[k];
-        if (e.year != yr) break;
+        if (e.year < yr - 1) break;   // (famines are logged on the last day of the year before)
         if (e.type == EV_FAMINE && e.cell < w.n && state_.cell_owner[e.cell] && e.amount >= 100) famine[state_.cell_owner[e.cell] - 1] = uint32_t(k) + 1;
     }
     // Tribute flows up.

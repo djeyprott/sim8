@@ -310,6 +310,7 @@ void Simulation::culture_step() {
         cp.clear();
         float total = 0;
         for (uint32_t i = head[c]; i != kNone; i = next[i]) {
+            if (G.bond[i]) continue;   // (the enslaved take up their masters' ways by a road of their own: slavery.cpp)
             total += G.pop[i];
             auto it = std::find(cs.begin(), cs.end(), G.culture[i]);
             if (it == cs.end()) { cs.push_back(G.culture[i]); cp.push_back(G.pop[i]); }
@@ -321,7 +322,7 @@ void Simulation::culture_step() {
         const uint32_t dom = cs[top];
         for (uint32_t i = head[c]; i != kNone; i = next[i]) {
             const uint32_t old = G.culture[i];
-            if (old == dom) continue;
+            if (old == dom || G.bond[i]) continue;
             const size_t k = size_t(std::find(cs.begin(), cs.end(), old) - cs.begin());
             if (cp[k] >= 0.2f * total) continue;
             Rng rng(state_.seed, SYS_CULTURE, i, uint64_t(yr) * 3 + 1);
@@ -345,6 +346,7 @@ void Simulation::culture_step() {
         cp.clear();
         float total = 0;
         for (uint32_t i = head[c]; i != kNone; i = next[i]) {
+            if (G.bond[i]) continue;
             total += G.pop[i];
             auto it = std::find(cs.begin(), cs.end(), G.language[i]);
             if (it == cs.end()) { cs.push_back(G.language[i]); cp.push_back(G.pop[i]); }
@@ -354,7 +356,7 @@ void Simulation::culture_step() {
         const size_t top = size_t(std::max_element(cp.begin(), cp.end()) - cp.begin());
         if (cp[top] < 0.6f * total) continue;
         for (uint32_t i = head[c]; i != kNone; i = next[i]) {
-            if (G.language[i] == cs[top]) continue;
+            if (G.language[i] == cs[top] || G.bond[i]) continue;
             const size_t k = size_t(std::find(cs.begin(), cs.end(), G.language[i]) - cs.begin());
             if (cp[k] >= 0.25f * total) continue;
             Rng rng(state_.seed, SYS_LANGUAGE, i, uint64_t(yr) * 3 + 2);

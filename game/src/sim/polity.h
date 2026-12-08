@@ -27,6 +27,7 @@ const char* succession_law_name(uint8_t law);   // "the eldest son inherits"
 // PF_NOMAD: a confederation of herding clans under a war leader; its capital is the leader's camp, it holds
 // herders' land only, and it lives by raiding and tribute.
 enum PolityFlags : uint8_t { PF_ENDED = 1, PF_NOMAD = 2 };
+enum SlaveLaw : uint8_t { SLAW_LAWFUL = 0, SLAW_ABOLISHED = 1 };
 
 struct Polity {                 // 116 bytes
     uint32_t parent = 0;        // polity + 1 it broke away from or rose out of

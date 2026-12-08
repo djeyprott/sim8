@@ -98,7 +98,8 @@ int main(int argc, char** argv) {
         fights_per_war(seeds, 0), wars_total(seeds, 0), risings_total(seeds, 0), throne_taken(seeds, 0), rebels_free(seeds, 0),
         confeds_total(seeds, 0), raids_total(seeds, 0), raid_tribute(seeds, 0), demands_paid(seeds, 0), horse_wins(seeds, 0),
         shadow_life(seeds, 0), tin_km(seeds, 0), bronze_tin(seeds, -1), houses_total(seeds, 0), trade_cuts(seeds, 0),
-        grain_reliefs(seeds, 0), arrivals(seeds, 0);
+        grain_reliefs(seeds, 0), arrivals(seeds, 0), slave_share(seeds, 0), slave_revolts(seeds, 0), freed_realms(seeds, 0),
+        slaves_assimilated(seeds, 0), debt_total(seeds, 0), abolitions(seeds, 0), slaves_taken(seeds, 0);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -344,6 +345,43 @@ int main(int argc, char** argv) {
                         trade_cuts[k] = cutn;
                         grain_reliefs[k] = rel;
                         arrivals[k] = arr;
+                    }
+                    {   // Slavery: how many of the people of kingdoms and states are slaves at the end; revolts, debt, laws.
+                        const Groups& GG = st.groups;
+                        double in_states = 0, held = 0, held_all = 0, theirs = 0;
+                        std::vector<uint32_t> top(world.n, UINT32_MAX);
+                        std::vector<float> topp(world.n, 0.0f);
+                        for (size_t g = 0; g < GG.slots(); ++g)
+                            if (GG.pop[g] > 0 && !GG.bond[g] && GG.pop[g] > topp[GG.cell[g]]) {
+                                topp[GG.cell[g]] = GG.pop[g];
+                                top[GG.cell[g]] = GG.culture[g];
+                            }
+                        for (size_t g = 0; g < GG.slots(); ++g) {
+                            if (GG.pop[g] <= 0) continue;
+                            const uint32_t o = st.cell_owner[GG.cell[g]];
+                            const bool state = o && st.polities[o - 1].level >= 2;
+                            if (state) in_states += GG.pop[g];
+                            if (!GG.bond[g]) continue;
+                            held_all += GG.pop[g];
+                            if (state) held += GG.pop[g];
+                            if (top[GG.cell[g]] == GG.culture[g]) theirs += GG.pop[g];
+                        }
+                        slave_share[k] = in_states > 0 ? held / in_states : 0;
+                        slaves_assimilated[k] = held_all > 0 ? theirs / held_all : -1;
+                        double rv = 0, fr = 0, dbt = 0, ab = 0, tk = 0;
+                        for (const Event& e : st.events) {
+                            if (e.type == EV_SLAVE_REVOLT) { rv += 1; fr += e.flags == 2; }
+                            if (e.type == EV_DEBT_BONDAGE) dbt += e.amount;
+                            if (e.type == EV_ABOLITION) ab += 1;
+                            if (e.type == EV_BATTLE) tk += 100.0 * (e.flags >> 4);
+                            if (e.type == EV_SIEGE && ((e.flags >> 2) & 3) == 2) tk += e.amount;
+                            if (e.type == EV_PILLAGE) tk += e.amount2;
+                        }
+                        slave_revolts[k] = rv;
+                        freed_realms[k] = fr;
+                        debt_total[k] = dbt;
+                        abolitions[k] = ab;
+                        slaves_taken[k] = tk;
                     }
                     horse_wins[k] = hw;
                     raids_total[k] = rd;
@@ -664,6 +702,21 @@ int main(int argc, char** argv) {
                 if (!bt.empty())
                     check(quantile(bt, 0.5) >= 0.6, "where bronze is known, most of its people have tin at hand (runs with bronze)",
                           quantile(bt, 0.5));
+            }
+        }
+        {   // Slavery.
+            std::printf("       slavery: %.1f%% of the people of kingdoms and states held as slaves at the end (median run); taken in war "
+                        "%.0f thousand, sold for debt %.0f thousand; revolts %.0f (%.0f founding realms of the freed); abolitions %.0f; "
+                        "slaves of their masters' people %.0f%%\n",
+                        100 * quantile(slave_share, 0.5), quantile(slaves_taken, 0.5) / 1e3, quantile(debt_total, 0.5) / 1e3,
+                        quantile(slave_revolts, 0.5), quantile(freed_realms, 0.5), quantile(abolitions, 0.5),
+                        100 * quantile(slaves_assimilated, 0.5));
+            if (years >= 9000) {
+                check(quantile(slave_share, 0.5) >= 0.01 && quantile(slave_share, 0.5) <= 0.25,
+                      "slaves are a real but modest share of the people of kingdoms and states by 1000 BCE (1-25%)", quantile(slave_share, 0.5));
+                check(quantile(slave_revolts, 0) >= 1, "the enslaved rise in every run", quantile(slave_revolts, 0));
+                check(quantile(slaves_assimilated, 0.5) >= 0.3, "most slaves come to share their masters' culture over the generations (30%+)",
+                      quantile(slaves_assimilated, 0.5));
             }
         }
         std::printf("       tribute demanded of settled realms: %.0f%% pay; horse peoples' conquests per run: median %.0f\n",

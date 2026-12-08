@@ -496,14 +496,29 @@ bool Simulation::war_battle(uint32_t wi, int month, int32_t yr, bool assault) {
         e.amount = dead_a;
         e.amount2 = dead_d;
         e.flags = (won ? 1 : 0) | (rout ? 2 : 0) | (fallen ? 4 : 0) | 8;
+        // A beaten army leaves men behind, a routed one many: those caught are led away as slaves (not in a war among a realm's
+        // own people). They are men of the beaten realm's heartland.
+        const uint32_t victor = won ? a : d, beaten = won ? d : a;
+        if (W.aim != WA_THRONE && W.aim != WA_SUBDUE && slavery_lawful(victor)) {
+            Groups& G = state_.groups;
+            const float taken = (rout ? 0.5f : 0.2f) * (won ? dead_d : dead_a);
+            const uint32_t bc = state_.polities[beaten].capital_cell;
+            const uint32_t from = bc < cell_top_.size() ? cell_top_[bc] : 0;
+            if (from && taken >= 100.0f && G.pop[from - 1] > 3.0f * taken) {
+                G.pop[from - 1] -= taken;
+                enslave_in(victor, from - 1, taken, uint32_t(state_.events.size()) + 1);   // (this battle, logged below)
+                e.flags |= uint16_t(std::min(4095, int(taken / 100.0f)) << 4);       // captives, in hundreds
+            }
+        }
     }
     // The sack: what the victor does with a taken city is the commander's choice.
     float sacked = 0;
     uint8_t sack = 0;
     if (assault && won) {
         const Figure* cf = ca ? &F[ca - 1] : nullptr;
+        // (a realm whose law forbids slavery cannot sell the people of the town; its greedy commanders plunder instead)
         if (cf && cf->pers[P_COMPASSION] > 40) sack = 3;
-        else if (cf && cf->pers[P_GREED] > 30 && rng.uniform() < 0.5) sack = 2;
+        else if (cf && cf->pers[P_GREED] > 30 && slavery_lawful(a) && rng.uniform() < 0.5) sack = 2;
         else if (cf && cf->pers[P_COMPASSION] < -30 && rng.uniform() < 0.4) sack = 1;
         const float share = sack == 1 ? 0.25f : sack == 2 ? 0.15f : sack == 3 ? 0.0f : 0.03f;
         Groups& G = state_.groups;
@@ -521,9 +536,9 @@ bool Simulation::war_battle(uint32_t wi, int month, int32_t yr, bool assault) {
                 most = G.pop[g];
                 teacher = uint32_t(g);
             }
-        if (sack == 2 && taker && G.pop[taker - 1] > 0) {   // carried off as slaves, with their crafts
-            G.pop[taker - 1] += sacked;
-            if (teacher != UINT32_MAX) teach(taker - 1, teacher, 10.0f * sacked / G.pop[taker - 1]);
+        if (sack == 2 && taker && G.pop[taker - 1] > 0 && teacher != UINT32_MAX) {   // carried off as slaves, with their crafts
+            enslave_in(a, teacher, sacked, uint32_t(state_.events.size()) + 1);   // (the sack, logged below)
+            teach(taker - 1, teacher, 10.0f * sacked / G.pop[taker - 1]);
         }
         const float loot = std::max(D.treasury, 0.0f) * (sack == 3 ? 0.15f : 0.4f);
         D.treasury -= loot;
@@ -722,6 +737,29 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
             std::vector<uint32_t> land;
             for (uint32_t c = 0; c < state_.cell_owner.size(); ++c)
                 if (state_.cell_owner[c] == d + 1) land.push_back(c);
+            // The conqueror carries off part of the conquered as slaves, to work the estates of his heartland (the
+            // fallen capital and its district hardest hit; more under a greedy ruler).
+            if (slavery_lawful(a) && !land.empty()) {
+                Groups& G = state_.groups;
+                const Figure* rf = A.ruler ? &F[A.ruler - 1] : nullptr;
+                const float share = kConquestSlaves * (rf && rf->pers[P_GREED] > 30 ? 2.0f : 1.0f) *
+                                    (rf && rf->pers[P_COMPASSION] > 40 ? 0.25f : 1.0f);
+                std::vector<uint8_t> in(state_.cell_owner.size(), 0);
+                for (uint32_t c : land) in[c] = c == D.capital_cell ? 3 : 1;
+                float taken = 0, most = 0;
+                uint32_t from = UINT32_MAX;
+                for (size_t g = 0; g < G.slots(); ++g) {
+                    if (G.pop[g] <= 0 || G.bond[g] || !in[G.cell[g]]) continue;
+                    const float t = G.pop[g] * share * float(in[G.cell[g]]);
+                    G.pop[g] -= t;
+                    taken += t;
+                    if (t > most) { most = t; from = uint32_t(g); }
+                }
+                if (from != UINT32_MAX && taken >= 1.0f) {
+                    enslave_in(a, from, taken, ev);
+                    state_.events[ev - 1].spare = uint16_t(std::min(65535.0f, taken / 100.0f));   // (in hundreds)
+                }
+            }
             end_polity(d, a + 1, {{ev, 1.0f}});
             annex_land(a, land);
             if (state_.polities[a].flags & PF_NOMAD) {
@@ -914,9 +952,9 @@ void Simulation::raid_month(uint32_t wi, int month, int32_t yr) {
                     }
                     Polity& A = state_.polities[a];
                     const uint32_t home = A.capital_cell < cell_top_.size() ? cell_top_[A.capital_cell] : 0;
-                    if (home && G.pop[home - 1] > 0) {
-                        G.pop[home - 1] += taken;   // slaves in the camps, and what they know
-                        if (teacher != UINT32_MAX) teach(home - 1, teacher, 10.0f * taken / G.pop[home - 1]);
+                    if (home && G.pop[home - 1] > 0 && teacher != UINT32_MAX) {
+                        enslave_in(a, teacher, taken, uint32_t(state_.events.size()) + 1);   // slaves in the camps (the pillage, below)
+                        teach(home - 1, teacher, 10.0f * taken / G.pop[home - 1]);
                     } else {
                         taken = 0;
                     }
@@ -990,7 +1028,7 @@ float Simulation::flee(uint32_t cell, float share, uint32_t enemy, uint32_t caus
         float dev[kTraits];
         std::copy_n(&G.dev[g * kTraits], kTraits, dev);
         const uint32_t ng = new_group(to, G.culture[g], go, G.livelihood[g], G.known[g], G.language[g], dev, uint32_t(g));
-        G.stress[ng] = std::min(1.0f, G.stress[g] + 0.2f);   // they arrive with nothing
+        G.stress[ng] = std::min(1.0f, G.stress[g] + 0.2f);   // they arrive with nothing (the enslaved among them, free)
         moved += go;
         if (go > most) {
             most = go;
@@ -1023,7 +1061,8 @@ float Simulation::move_people(uint32_t from, uint32_t to, float share, int lv_on
         G.pop[g] -= go;
         float dev[kTraits];
         std::copy_n(&G.dev[g * kTraits], kTraits, dev);
-        new_group(to, G.culture[g], go, G.livelihood[g], G.known[g], G.language[g], dev, uint32_t(g));
+        const uint32_t ng = new_group(to, G.culture[g], go, G.livelihood[g], G.known[g], G.language[g], dev, uint32_t(g));
+        G.bond[ng] = G.bond[g];   // (masters take their slaves with them)
         moved += go;
     }
     return moved;
