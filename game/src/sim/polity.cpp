@@ -1896,18 +1896,75 @@ void Simulation::confederation_year(int32_t yr) {
             frontier.swap(next);
         }
         if (dest == UINT32_MAX) continue;
-        // Strike camp: most of the herders go with it.
+        // The new range: the camp, and the open grazing around it (up to six cells within two steps, not another's
+        // land, no towns).
+        std::vector<uint32_t> range{dest};
+        for (size_t i = 0; i < range.size() && range.size() < 7; ++i)
+            for (int k = 0; k < w.neighbour_count(range[i]) && range.size() < 7; ++k) {
+                const int32_t m = w.nbrs[6 * size_t(range[i]) + size_t(k)];
+                if (m < 0 || steps[m] < 0 || state_.land[m] < 0.5f || state_.ice[m] >= 0.5f || town[m]) continue;
+                if (state_.precip[m] > 800.0f || state_.precip[m] < 120.0f || state_.temp[m] < -2.0f) continue;
+                if ((state_.cell_owner[m] && state_.cell_owner[m] != p + 1) || std::find(range.begin(), range.end(), uint32_t(m)) != range.end())
+                    continue;
+                bool near = false;   // (within two steps of the camp)
+                for (int j = 0; j < w.neighbour_count(dest) && !near; ++j) {
+                    const int32_t d1 = w.nbrs[6 * size_t(dest) + size_t(j)];
+                    if (d1 == m) near = true;
+                    for (int q = 0; q < (d1 >= 0 ? w.neighbour_count(uint32_t(d1)) : 0) && !near; ++q)
+                        near = w.nbrs[6 * size_t(d1) + size_t(q)] == m;
+                }
+                if (near) range.push_back(uint32_t(m));
+            }
+        // Strike camp: nearly all the herders, of whatever people, go with it, and their slaves (who tend the herds
+        // on the march, whatever work they did before), shared out over the new range.
         float went = 0;
         uint32_t biggest = po.culture;
-        for (uint32_t c = 0; c < n; ++c)
-            if (state_.cell_owner[c] == p + 1) went += move_people(c, dest, 0.6f, LV_HERDING);
+        const float kGo = 0.85f;
+        const size_t nr = range.size();
+        Groups& GM = state_.groups;
+        std::vector<uint32_t> herd, held;   // its herders, and its slaves who are not herders (found once)
+        for (size_t g = 0; g < GM.slots(); ++g) {
+            if (GM.pop[g] <= 0 || state_.cell_owner[GM.cell[g]] != p + 1) continue;
+            if (GM.livelihood[g] == LV_HERDING) herd.push_back(uint32_t(g));
+            else if (GM.bond[g]) held.push_back(uint32_t(g));
+        }
+        for (uint32_t c = 0; c < n; ++c) {
+            if (state_.cell_owner[c] != p + 1) continue;
+            for (size_t i = 0; i < nr; ++i) {   // (each part of the range takes an equal share of the starting numbers)
+                const float f = (kGo / float(nr)) / (1.0f - kGo * float(i) / float(nr));
+                for (uint32_t g : herd) {
+                    if (GM.pop[g] <= 0 || GM.cell[g] != c) continue;
+                    const float go = GM.pop[g] * f;
+                    if (go < 1.0f) continue;
+                    GM.pop[g] -= go;
+                    float dev[kTraits];
+                    std::copy_n(&GM.dev[g * kTraits], kTraits, dev);
+                    const uint32_t ng = new_group(range[i], GM.culture[g], go, LV_HERDING, GM.known[g], GM.language[g], dev, g);
+                    GM.bond[ng] = GM.bond[g];
+                    went += go;
+                }
+                for (uint32_t g : held) {
+                    if (GM.pop[g] <= 0 || GM.cell[g] != c) continue;
+                    const float go = GM.pop[g] * f;
+                    if (go < 1.0f) continue;
+                    GM.pop[g] -= go;
+                    float dev[kTraits];
+                    std::copy_n(&GM.dev[g * kTraits], kTraits, dev);
+                    const uint32_t ng = new_group(range[i], GM.culture[g], go, LV_HERDING, GM.known[g], GM.language[g], dev, uint32_t(g));
+                    GM.bond[ng] = 1;
+                    went += go;
+                }
+            }
+        }
         if (went < 200.0f) continue;
         Polity& pm2 = state_.polities[p];
         if (pm2.capital < state_.settlements.size()) state_.settlements[pm2.capital].cell = dest;
         state_.cell_owner[from] = 0;
         pm2.capital_cell = dest;
-        state_.cell_owner[dest] = p + 1;
-        state_.cell_control[dest] = 1.0f;
+        for (uint32_t r : range) {
+            state_.cell_owner[r] = p + 1;
+            state_.cell_control[r] = 1.0f;
+        }
         Event e;
         e.year = yr;
         e.type = EV_HORDE_MOVES;
