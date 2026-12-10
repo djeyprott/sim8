@@ -143,6 +143,14 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_POLITY, e.culture, "paymaster");
             if (e.cell2) add(ET_POLITY, e.cell2 - 1, e.flags == 1 ? "new paymaster" : "its realm");
             break;
+        case EV_TRIBE_LEAVES:
+        case EV_TRIBE_JOINS:
+            add(ET_ORG, e.culture, "tribe");
+            add(ET_POLITY, e.culture2, "confederation");
+            break;
+        case EV_HORDE_SPLITS:
+            add(ET_POLITY, e.culture2, "confederation");
+            break;
         case EV_MERC_RAVAGES:
             add(ET_ORG, e.culture2, "company");
             add(ET_POLITY, e.culture, "land");

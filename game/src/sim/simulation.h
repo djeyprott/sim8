@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 19;
+constexpr uint32_t kSaveVersion = 20;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -214,6 +214,17 @@ struct Company {            // 36 bytes
     uint16_t idle = 0;              // years without work
 };
 static_assert(sizeof(Company) == 36, "Company must stay 36 bytes with no padding");
+// A tribe (tribes.cpp): kin of herders under a chief, inside a confederation or on their own. Its organization
+// carries its name and its line of chiefs; this, where it belongs and how it stands. Saved raw.
+struct Tribe {              // 24 bytes
+    uint32_t org = 0;               // organization
+    uint32_t polity = 0;            // confederation + 1 it follows (0: on its own)
+    uint32_t home = 0;              // the cell where most of its people are
+    float loyalty = 0.5f;           // to its confederation's leader (0-1)
+    float people = 0;               // last counted, with its slaves
+    int32_t since = 0;              // year it joined or left its present confederation
+};
+static_assert(sizeof(Tribe) == 24, "Tribe must stay 24 bytes with no padding");
 constexpr float kMercPay = 0.6f;            // a year's pay for one man (a levy costs a realm about 0.25-0.5 a year in the field)
 // Trade (trade.cpp): every town is a market; goods move between neighbouring markets toward higher prices.
 enum Good : int { GD_GRAIN, GD_LIVESTOCK, GD_SALT, GD_COPPER, GD_TIN, GD_IRON, GD_LUXURY, GD_CRAFTS, GD_BRONZE, kGoods };
@@ -310,6 +321,7 @@ struct Groups {
     // Common knowledge (Phase 8): kMaxCommonTech bytes of proficiency per group (0 = unknown, 255 = mastered).
     std::vector<uint8_t> tech;
     std::vector<uint8_t> bond;           // 1 = enslaved: held by the free people of its cell (design doc: "Slavery")
+    std::vector<uint32_t> tribe;         // tribe + 1 its herders belong to (tribes.cpp), 0 = none
     std::vector<uint32_t> free;          // free slots, used last-in first-out
     size_t slots() const { return pop.size(); }
 };
@@ -392,6 +404,7 @@ struct SimState {
     std::vector<uint8_t> slave_law;                   // SLAW_ (0 lawful, 1 abolished)
     std::vector<float> slave_income;                  // per polity: income from enslaved labour last year
     std::vector<Company> companies;                   // mercenary companies, living and dead (mercenaries.cpp)
+    std::vector<Tribe> tribes;                        // tribes, living and dead (tribes.cpp)
     std::vector<float> market_through;                // per settlement: trade through its market last year (value)
     std::vector<uint8_t> region_goods;                // per region: goods that have reached it (bit per tracked good)
     std::vector<int32_t> region_hub;                  // per region: its chief market (settlement), -1 none
@@ -527,6 +540,17 @@ private:
     float merc_men(uint32_t war, int side) const;         // hired men on a side
     void merc_release(uint32_t war, uint8_t result);      // the war is over: the companies go
     uint32_t found_company(uint32_t culture, uint32_t captain, float men, uint32_t cell, std::vector<CauseLink> causes);
+    // Tribes (tribes.cpp): the kin a confederation is made of, their chiefs and loyalty; who follows a migration,
+    // who holds to a new leader.
+    void tribes_year(int32_t yr);                          // count, assign, loyalty, defection, joining
+    uint32_t found_tribe(uint32_t culture, uint32_t cell, uint32_t polity1, uint32_t chief);   // chief: figure, or kNone
+    void end_tribe(uint32_t t);
+    uint32_t royal_tribe(uint32_t p) const;               // the tribe of the leader's camp (+1), or 0
+    bool tribes_succession(uint32_t p, uint32_t cause);   // true if the confederation falls apart
+    uint32_t found_confederation(uint32_t cell, uint32_t leader, std::vector<CauseLink> causes, uint32_t parent1, uint8_t route,
+                                 float herders);
+    void tribes_join_around(uint32_t p, uint32_t cell, int steps);   // tribes on their own nearby join a new confederation
+    bool quiet_orgs_ = false;                             // found and dissolve organizations without a chronicle line
     std::vector<float> cell_bond_;         // per cell: enslaved people (build_cell_people)
     void confederation_year(int32_t yr);   // herding clans unite under a war leader (polity.cpp)
     bool nomad(uint32_t p) const { return state_.polities[p].flags & PF_NOMAD; }

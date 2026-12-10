@@ -1585,7 +1585,7 @@ Settled realms with chariots already fight better through the chariot's war bonu
 
 - **Folk migrations no longer make a new people.** The migrants stay who they are and may drift into a people of their own later, as any distant branch does. The migration is still recorded.
 - **A people's restlessness matters.** Each way of life has a usual mobility (foragers and herders high, farmers low). A culture's own mobility trait, measured against that, makes a people move up to about twice as readily (or half as readily) as its neighbours with the same way of life, both in everyday drift and in stress migrations.
-- **Confederations migrate.** Hungry herders, defeats (low legitimacy) and a bold leader make a confederation likelier to strike camp (about 2% a year at the base). It moves to open grazing 4–12 steps away, empty of towns and settled realms and preferably near riches to raid, taking 85% of its herders with it, of whatever people, and all its slaves, who tend the herds on the march whatever work they did before. The farmers and foragers living under it stay behind. The arrivals are shared out over the new camp and up to six open grazing cells within two steps of it, not another realm's and without towns, and these become its land. The rest of its lands follow the camp the next year.
+- **Confederations migrate.** Hungry herders, defeats (low legitimacy) and a bold leader make a confederation likelier to strike camp (about 2% a year at the base). It moves to open grazing 4–12 steps away, empty of towns and settled realms and preferably near riches to raid, its tribes deciding one by one whether to follow (see Tribes), each that follows taking its herders and its slaves, who tend the herds on the march whatever work they did before. The farmers and foragers living under it stay behind. The arrivals are shared out over the new camp and up to six open grazing cells within two steps of it, not another realm's and without towns, and these become its land. The rest of its lands follow the camp the next year.
 - **Exiles found new realms.** When a realm is conquered, its living ruler may refuse to submit (25% for a kingdom, half that for a chiefdom; more for a bold or honourable ruler). He leads 15% of the capital's people to an unclaimed town 3–15 steps away, where they found a realm one rank lower, ruled by the old house in exile.
 
 **Maps.** The Cultures, Languages and Language families maps write each people's, language's or family's name inside its land, as large as fits, as the Polities map does for realms. Settlements are not drawn on those maps.
@@ -1773,6 +1773,50 @@ A mercenary company is soldiers who fight for pay under a captain they choose. I
 - Idle companies ravage the land about 420 times.
 - A company lasts about 12 years (median); the longest-lived tenth last 70 years or more.
 - The simulation runs at 45 ms per simulated year.
+
+## Tribes (internal structure, stage 1)
+
+A confederation is made of tribes: herders of one people under a chief whose line leads them. A tribe is an organization ("the tribe of" its first chief, with hereditary chiefs) plus a saved record: the confederation it follows, its home cell, its loyalty, its people. Every population group carries its tribe.
+
+**Membership.**
+
+- **Joining a tribe.** Herding clans in a confederation's land join the tribe of their own people within two cells, or found one if they number 200 or more. Their slaves belong to their masters' tribe.
+- **Kinship.** New groups keep their parent's tribe. Two tribes in one cell stay apart; when a group of no tribe merges with a tribal one, the larger part names the result. Herders who settle to farm leave their tribe.
+- **Land.** A confederation can only hold its own tribes' grazing. A tribe on its own, or another's, is not its land.
+- **After a fall.** When a confederation falls, its tribes go on alone. A tribe long on its own (150 years), or under 100 people, is forgotten.
+
+**Loyalty.** Each year a tribe's loyalty moves a quarter of the way toward a target. The target is higher if the leader is of its own people, strong (legitimacy) and has silver. It is lower if the tribe is hungry or far from his camp. His own tribe is always loyal. A tribe below 0.3 may break away. A tribe on its own at the edge of a confederation may join it, more readily if they are kin and it is strong.
+
+**Founding.** When herding clans unite, the chief of the tribe at the camp, if there is one, becomes the leader. The tribes on their own within two cells come in with him.
+
+**Migration, clan by clan.** When a confederation moves, each tribe decides whether to follow. The chance:
+
+- Starts at 85% when it is fleeing (hunger or defeat) and 50% on a move by choice.
+- Is 0.8 times as high for tribes not of the leader's people.
+- Falls with low loyalty and with distance from the camp (halving about every 1,000 km).
+- Rises a little with hunger.
+
+His own tribe follows. A tribe that follows takes its herders and slaves; one that stays goes on alone. The chronicle tells how many tribes stayed and how many people.
+
+The historical anchors: the Kalmyks who fled in 1771 took about four-fifths of their people, and those across the unfrozen Volga stayed. The Oirats who moved west in 1630 by choice were about a fifth of theirs. The Yuezhi fleeing the Xiongnu took the greater part and left the Lesser Yuezhi behind.
+
+**Succession.** When the leader dies, first comes the old question: can his heir hold the confederation at all (25% plus 70% of its legitimacy)? If not, it falls apart along its tribes. If he can, each other tribe still decides whether to hold to him, more readily if kin and loyal; if fewer than 40% of its people hold, it falls apart all the same. Of the tribes that will not hold, up to two of the largest (2,000 people or more) may raise hordes of their own under their chiefs, as the Bulgars did after Kubrat. This is a new founding route.
+
+**In a 9000-year run (median of four):**
+
+- In flight, a confederation's move takes 87% of its people; by choice, 56%.
+- 618 splits at a leader's death; 164 new hordes.
+- 258 tribes break away and 274 join.
+- A confederation holds about 3 tribes at the end, and up to 25.
+- No measurable cost in speed.
+
+**On the map and in the Inspector.**
+
+- A Tribes map mode colours each tribe's grazing.
+- The Inspector's group table has a Tribe column.
+- A confederation's realm lines list its largest tribes with their people and loyalty.
+
+**Calibration notes.** At first a tribal label spread like a contagion: any untribed kin that touched a tribe joined it, and tribes grew to 88,000 people. Now the larger part names a merged group. The first succession rule let the leader's own tribe always hold, so confederations seldom ended at a death and pressed too hard on states. Restoring the old roll for whether the heir holds at all, ahead of each tribe's choice, brought that back.
 
 **Fixes found along the way.** A peace could cite a battle of another war between the same two realms fought later in the year. It now cites only what came before it. A company hired later in the year than a month's fighting no longer takes part in that month.
 

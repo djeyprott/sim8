@@ -49,7 +49,7 @@ const char* talent_name(int t) {
 }
 
 const char* org_kind_name(uint8_t kind) {
-    static const char* k[] = {"ruling house", "warrior band", "priesthood", "noble house", "sect", "governor's household", "rebel band", "scribal college", "merchant house", "mercenary company"};
+    static const char* k[] = {"ruling house", "warrior band", "priesthood", "noble house", "sect", "governor's household", "rebel band", "scribal college", "merchant house", "mercenary company", "tribe"};
     return kind < OK_COUNT ? k[kind] : "?";
 }
 
@@ -827,6 +827,7 @@ void Simulation::polity_year_core() {
     court_year(yr);
     unrest_year(yr);   // breakaways and risings (which may turn into wars, fought below)
     slavery_year(yr);  // the enslaved: freedom, flight, debt bondage, revolts, laws (slavery.cpp)
+    tribes_year(yr);   // the tribes of the confederations: who belongs, who holds, who leaves (tribes.cpp)
     confederation_year(yr);   // herding clans unite under a war leader
     wars_year(yr);     // who declares war on whom
     mercs_year(yr);    // who hires soldiers for it, and what the idle companies do (mercenaries.cpp)
@@ -897,6 +898,10 @@ void Simulation::territory_year() {
             const int32_t m = w.nbrs[6 * c + k];
             if (m < 0 || done[m] || !land(uint32_t(m))) continue;
             if (nomads[p] && (!cell_top_[m] || state_.groups.livelihood[cell_top_[m] - 1] != LV_HERDING)) continue;
+            if (nomads[p]) {   // (and only its own tribes' grazing: a tribe on its own, or another's, is not its land)
+                const uint32_t tr = state_.groups.tribe[cell_top_[m] - 1];
+                if (tr && state_.tribes[tr - 1].polity != p + 1 && state_.orgs[state_.tribes[tr - 1].org].ended == kAlive) continue;
+            }
             const float nd = cl.d + cost(c, uint32_t(m), k);
             if (nd > dmax[p]) continue;
             float ctl = dm::exp(-nd / reach[p]);
@@ -1181,19 +1186,14 @@ void Simulation::figures_year(int32_t yr) {
 }
 
 void Simulation::succession(uint32_t p, uint32_t cause) {
+    // A confederation is its leader's: when he dies, each tribe decides whether to hold to his heir (tribes.cpp).
+    // (New hordes may be raised: nothing is held by reference across this.)
+    if ((state_.polities[p].flags & PF_NOMAD) && tribes_succession(p, cause)) return;
     Polity& po = state_.polities[p];
     auto& F = state_.figures;
     const int32_t yr = int32_t(year());
     const uint32_t dead = po.ruler ? po.ruler - 1 : 0;
     Rng rng(state_.seed, SYS_POLITY, uint64_t(p) * 7 + 5, uint64_t(yr - kStartYear));
-    if (po.flags & PF_NOMAD) {
-        // A confederation is its leader's: when he dies, the clans hold together only if it was going well.
-        Rng nr(state_.seed, SYS_NOMAD, uint64_t(p) * 7 + 1, uint64_t(yr - kStartYear));
-        if (nr.uniform() >= 0.25 + 0.7 * double(po.legitimacy)) {
-            end_polity(p, 0, {{cause, 1.0f}});
-            return;
-        }
-    }
     const float* t = &state_.culture_traits[size_t(po.culture) * kTraits];
     const bool women_inherit = t[T_GENDER] > 0.2f;
     auto living = [&](const std::vector<uint32_t>& v, int min_age, int sex) {
@@ -1915,19 +1915,46 @@ void Simulation::confederation_year(int32_t yr) {
                 }
                 if (near) range.push_back(uint32_t(m));
             }
-        // Strike camp: nearly all the herders, of whatever people, go with it, and their slaves (who tend the herds
-        // on the march, whatever work they did before), shared out over the new range.
-        float went = 0;
-        uint32_t biggest = po.culture;
-        const float kGo = 0.85f;
+        // Strike camp. Each tribe decides whether to follow (design doc: "Tribes"): his own tribe does; the others
+        // as they are loyal, kin to him and near his camp, and hungry. In flight (hunger or defeat) most follow; on a
+        // move he chose, fewer (the Kalmyks of 1771 against the Oirats of 1630). Herders new to it, of no tribe yet,
+        // follow the camp. A tribe goes with its slaves, whatever work they did before (they tend the herds on the
+        // march), shared out over the new range; a tribe that stays is on its own.
+        const bool flight = hunger > 0.3f || po.legitimacy < 0.3f;
+        const uint32_t royal = royal_tribe(p);
+        auto& T = state_.tribes;
+        std::vector<uint8_t> follows(T.size(), 0);
+        std::vector<uint32_t> stay;
+        float left = 0;
+        for (uint32_t t = 0; t < T.size(); ++t) {
+            if (T[t].polity != p + 1 || state_.orgs[T[t].org].ended != kAlive) continue;
+            if (t + 1 == royal) { follows[t] = 1; continue; }
+            const bool kin = state_.orgs[T[t].org].culture == po.culture;
+            const double km = km_between(T[t].home, from);
+            const double pg = std::clamp((flight ? 0.85 : 0.5) * (kin ? 1.0 : 0.8) * (0.6 + 0.4 * T[t].loyalty) * std::exp(-km / 1500.0) +
+                                             0.2 * hunger, 0.03, 0.98);
+            if (rng.uniform() < pg) follows[t] = 1;
+            else {
+                stay.push_back(t);
+                left += T[t].people;
+            }
+        }
+        const float kGo = 0.95f;
         const size_t nr = range.size();
         Groups& GM = state_.groups;
-        std::vector<uint32_t> herd, held;   // its herders, and its slaves who are not herders (found once)
+        std::vector<uint32_t> herd;   // the herders who go, and their slaves (found once)
+        float going = 0;
         for (size_t g = 0; g < GM.slots(); ++g) {
             if (GM.pop[g] <= 0 || state_.cell_owner[GM.cell[g]] != p + 1) continue;
-            if (GM.livelihood[g] == LV_HERDING) herd.push_back(uint32_t(g));
-            else if (GM.bond[g]) held.push_back(uint32_t(g));
+            const uint32_t tr = GM.tribe[g];
+            const bool goes = tr ? (tr - 1 < follows.size() && follows[tr - 1]) : true;
+            if (!goes || (GM.livelihood[g] != LV_HERDING && !GM.bond[g])) continue;
+            herd.push_back(uint32_t(g));
+            going += GM.pop[g];
         }
+        if (kGo * going < 200.0f) continue;
+        float went = 0;
+        uint32_t biggest = po.culture;
         for (uint32_t c = 0; c < n; ++c) {
             if (state_.cell_owner[c] != p + 1) continue;
             for (size_t i = 0; i < nr; ++i) {   // (each part of the range takes an equal share of the starting numbers)
@@ -1943,20 +1970,12 @@ void Simulation::confederation_year(int32_t yr) {
                     GM.bond[ng] = GM.bond[g];
                     went += go;
                 }
-                for (uint32_t g : held) {
-                    if (GM.pop[g] <= 0 || GM.cell[g] != c) continue;
-                    const float go = GM.pop[g] * f;
-                    if (go < 1.0f) continue;
-                    GM.pop[g] -= go;
-                    float dev[kTraits];
-                    std::copy_n(&GM.dev[g * kTraits], kTraits, dev);
-                    const uint32_t ng = new_group(range[i], GM.culture[g], go, LV_HERDING, GM.known[g], GM.language[g], dev, uint32_t(g));
-                    GM.bond[ng] = 1;
-                    went += go;
-                }
             }
         }
-        if (went < 200.0f) continue;
+        for (uint32_t t : stay) {
+            T[t].polity = 0;
+            T[t].since = yr;
+        }
         Polity& pm2 = state_.polities[p];
         if (pm2.capital < state_.settlements.size()) state_.settlements[pm2.capital].cell = dest;
         state_.cell_owner[from] = 0;
@@ -1973,6 +1992,9 @@ void Simulation::confederation_year(int32_t yr) {
         e.cell = from;
         e.cell2 = dest;
         e.amount = went;
+        e.amount2 = left;                                          // the people of the tribes that stay
+        e.spare = uint16_t(std::min<size_t>(stay.size(), 65535));  // how many tribes stay
+        e.flags = flight ? 1 : 0;                                  // 1: in flight (hunger or defeat)
         log_event(e, legitimacy_causes(p));
         crowded[dest] = 1;
     }
@@ -1993,18 +2015,16 @@ void Simulation::confederation_year(int32_t yr) {
                          (1.0 + std::min(2.0, double(G.stress[g]) * 3.0)) * (1.0 + group_mod(g, TE_RAID));
         Rng rng(state_.seed, SYS_NOMAD, c, uint64_t(yr - kStartYear));
         if (rng.uniform() >= p) continue;
-        // The camp, the leader, the confederation.
-        Settlement st;
-        st.cell = c;
-        st.culture = cu;
-        st.founded = yr;
-        st.pop = st.peak = std::max(0.3f * cell_people_[c], 300.0f);
-        name_settlement(st);
-        state_.settlements.push_back(st);
-        const uint32_t camp = uint32_t(state_.settlements.size() - 1);
-        if (state_.governors.size() < state_.settlements.size()) state_.governors.resize(state_.settlements.size(), 0);
-        if (state_.circumscription.size() < state_.settlements.size()) state_.circumscription.resize(state_.settlements.size(), -1.0f);
-        const uint32_t lf = new_figure(cu, 0, yr - 25 - int32_t(rng.below(15)), 0, 0, 0, 0);
+        // The leader: the chief of the tribe there, if it has one, or a war leader risen among the clans.
+        uint32_t lf = UINT32_MAX;
+        const uint32_t tr = G.tribe[g];
+        if (tr && !state_.tribes[tr - 1].polity) {
+            const Organization& tog = state_.orgs[state_.tribes[tr - 1].org];
+            if (tog.ended == kAlive && tog.leader && state_.figures[tog.leader - 1].died == kAlive &&
+                state_.figures[tog.leader - 1].role != FR_RULER)
+                lf = tog.leader - 1;
+        }
+        if (lf == UINT32_MAX) lf = new_figure(cu, 0, yr - 25 - int32_t(rng.below(15)), 0, 0, 0, 0);
         Figure& lead = state_.figures[lf];
         lead.pers[P_BOLDNESS] = int8_t(std::max<int>(lead.pers[P_BOLDNESS], 40));
         lead.talent[TL_WAR] = uint8_t(std::max<int>(lead.talent[TL_WAR], 60));
@@ -2017,11 +2037,8 @@ void Simulation::confederation_year(int32_t yr) {
                 if (causes.size() >= 2) break;
             }
         }
-        const uint32_t np = new_polity(cu, camp, lf, 0, 5, causes, 1);
-        Polity& po = state_.polities[np];
-        po.flags |= PF_NOMAD;
-        po.army = 0.08f * herders;
-        po.legitimacy = 0.5f;
+        const uint32_t np = found_confederation(c, lf, causes, 0, 5, herders);
+        tribes_join_around(np, c, 2);   // the tribes on their own around his camp come in with him
         for (int k = 0; k < w.neighbour_count(c); ++k) {
             const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
             if (m >= 0) crowded[size_t(m)] = 1;

@@ -29,6 +29,7 @@ const char* map_mode_name(MapMode m) {
         case MapMode::Regions: return "Regions";
         case MapMode::Trade: return "Trade";
         case MapMode::Slavery: return "Slavery";
+        case MapMode::Tribes: return "Tribes";
         default: return "?";
     }
 }
@@ -372,6 +373,19 @@ void MapView::cell_colours(MapMode mode, const MapData& d, std::vector<uint32_t>
                 col[c] = p <= 0 ? kNobody : s <= 0.005f ? Rgb{0.42f, 0.42f, 0.40f} : ramp(slave_stops, 4, std::min(1.0f, s / 0.5f));
                 break;
             }
+            case MapMode::Tribes: {   // each tribe its own colour; herders of no tribe pale, others dim
+                const uint32_t t = c < d.tribe.size() ? d.tribe[c] : 0;
+                if (t) {
+                    uint32_t h = t * 2654435761u;
+                    h ^= h >> 15;
+                    col[c] = Rgb{0.30f + 0.6f * float(h & 255) / 255.0f, 0.30f + 0.6f * float((h >> 8) & 255) / 255.0f,
+                                 0.30f + 0.6f * float((h >> 16) & 255) / 255.0f};
+                } else {
+                    const bool herd = c < d.livelihood.size() && d.livelihood[c] == LV_HERDING && c < d.pop.size() && d.pop[c] > 0;
+                    col[c] = herd ? Rgb{0.55f, 0.53f, 0.48f} : Rgb{0.30f, 0.30f, 0.28f};
+                }
+                break;
+            }
             case MapMode::Regions: {
                 int32_t r = w.rgid[c];
                 uint64_t h = mix64(uint64_t(r) * 7919u + 13u);
@@ -588,6 +602,12 @@ Legend map_legend(MapMode mode, const MapData& d, const World& w, const NameBook
         case MapMode::Fertility:
             L.title = "Soil fertility";
             grad(fert_stops, 3, {"poor", "average", "rich"});
+            break;
+        case MapMode::Tribes:
+            L.title = "Tribes of the herders";
+            sw({0.55f, 0.53f, 0.48f}, "herders of no tribe");
+            sw({0.30f, 0.30f, 0.28f}, "others");
+            L.note = "Each colour is one tribe. Herders join tribes in a confederation's land; a tribe outlives its confederation.";
             break;
         case MapMode::Slavery:
             L.title = "Share of the people held as slaves";

@@ -62,6 +62,9 @@ const char* event_type_name(uint16_t type) {
         case EV_MERC_HIRED: return "Mercenaries hired";
         case EV_MERC_TURNS: return "Mercenaries turn";
         case EV_MERC_RAVAGES: return "Free company ravages";
+        case EV_TRIBE_LEAVES: return "Tribe breaks away";
+        case EV_TRIBE_JOINS: return "Tribe joins";
+        case EV_HORDE_SPLITS: return "Horde splits";
         case EV_PESTILENCE: return "Pestilence";
         case EV_TRIBUTE_ENDS: return "Tribute ends";
         case EV_BREAKAWAY: return "Breakaway";
@@ -152,8 +155,9 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
                                         "breaks away and rules from", "rises from the ruins and rules from",
                                         "leads the rising and rules from", "unites the clans and rules from a camp at",
                                         "leads the exiles of a fallen realm and rules from",
-                                        "turns on his paymasters, seizes the town and rules from"};
-            std::snprintf(b, sizeof b, "%s %s %s: %s begins", fig(e.cell2).c_str(), how[std::min<int>(e.flags, 7)],
+                                        "turns on his paymasters, seizes the town and rules from",
+                                        "leads the tribes that would not follow the new khan, and rules from"};
+            std::snprintf(b, sizeof b, "%s %s %s: %s begins", fig(e.cell2).c_str(), how[std::min<int>(e.flags, 8)],
                           where(w, e.cell).c_str(), pol(e.culture2).c_str());
             break;
         }
@@ -253,8 +257,13 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
                           where(w, e.cell2).c_str());
             break;
         case EV_HORDE_MOVES:
-            std::snprintf(b, sizeof b, "%s strikes camp and moves with %.0f of its people from %s to %s", Pol(e.culture2).c_str(), e.amount,
-                          at.c_str(), where(w, e.cell2).c_str());
+            if (e.spare)
+                std::snprintf(b, sizeof b, "%s %s and moves with %.0f of its people from %s to %s; %d of its tribes (%.0f people) will not "
+                              "follow and stay behind", Pol(e.culture2).c_str(), e.flags & 1 ? "flees its grazing" : "strikes camp",
+                              e.amount, at.c_str(), where(w, e.cell2).c_str(), int(e.spare), e.amount2);
+            else
+                std::snprintf(b, sizeof b, "%s %s and moves with %.0f of its people from %s to %s", Pol(e.culture2).c_str(),
+                              e.flags & 1 ? "flees its grazing" : "strikes camp", e.amount, at.c_str(), where(w, e.cell2).c_str());
             break;
         case EV_PESTILENCE: {
             const std::string town = e.spare && nb ? nb->settlement(e.spare - 1) : "the capital " + at;
@@ -409,6 +418,28 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
                           who.c_str(), at.c_str(), pol(e.culture).c_str(), e.amount, e.amount2);
             break;
         }
+        case EV_TRIBE_LEAVES: {
+            std::string who = org(e.culture);
+            if (!who.empty()) who[0] = char(std::toupper(static_cast<unsigned char>(who[0])));
+            std::snprintf(b, sizeof b, "%s, %.0f strong, breaks away from %s and goes its own way from its grazing around %s", who.c_str(),
+                          e.amount, pol(e.culture2).c_str(), at.c_str());
+            break;
+        }
+        case EV_TRIBE_JOINS: {
+            std::string who = org(e.culture);
+            if (!who.empty()) who[0] = char(std::toupper(static_cast<unsigned char>(who[0])));
+            std::snprintf(b, sizeof b, "%s, %.0f strong, joins %s from its grazing around %s", who.c_str(), e.amount, pol(e.culture2).c_str(),
+                          at.c_str());
+            break;
+        }
+        case EV_HORDE_SPLITS:
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "%s falls apart at its leader's death: %d tribes (%.0f people) will not follow his heir, and too few "
+                              "are left to hold it together", Pol(e.culture2).c_str(), int(e.amount2), e.amount);
+            else
+                std::snprintf(b, sizeof b, "At its leader's death, %d tribes of %s (%.0f people) will not follow his heir and go their own way",
+                              int(e.amount2), pol(e.culture2).c_str(), e.amount);
+            break;
         case EV_SLAVERY_RESTORED:
             std::snprintf(b, sizeof b, "%s makes slavery lawful again in %s", fig(e.cell).c_str(), pol(e.culture2).c_str());
             break;

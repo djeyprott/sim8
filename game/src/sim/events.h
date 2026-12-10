@@ -127,7 +127,13 @@ enum EventType : uint16_t {
                               // (cell2 = the new realm + 1, polity)
     EV_MERC_RAVAGES = 74,     // an idle, unpaid company lives off the land: culture2 = the company (organization),
                               // culture = whose land (polity), cell = where, amount = dead, amount2 = taken
-    EV_TYPE_COUNT = 75,
+    EV_TRIBE_LEAVES = 75,     // a tribe breaks away from its confederation: culture2 = the confederation (polity), culture = the
+                              // tribe (organization), cell = its home, amount = people
+    EV_TRIBE_JOINS = 76,      // a tribe on its own joins a confederation: culture2 = it (polity), culture = the tribe
+                              // (organization), cell = its home, amount = people
+    EV_HORDE_SPLITS = 77,     // at a leader's death, tribes will not follow his heir: culture2 = the confederation (polity),
+                              // amount = people who leave, amount2 = tribes; flags 1 = the confederation falls apart
+    EV_TYPE_COUNT = 78,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

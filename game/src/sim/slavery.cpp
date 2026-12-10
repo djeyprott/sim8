@@ -34,6 +34,7 @@ uint32_t Simulation::enslave(uint32_t cell, uint32_t from, float people, uint32_
     std::copy_n(&G.dev[size_t(from) * kTraits], kTraits, dev);
     const uint32_t ng = new_group(cell, culture, people, lv, known, language, dev, from);
     G.bond[ng] = 1;
+    G.tribe[ng] = host != kNone ? G.tribe[host] : 0;   // (they belong with their masters' tribe, if any)
     G.stress[ng] = 0.5f;   // they arrive in chains, with nothing
     if (cause) add_stress_cause(ng, cause, 0.5f);
     return ng;

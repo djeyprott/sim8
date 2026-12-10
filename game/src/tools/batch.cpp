@@ -101,7 +101,8 @@ int main(int argc, char** argv) {
         grain_reliefs(seeds, 0), arrivals(seeds, 0), slave_share(seeds, 0), slave_revolts(seeds, 0), freed_realms(seeds, 0),
         slaves_assimilated(seeds, 0), debt_total(seeds, 0), abolitions(seeds, 0), slaves_taken(seeds, 0), merc_founded(seeds, 0),
         merc_hires(seeds, 0), merc_men(seeds, 0), merc_desert(seeds, 0), merc_switch(seeds, 0), merc_seize(seeds, 0), merc_ravage(seeds, 0),
-        merc_life(seeds, 0);
+        merc_life(seeds, 0), move_flight(seeds, -1), move_free(seeds, -1), horde_splits(seeds, 0), new_hordes(seeds, 0), tribe_leaves(seeds, 0),
+        tribe_joins(seeds, 0), tribes_per(seeds, 0);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -397,6 +398,30 @@ int main(int argc, char** argv) {
                             merc_seize[k] = se;
                             merc_ravage[k] = ra;
                             merc_life[k] = life.empty() ? 0 : quantile(life, 0.5);
+                        }
+                        {   // Tribes: who follows a migration, how hordes split.
+                            std::vector<double> fl, vo;
+                            double sp = 0, nh = 0, lv = 0, jn = 0;
+                            for (const Event& e : st.events) {
+                                if (e.type == EV_HORDE_MOVES && e.amount + e.amount2 > 0)
+                                    ((e.flags & 1) ? fl : vo).push_back(e.amount / (e.amount + e.amount2));
+                                if (e.type == EV_HORDE_SPLITS) sp += 1;
+                                if (e.type == EV_POLITY_FOUNDED && e.flags == 8) nh += 1;
+                                if (e.type == EV_TRIBE_LEAVES) lv += 1;
+                                if (e.type == EV_TRIBE_JOINS) jn += 1;
+                            }
+                            move_flight[k] = fl.empty() ? -1 : quantile(fl, 0.5);
+                            move_free[k] = vo.empty() ? -1 : quantile(vo, 0.5);
+                            horde_splits[k] = sp;
+                            new_hordes[k] = nh;
+                            tribe_leaves[k] = lv;
+                            tribe_joins[k] = jn;
+                            std::vector<double> per(st.polities.size(), 0.0), live;
+                            for (const Tribe& t : st.tribes)
+                                if (t.polity && st.orgs[t.org].ended == kAlive) per[t.polity - 1] += 1;
+                            for (size_t p = 0; p < st.polities.size(); ++p)
+                                if ((st.polities[p].flags & (PF_NOMAD | PF_ENDED)) == PF_NOMAD) live.push_back(per[p]);
+                            tribes_per[k] = live.empty() ? 0 : quantile(live, 0.5);
                         }
                         slave_revolts[k] = rv;
                         freed_realms[k] = fr;
@@ -738,6 +763,21 @@ int main(int argc, char** argv) {
                 check(quantile(slave_revolts, 0) >= 1, "the enslaved rise in every run", quantile(slave_revolts, 0));
                 check(quantile(slaves_assimilated, 0.5) >= 0.3, "most slaves come to share their masters' culture over the generations (30%+)",
                       quantile(slaves_assimilated, 0.5));
+            }
+        }
+        {   // Tribes.
+            std::printf("       tribes: a migration takes %.0f%% of a confederation's people in flight, %.0f%% when it moves by choice "
+                        "(medians of runs); %.0f splits at a leader's death, %.0f new hordes; %.0f tribes break away, %.0f join; "
+                        "%.0f tribes in a confederation at the end (median)\n",
+                        100 * quantile(move_flight, 0.5), 100 * quantile(move_free, 0.5), quantile(horde_splits, 0.5), quantile(new_hordes, 0.5),
+                        quantile(tribe_leaves, 0.5), quantile(tribe_joins, 0.5), quantile(tribes_per, 0.5));
+            if (years >= 9000) {
+                check(quantile(move_flight, 0.5) >= 0.6 && quantile(move_flight, 0.5) <= 0.95,
+                      "a confederation in flight takes most of its people (60-95%: the Kalmyks of 1771, the Yuezhi)", quantile(move_flight, 0.5));
+                check(quantile(move_free, 0.5) >= 0.25 && quantile(move_free, 0.5) <= 0.75 && quantile(move_free, 0.5) < quantile(move_flight, 0.5),
+                      "a move by choice takes fewer (25-75%, less than in flight: the Oirats of 1630)", quantile(move_free, 0.5));
+                check(quantile(new_hordes, 0) >= 1, "hordes split along tribal lines at a leader's death, in every run (the Bulgars after Kubrat)",
+                      quantile(new_hordes, 0));
             }
         }
         {   // Mercenary companies.

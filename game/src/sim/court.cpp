@@ -251,6 +251,14 @@ uint32_t Simulation::found_org(uint8_t kind, uint32_t p1, uint32_t culture, uint
             o.agenda[AG_PIETY] = ag(100.0 * t[T_RELIGIOSITY] * 0.3);
             o.agenda[AG_INDEPENDENCE] = ag(30);
             break;
+        case OK_TRIBE:   // named for its first chief, from whose line the chiefs come
+            o.name_a = f.name_a;
+            o.name_b = f.name_b;
+            o.rule = OR_HEREDITARY;
+            o.status = OS_TOLERATED;
+            o.agenda[AG_INDEPENDENCE] = ag(60);
+            o.agenda[AG_WEALTH] = ag(50);
+            break;
         case OK_MERCENARIES:   // named for its first captain; it chooses the next from among its officers
             o.name_a = f.name_a;
             o.name_b = f.name_b;
@@ -277,6 +285,7 @@ uint32_t Simulation::found_org(uint8_t kind, uint32_t p1, uint32_t culture, uint
     lf.rank = 3;
     org_members_[id].push_back(leader);
     if (kind == OK_NOBLE_HOUSE || kind == OK_HOUSEHOLD) lf.house = id + 1;
+    if (quiet_orgs_) return id;
     Event e;
     e.year = yr;
     e.type = EV_ORG_FOUNDED;
@@ -300,7 +309,7 @@ void Simulation::dissolve_org(uint32_t o, uint32_t cause) {
     if (og.ended != kAlive) return;
     og.ended = int32_t(year());
     // Logged when an established body ends (not every short-lived house).
-    if (og.kind != OK_ROYAL_HOUSE && (og.ended - og.founded >= 40 || og.power >= 0.1f || og.kind == OK_PRIESTHOOD || og.kind == OK_SECT)) {
+    if (!quiet_orgs_ && og.kind != OK_ROYAL_HOUSE && (og.ended - og.founded >= 40 || og.power >= 0.1f || og.kind == OK_PRIESTHOOD || og.kind == OK_SECT)) {
         Event e;
         e.year = og.ended;
         e.type = EV_ORG_DISSOLVED;
@@ -395,7 +404,7 @@ void Simulation::orgs_year(int32_t yr) {
     for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
         if (state_.orgs[o].ended != kAlive) continue;
         Organization& og0 = state_.orgs[o];
-        if (og0.kind == OK_MERCENARIES) {   // (a company serves whoever pays: mercenaries.cpp) - it only chooses captains here
+        if (og0.kind == OK_MERCENARIES || og0.kind == OK_TRIBE) {   // (companies and tribes keep their own counsel: mercenaries.cpp, tribes.cpp) - they only choose leaders here
             if (!og0.leader || !alive(F[og0.leader - 1]) || F[og0.leader - 1].org != o + 1) org_succession(o, og0.leader ? F[og0.leader - 1].death_event : 0);
             continue;
         }

@@ -38,7 +38,7 @@ using namespace sim8;
 
 namespace {
 
-struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; int8_t staple; uint64_t known; uint32_t language; uint64_t tech; uint8_t bond; };
+struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; int8_t staple; uint64_t known; uint32_t language; uint64_t tech; uint8_t bond; uint32_t tribe; };
 
 // The chronicle grows to megabytes; it is shared between snapshots and refreshed at most twice a second.
 struct ChronicleData {
@@ -70,6 +70,7 @@ struct Snapshot {
     std::vector<uint8_t> slave_law;
     std::vector<float> slave_income;
     std::vector<Company> companies;
+    std::vector<Tribe> tribes;
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
     std::vector<Relation> relations;
@@ -196,7 +197,7 @@ private:
                 for (int k = 0; k < kMaxCommonTech && i * kMaxCommonTech + k < g.tech.size(); ++k)
                     if (g.tech[i * kMaxCommonTech + k] >= 64) tm |= 1ull << k;
                 s->groups.push_back({g.cell[i], g.culture[i], g.pop[i], g.stores[i], g.stress[i], g.livelihood[i],
-                                     g.staple[i], g.known[i], g.language[i], tm, g.bond[i]});
+                                     g.staple[i], g.known[i], g.language[i], tm, g.bond[i], g.tribe[i]});
             }
         // Way of life and main crop of the most people in each cell.
         s->map.livelihood.assign(world_n_, 255);
@@ -206,8 +207,16 @@ private:
         {
             std::vector<float> most(world_n_, 0.0f);
             s->map.bond.assign(world_n_, 0.0f);
-            for (const GroupRow& r : s->groups)
+            s->map.tribe.assign(world_n_, 0);
+            std::vector<float> tribe_most(world_n_, 0.0f);
+            for (const GroupRow& r : s->groups) {
                 if (r.bond) s->map.bond[r.cell] += r.pop;
+                else if (r.tribe && r.pop > tribe_most[r.cell] && r.tribe - 1 < st.tribes.size() &&
+                         st.orgs[st.tribes[r.tribe - 1].org].ended == kAlive) {   // (read from the state: copied below)
+                    tribe_most[r.cell] = r.pop;
+                    s->map.tribe[r.cell] = r.tribe;
+                }
+            }
             for (const GroupRow& r : s->groups)
                 if (r.pop > most[r.cell] && !r.bond) {
                     most[r.cell] = r.pop;
@@ -235,6 +244,7 @@ private:
         s->slave_law = st.slave_law;
         s->slave_income = st.slave_income;
         s->companies = st.companies;
+        s->tribes = st.tribes;
         s->figures = st.figures;
         {   // Deaths and falls dated later this year are still to come.
             const int64_t yr_now = int64_t(sim_.year());
@@ -1294,7 +1304,7 @@ int main(int argc, char** argv) {
                 float people = c < snap->map.pop.size() ? snap->map.pop[c] : 0.0f;
                 float food = c < snap->map.capacity.size() ? snap->map.capacity[c] : 0.0f;
                 ImGui::Text("People         %.0f (wild food alone could feed %.0f)", people, food);
-                if (ImGui::BeginTable("groups", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
+                if (ImGui::BeginTable("groups", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
                     ImGui::TableSetupColumn("Culture");
                     ImGui::TableSetupColumn("Speaks");
                     ImGui::TableSetupColumn("Way of life");
@@ -1302,6 +1312,7 @@ int main(int argc, char** argv) {
                     ImGui::TableSetupColumn("Stores");
                     ImGui::TableSetupColumn("Stress");
                     ImGui::TableSetupColumn("Status");
+                    ImGui::TableSetupColumn("Tribe");
                     ImGui::TableHeadersRow();
                     for (const GroupRow& gr : snap->groups) {
                         if (gr.cell != c) continue;
@@ -1317,6 +1328,9 @@ int main(int argc, char** argv) {
                         ImGui::TableNextColumn(); ImGui::Text("%.0f d", gr.pop > 0 ? 365.0f * gr.stores / gr.pop : 0.0f);
                         ImGui::TableNextColumn(); ImGui::Text("%.2f", gr.stress);
                         ImGui::TableNextColumn(); ImGui::TextUnformatted(gr.bond ? "enslaved" : "free");
+                        ImGui::TableNextColumn();
+                        if (gr.tribe && gr.tribe - 1 < snap->tribes.size()) ImGui::TextUnformatted(names.organization(snap->tribes[gr.tribe - 1].org).c_str());
+                        else ImGui::TextUnformatted("-");
                     }
                     ImGui::EndTable();
                 }
@@ -1363,6 +1377,18 @@ int main(int argc, char** argv) {
                         ImGui::Text("  %.0f slaves (%.0f%% of its people); their labour yielded %.0f last year", held,
                                     100.0f * held / std::max(po.pop, 1.0f), pid < snap->slave_income.size() ? snap->slave_income[pid] : 0.0f);
                     else ImGui::TextUnformatted("  Slavery is lawful; no slaves are held");
+                    // A confederation's tribes: the largest few, with how they hold to its leader.
+                    if (po.flags & PF_NOMAD) {
+                        std::vector<uint32_t> tr;
+                        for (uint32_t t = 0; t < snap->tribes.size(); ++t)
+                            if (snap->tribes[t].polity == pid + 1 && snap->orgs[snap->tribes[t].org].ended == kAlive) tr.push_back(t);
+                        std::sort(tr.begin(), tr.end(), [&](uint32_t a, uint32_t b) { return snap->tribes[a].people > snap->tribes[b].people; });
+                        ImGui::Text("  %zu tribes:", tr.size());
+                        for (size_t i = 0; i < tr.size() && i < 6; ++i) {
+                            const Tribe& t = snap->tribes[tr[i]];
+                            ImGui::Text("    %s, %.0f people, loyalty %.2f", names.organization(t.org).c_str(), t.people, t.loyalty);
+                        }
+                    }
                 }
                 for (const Settlement& st : snap->settlements)
                     if (st.alive && st.cell == c) {

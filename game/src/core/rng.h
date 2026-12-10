@@ -66,6 +66,7 @@ enum SystemId : uint32_t {
     SYS_TRADE = 22,
     SYS_SLAVERY = 23,
     SYS_MERCS = 24,
+    SYS_TRIBES = 25,
     SYS_TEST = 1000,
 };
 

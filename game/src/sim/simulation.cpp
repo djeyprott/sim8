@@ -462,6 +462,7 @@ uint64_t Simulation::hash() const {
     h.vec(g.dev);
     h.vec(g.free);
     h.vec(g.bond);
+    h.vec(g.tribe);
     h.vec(state_.cultures);
     h.vec(state_.capacity);
     h.vec(state_.settled_landmass);
@@ -503,6 +504,7 @@ uint64_t Simulation::hash() const {
     h.vec(state_.slave_law);
     h.vec(state_.slave_income);
     h.vec(state_.companies);
+    h.vec(state_.tribes);
     h.vec(state_.market_through);
     h.vec(state_.region_goods);
     h.vec(state_.region_hub);
@@ -555,6 +557,7 @@ void Simulation::save(const std::string& path) const {
     w.put("GFAM", g.last_famine);
     w.put("GFRE", g.free);
     w.put("GBND", g.bond);
+    w.put("GTRB", g.tribe);
     w.put("CULT", state_.cultures);
     w.put("CAPA", state_.capacity);
     w.put("SLND", state_.settled_landmass);
@@ -596,6 +599,7 @@ void Simulation::save(const std::string& path) const {
     w.put("SLAW", state_.slave_law);
     w.put("SINC", state_.slave_income);
     w.put("MERC", state_.companies);
+    w.put("TRIB", state_.tribes);
     w.put("MTHR", state_.market_through);
     w.put("RGDS", state_.region_goods);
     w.put("RHUB", state_.region_hub);
@@ -651,6 +655,7 @@ void Simulation::load(const std::string& path) {
     s.groups.last_famine = r.get<uint32_t>("GFAM");
     s.groups.free = r.get<uint32_t>("GFRE");
     s.groups.bond = r.get<uint8_t>("GBND");
+    s.groups.tribe = r.get<uint32_t>("GTRB");
     s.cultures = r.get<Culture>("CULT");
     s.capacity = r.get<float>("CAPA");
     s.settled_landmass = r.get<uint8_t>("SLND");
@@ -692,6 +697,7 @@ void Simulation::load(const std::string& path) {
     s.slave_law = r.get<uint8_t>("SLAW");
     s.slave_income = r.get<float>("SINC");
     s.companies = r.get<Company>("MERC");
+    s.tribes = r.get<Tribe>("TRIB");
     if (r.has("MTHR")) s.market_through = r.get<float>("MTHR");
     if (r.has("RGDS")) s.region_goods = r.get<uint8_t>("RGDS");
     if (r.has("RHUB")) s.region_hub = r.get<int32_t>("RHUB");
