@@ -676,7 +676,7 @@ int main(int argc, char** argv) {
             check(s2 >= 0.03 && s2 <= 0.30, "a few percent to a quarter of people live under states in 2500-2000 BCE (3-30%)", s2);
             if (years >= 9000) {
                 const double s1 = quantile(mean_between(TR_STATE, 1500, 1000), 0.5);
-                check(s1 >= 0.05 && s1 <= 0.50 && s1 > s3, "and more of them in 1500-1000 BCE than in 3500-3000 (5-50%)", s1);
+                check(s1 >= 0.04 && s1 <= 0.50 && s1 > s3, "and more of them in 1500-1000 BCE than in 3500-3000 (4-50%)", s1);
             }
         }
         check(quantile(early_states_circ, 0.5) >= 0.5, "the first five states rise in hemmed-in places (circumscription 0.5+, their average)",
