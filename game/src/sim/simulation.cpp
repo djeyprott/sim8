@@ -505,6 +505,8 @@ uint64_t Simulation::hash() const {
     h.vec(state_.slave_income);
     h.vec(state_.companies);
     h.vec(state_.tribes);
+    h.vec(state_.provinces);
+    h.vec(state_.cell_province);
     h.vec(state_.market_through);
     h.vec(state_.region_goods);
     h.vec(state_.region_hub);
@@ -600,6 +602,8 @@ void Simulation::save(const std::string& path) const {
     w.put("SINC", state_.slave_income);
     w.put("MERC", state_.companies);
     w.put("TRIB", state_.tribes);
+    w.put("PROV", state_.provinces);
+    w.put("CPRV", state_.cell_province);
     w.put("MTHR", state_.market_through);
     w.put("RGDS", state_.region_goods);
     w.put("RHUB", state_.region_hub);
@@ -698,6 +702,8 @@ void Simulation::load(const std::string& path) {
     s.slave_income = r.get<float>("SINC");
     s.companies = r.get<Company>("MERC");
     s.tribes = r.get<Tribe>("TRIB");
+    s.provinces = r.get<Province>("PROV");
+    s.cell_province = r.get<uint32_t>("CPRV");
     if (r.has("MTHR")) s.market_through = r.get<float>("MTHR");
     if (r.has("RGDS")) s.region_goods = r.get<uint8_t>("RGDS");
     if (r.has("RHUB")) s.region_hub = r.get<int32_t>("RHUB");

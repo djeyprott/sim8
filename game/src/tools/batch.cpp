@@ -102,7 +102,8 @@ int main(int argc, char** argv) {
         slaves_assimilated(seeds, 0), debt_total(seeds, 0), abolitions(seeds, 0), slaves_taken(seeds, 0), merc_founded(seeds, 0),
         merc_hires(seeds, 0), merc_men(seeds, 0), merc_desert(seeds, 0), merc_switch(seeds, 0), merc_seize(seeds, 0), merc_ravage(seeds, 0),
         merc_life(seeds, 0), move_flight(seeds, -1), move_free(seeds, -1), horde_splits(seeds, 0), new_hordes(seeds, 0), tribe_leaves(seeds, 0),
-        tribe_joins(seeds, 0), tribes_per(seeds, 0);
+        tribe_joins(seeds, 0), tribes_per(seeds, 0), prov_app(seeds, -1), prov_svc(seeds, -1), prov_her(seeds, -1), fiefs_made(seeds, 0),
+        fiefs_revoked(seeds, 0), lands_granted(seeds, 0), client_kings(seeds, 0), clients_annexed(seeds, 0);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -422,6 +423,26 @@ int main(int argc, char** argv) {
                             for (size_t p = 0; p < st.polities.size(); ++p)
                                 if ((st.polities[p].flags & (PF_NOMAD | PF_ENDED)) == PF_NOMAD) live.push_back(per[p]);
                             tribes_per[k] = live.empty() ? 0 : quantile(live, 0.5);
+                        }
+                        {   // Provinces and client kingdoms.
+                            double n = 0, t[3] = {0, 0, 0}, fm = 0, fr = 0, lg = 0, ck = 0, ca = 0;
+                            for (const Province& pr : st.provinces)
+                                if (pr.polity) { n += 1; t[pr.tenure] += 1; }
+                            for (const Event& e : st.events) {
+                                if (e.type == EV_FIEF_HEREDITARY) fm += 1;
+                                if (e.type == EV_FIEF_REVOKED) fr += 1;
+                                if (e.type == EV_LANDS_GRANTED) lg += e.amount;
+                                if (e.type == EV_PEACE && e.flags == 8) ck += 1;
+                                if (e.type == EV_CLIENT_ANNEXED) ca += 1;
+                            }
+                            prov_app[k] = n > 0 ? t[0] / n : -1;
+                            prov_svc[k] = n > 0 ? t[1] / n : -1;
+                            prov_her[k] = n > 0 ? t[2] / n : -1;
+                            fiefs_made[k] = fm;
+                            fiefs_revoked[k] = fr;
+                            lands_granted[k] = lg;
+                            client_kings[k] = ck;
+                            clients_annexed[k] = ca;
                         }
                         slave_revolts[k] = rv;
                         freed_realms[k] = fr;
@@ -778,6 +799,20 @@ int main(int argc, char** argv) {
                       "a move by choice takes fewer (25-75%, less than in flight: the Oirats of 1630)", quantile(move_free, 0.5));
                 check(quantile(new_hordes, 0) >= 1, "hordes split along tribal lines at a leader's death, in every run (the Bulgars after Kubrat)",
                       quantile(new_hordes, 0));
+            }
+        }
+        {   // Provinces and client kingdoms.
+            std::printf("       provinces at the end: %.0f%% appointed, %.0f%% granted for service, %.0f%% held by birth (medians); %.0f grants "
+                        "made hereditary, %.0f revoked, %.0f granted for want of silver; %.0f conquered kings kept as clients, %.0f "
+                        "clients annexed\n",
+                        100 * quantile(prov_app, 0.5), 100 * quantile(prov_svc, 0.5), 100 * quantile(prov_her, 0.5), quantile(fiefs_made, 0.5),
+                        quantile(fiefs_revoked, 0.5), quantile(lands_granted, 0.5), quantile(client_kings, 0.5), quantile(clients_annexed, 0.5));
+            if (years >= 9000) {
+                check(quantile(prov_app, 0.5) >= 0.3 && quantile(prov_app, 0.5) <= 0.95,
+                      "states with writing govern much through appointed men, but not everywhere (30-95% of provinces appointed)", quantile(prov_app, 0.5));
+                check(quantile(fiefs_made, 0) >= 20 && quantile(fiefs_revoked, 0) >= 5,
+                      "grants harden into fiefs, and strong rulers take some back, in every run", quantile(fiefs_made, 0));
+                check(quantile(client_kings, 0) >= 1, "some conquerors keep the beaten king as a client, in every run", quantile(client_kings, 0));
             }
         }
         {   // Mercenary companies.

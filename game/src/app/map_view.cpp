@@ -30,6 +30,7 @@ const char* map_mode_name(MapMode m) {
         case MapMode::Trade: return "Trade";
         case MapMode::Slavery: return "Slavery";
         case MapMode::Tribes: return "Tribes";
+        case MapMode::Holdings: return "Holdings";
         default: return "?";
     }
 }
@@ -373,6 +374,16 @@ void MapView::cell_colours(MapMode mode, const MapData& d, std::vector<uint32_t>
                 col[c] = p <= 0 ? kNobody : s <= 0.005f ? Rgb{0.42f, 0.42f, 0.40f} : ramp(slave_stops, 4, std::min(1.0f, s / 0.5f));
                 break;
             }
+            case MapMode::Holdings: {   // how the land is held: the crown's domain, governors, grants, fiefs; client kingdoms
+                const uint32_t o = c < d.owner.size() ? d.owner[c] : 0;
+                const uint32_t pk = c < d.province.size() ? d.province[c] : 0;
+                if (!o) col[c] = Rgb{0.30f, 0.30f, 0.28f};
+                else if (o - 1 < d.client.size() && d.client[o - 1]) col[c] = Rgb{0.55f, 0.35f, 0.70f};
+                else if (pk && pk - 1 < d.tenure.size())
+                    col[c] = d.tenure[pk - 1] == 0 ? Rgb{0.30f, 0.50f, 0.80f} : d.tenure[pk - 1] == 1 ? Rgb{0.90f, 0.65f, 0.20f} : Rgb{0.80f, 0.25f, 0.20f};
+                else col[c] = Rgb{0.85f, 0.80f, 0.45f};
+                break;
+            }
             case MapMode::Tribes: {   // each tribe its own colour; herders of no tribe pale, others dim
                 const uint32_t t = c < d.tribe.size() ? d.tribe[c] : 0;
                 if (t) {
@@ -602,6 +613,14 @@ Legend map_legend(MapMode mode, const MapData& d, const World& w, const NameBook
         case MapMode::Fertility:
             L.title = "Soil fertility";
             grad(fert_stops, 3, {"poor", "average", "rich"});
+            break;
+        case MapMode::Holdings:
+            L.title = "How the land is held";
+            sw({0.85f, 0.80f, 0.45f}, "the crown's own domain (and realms without provinces)");
+            sw({0.30f, 0.50f, 0.80f}, "provinces under appointed governors");
+            sw({0.90f, 0.65f, 0.20f}, "provinces granted for service");
+            sw({0.80f, 0.25f, 0.20f}, "provinces held by right of birth");
+            sw({0.55f, 0.35f, 0.70f}, "client kingdoms");
             break;
         case MapMode::Tribes:
             L.title = "Tribes of the herders";

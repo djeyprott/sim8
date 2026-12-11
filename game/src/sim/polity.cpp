@@ -495,7 +495,10 @@ void Simulation::end_polity(uint32_t p, uint32_t conqueror1, std::vector<CauseLi
         if (alive(f) && f.polity == p + 1 && (f.role == FR_GOVERNOR || f.role == FR_WAR_LEADER || f.role == FR_HIGH_PRIEST))
             f.role = FR_NONE;
     for (Polity& o : state_.polities)
-        if (o.overlord == p + 1) o.overlord = 0;
+        if (o.overlord == p + 1) {
+            o.overlord = 0;
+            o.flags &= uint8_t(~PF_CLIENT);
+        }
     // Successors: big towns it held may carry on as polities of their own.
     const uint32_t capital = po.capital, ruling = po.culture;
     const uint8_t level = po.level;
@@ -815,6 +818,7 @@ void Simulation::polity_year_core() {
     if (state_.circumscription.size() < state_.settlements.size()) state_.circumscription.resize(state_.settlements.size(), -1.0f);
     compute_polity_mods();   // what each realm's knowledge does for it this year
     territory_year();
+    provinces_year(yr);   // provinces: their land, holders and tenure (provinces.cpp), before what they pay
     economy_year(yr);
     trade_year(yr);   // (stage 1: goods move, but nothing depends on them yet)
     figures_year(yr);
@@ -946,7 +950,7 @@ void Simulation::economy_year(int32_t yr) {
     const World& w = world_;
     const PolityParams& P = pol_;
     const size_t np = state_.polities.size();
-    std::vector<float> income(np, 0.0f), slaves(np, 0.0f);
+    std::vector<float> income(np, 0.0f), slaves(np, 0.0f), prov_rev(state_.provinces.size(), 0.0f);
     for (uint32_t c = 0; c < w.n; ++c) {
         const uint32_t o = state_.cell_owner[c];
         if (!o || cell_tilled_[c] <= 0) continue;
@@ -955,12 +959,28 @@ void Simulation::economy_year(int32_t yr) {
         income[o - 1] += cell_tilled_[c] * float(P.income_rate) * tier;
         // The enslaved yield their masters far more than a free farmer pays in dues: the surplus of the estates and
         // workshops of the great families, which the realm shares in.
-        if (c < cell_bond_.size() && cell_bond_[c] > 0) slaves[o - 1] += cell_bond_[c] * float(P.income_rate) * kSlaveYield * tier;
+        const float sl = c < cell_bond_.size() && cell_bond_[c] > 0 ? cell_bond_[c] * float(P.income_rate) * kSlaveYield * tier : 0.0f;
+        slaves[o - 1] += sl;
+        if (c < state_.cell_province.size() && state_.cell_province[c])   // (what each province pays: provinces.cpp)
+            prov_rev[state_.cell_province[c] - 1] += cell_tilled_[c] * float(P.income_rate) * tier + sl;
     }
     for (uint32_t p = 0; p < np; ++p) income[p] += slaves[p];
     state_.slave_income.assign(np, 0.0f);
     for (uint32_t p = 0; p < np; ++p) state_.slave_income[p] = slaves[p] * state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));
     for (uint32_t p = 0; p < np; ++p) income[p] *= state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));   // harder taxes, more taken
+    // The holders of provinces keep part of what their land pays, by their tenure; those who hold for service or by
+    // birth raise men with it, who march for the king as far as their lords are loyal (provinces.cpp).
+    levies_.assign(np, 0.0f);
+    for (uint32_t k = 0; k < state_.provinces.size(); ++k) {
+        Province& pr = state_.provinces[k];
+        if (!pr.polity) continue;
+        const uint32_t p = pr.polity - 1;
+        pr.revenue = prov_rev[k] * state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));
+        pr.kept = pr.revenue * kKeptShare[pr.tenure];
+        income[p] -= pr.kept;
+        pr.levy = pr.tenure == TEN_APPOINTED ? 0.0f : 0.6f * pr.kept;
+        levies_[p] += pr.levy * std::clamp((pr.loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
+    }
     income_ = income;
     // Hunger in the land this year costs a ruler (unless they feed the hungry).
     std::vector<uint32_t> famine(np, 0);
@@ -994,10 +1014,10 @@ void Simulation::economy_year(int32_t yr) {
             po.army = std::max(po.army, 0.0f);
             po.treasury = 0.75f * std::max(po.treasury, 0.0f) + 0.1f * income[p] + tribute_in[p];
         } else {
-            const float target = income[p] * (0.35f + 0.25f * t[T_MARTIAL]) + tribute_in[p] * 0.3f;
+            const float target = income[p] * (0.35f + 0.25f * t[T_MARTIAL]) + tribute_in[p] * 0.3f + levies_[p];
             po.army += 0.15f * (target - po.army);
             po.army = std::max(po.army, 0.0f);
-            po.treasury += in - po.army - 0.1f * po.level * income[p];
+            po.treasury += in - std::max(0.0f, po.army - levies_[p]) - 0.1f * po.level * income[p];   // (the lords pay their own men)
         }
         po.treasury = std::min(po.treasury, 5.0f * std::max(income[p], 1.0f) + 2.0f * tribute_in[p]);
         Rng rng(state_.seed, SYS_POLITY, uint64_t(p) * 7 + 2, uint64_t(yr - kStartYear));
@@ -1189,6 +1209,31 @@ void Simulation::succession(uint32_t p, uint32_t cause) {
     // A confederation is its leader's: when he dies, each tribe decides whether to hold to his heir (tribes.cpp).
     // (New hordes may be raised: nothing is held by reference across this.)
     if ((state_.polities[p].flags & PF_NOMAD) && tribes_succession(p, cause)) return;
+    {   // A client king is dead: a strong overlord may take the kingdom for himself rather than confirm his heir.
+        const Polity& cp = state_.polities[p];
+        if ((cp.flags & PF_CLIENT) && cp.overlord && !(state_.polities[cp.overlord - 1].flags & PF_ENDED)) {
+            const uint32_t ov = cp.overlord - 1;
+            const Polity& op = state_.polities[ov];
+            Rng ar(state_.seed, SYS_PROVINCE, uint64_t(p) * 5 + 5, uint64_t(int32_t(year()) - kStartYear));
+            const double chance = (0.1 + 0.4 * (1.0 - cp.legitimacy)) * (op.legitimacy > cp.legitimacy ? 1.0 : 0.3) *
+                                  (op.ruler && state_.figures[op.ruler - 1].pers[P_AMBITION] > 30 ? 1.5 : 1.0);
+            if (ar.uniform() < chance) {
+                Event e;
+                e.year = int32_t(year());
+                e.type = EV_CLIENT_ANNEXED;
+                e.culture2 = ov;
+                e.culture = p;
+                e.amount = cp.pop;
+                const uint32_t ev = log_event(e, {{cause, 1.0f}});
+                std::vector<uint32_t> land;
+                for (uint32_t c = 0; c < state_.cell_owner.size(); ++c)
+                    if (state_.cell_owner[c] == p + 1) land.push_back(c);
+                end_polity(p, ov + 1, {{ev, 1.0f}});
+                annex_land(ov, land);
+                return;
+            }
+        }
+    }
     Polity& po = state_.polities[p];
     auto& F = state_.figures;
     const int32_t yr = int32_t(year());
@@ -1492,6 +1537,7 @@ void Simulation::wars_year(int32_t yr) {
                         e.culture2 = d;
                         log_event(e, legitimacy_causes(d));
                         A.overlord = 0;
+                        A.flags &= uint8_t(~PF_CLIENT);
                     }
                 }
                 continue;
@@ -1631,22 +1677,18 @@ void Simulation::unrest_year(int32_t yr) {
         }
         // (Coups are now organization leaders' decisions: see court.cpp.)
         if (state_.polities[p].flags & PF_ENDED) continue;
-        // Governors in the provinces of kingdoms; some break away.
+        // The holders of provinces (provinces.cpp): an ambitious one builds a household of his own, a greedy one skims
+        // the taxes; some break away. A man who holds by right of birth, or who is disloyal, does so most readily.
         const Polity& po = state_.polities[p];
-        if (po.level >= 2) {
-            for (uint32_t s = 0; s < state_.settlements.size(); ++s) {
+        if (po.level >= 2 && !(po.flags & PF_NOMAD)) {
+            for (uint32_t k = 0; k < state_.provinces.size(); ++k) {
+                const Province& pr = state_.provinces[k];
+                if (pr.polity != p + 1 || !pr.holder) continue;
+                const uint32_t s = pr.town;
                 const Settlement& st = state_.settlements[s];
-                if (!st.alive || s == po.capital || state_.cell_owner[st.cell] != p + 1) continue;
-                const float ctl = state_.cell_control[st.cell];
-                if (ctl >= kCoreControl) continue;
-                if (!state_.governors[s] || !alive(F[state_.governors[s] - 1]) || F[state_.governors[s] - 1].polity != p + 1) {
-                    const uint32_t g = new_figure(po.culture, p + 1, yr - 30 - int32_t(rng.below(20)), 0, 0, 0, 0);
-                    F[g].role = FR_GOVERNOR;
-                    state_.governors[s] = g + 1;
-                }
-                const uint32_t gf = state_.governors[s] - 1;
+                const uint32_t gf = pr.holder - 1;
                 const Figure gov = F[gf];
-                // An ambitious governor builds a household of his own; a greedy one skims the taxes.
+                if (gov.died != kAlive) continue;
                 if (!gov.org && gov.pers[P_AMBITION] > 60 && st.pop > 2500 && rng.uniform() < 0.01) {
                     if (org_members_.size() < state_.orgs.size()) index_members();
                     found_org(OK_HOUSEHOLD, p + 1, gov.culture, gf, s + 1, 0, {});
@@ -1656,54 +1698,18 @@ void Simulation::unrest_year(int32_t yr) {
                     state_.polities[p].treasury -= take;
                     state_.orgs[gov.org - 1].wealth += take;
                 }
+                const float ctl = state_.cell_control[st.cell];
+                if (ctl >= kCoreControl) continue;   // (the heartland's towns do not break away)
                 const Polity& pq = state_.polities[p];
+                const Province& pk = state_.provinces[k];
                 const float spite = pq.ruler ? std::max(0.0f, -opinion(gf, pq.ruler - 1)) / 50.0f : 0.0f;
+                const double tenure = pk.tenure == TEN_HEREDITARY ? 1.5 : pk.tenure == TEN_SERVICE ? 1.0 : 0.6;
                 const double chance = pol_.breakaway_rate * std::clamp(1.0 + gov.pers[P_AMBITION] / 100.0 - gov.pers[P_HONOUR] / 200.0, 0.1, 2.0) *
                                       (1.0 - pq.legitimacy) * (1.0 - pq.legitimacy) * (1.0 + 4.0 * (kCoreControl - ctl)) *
                                       std::clamp(st.pop / 2000.0, 0.3, 3.0) * (1.0 + 2.0 * gov.frustration) * (1.0 + spite) *
-                                      (gov.org ? 1.5 : 1.0) * (1.0 - 0.5 * gov.fear);
+                                      (gov.org ? 1.5 : 1.0) * (1.0 - 0.5 * gov.fear) * tenure * (1.6 - pk.loyalty);
                 if (rng.uniform() >= chance) continue;
-                Event e;
-                e.year = yr;
-                e.type = EV_BREAKAWAY;
-                e.culture = p;
-                e.cell = gf;
-                e.cell2 = st.cell;
-                e.culture2 = uint32_t(state_.polities.size());
-                std::vector<CauseLink> causes = legitimacy_causes(p);
-                if (gov.frustration_ev) causes.push_back({gov.frustration_ev, gov.frustration});
-                const uint32_t ev = log_event(e, causes);
-                F[gf].role = FR_NONE;
-                state_.governors[s] = 0;
-                const uint8_t lvl = uint8_t(std::max(1, state_.polities[p].level - 1));
-                const uint32_t cu = state_.polities[p].culture;
-                const uint32_t np = new_polity(cu, s, gf, p + 1, 2, {{ev, 1.0f}}, lvl);
-                // His household becomes the new ruling house.
-                if (gov.org && state_.orgs[gov.org - 1].kind == OK_HOUSEHOLD) {
-                    const uint32_t hh = gov.org - 1;
-                    Polity& npp = state_.polities[np];
-                    if (npp.house) state_.orgs[npp.house - 1].ended = yr;
-                    Organization& h = state_.orgs[hh];
-                    Event t;
-                    t.year = yr;
-                    t.type = EV_TRANSFORMED;
-                    t.culture2 = hh;
-                    t.amount = OK_ROYAL_HOUSE;
-                    t.amount2 = OK_HOUSEHOLD;
-                    t.cause = ev;
-                    log_event(t);
-                    h.kind = OK_ROYAL_HOUSE;
-                    h.polity = np + 1;
-                    h.loyalty = 1.0f;
-                    npp.house = hh + 1;
-                    F[gf].house = hh + 1;
-                    F[gf].org = 0;
-                }
-                Polity& pp = state_.polities[p];
-                pp.legitimacy = std::max(0.0f, pp.legitimacy - 0.08f);
-                add_legitimacy_cause(p, ev, 0.08f);
-                if (crown_fights(p, np, rng.uniform())) rebellion_war(p, np, false, ev, yr);   // to win it back
-                break;   // one a year
+                if (province_breaks_away(k, 0, yr)) break;   // one a year
             }
         }
         // Revolts: hungry, hard-pressed people in the land it holds. (A confederation's clans just leave it.)

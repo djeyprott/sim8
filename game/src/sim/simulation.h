@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 20;
+constexpr uint32_t kSaveVersion = 21;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -184,7 +184,8 @@ enum WarResult : uint8_t { WR_ONGOING, WR_FAILED, WR_TRIBUTE, WR_CONQUERED, WR_E
                            WR_CRUSHED,       // a rising put down: the rebels' land goes back
                            WR_USURPED,       // the rebels' leader takes the throne
                            WR_INDEPENDENT,   // the rebels keep their land as a realm of their own
-                           WR_RAIDED };      // raiders go home with their plunder
+                           WR_RAIDED,        // raiders go home with their plunder
+                           WR_CLIENT };      // the conquered king keeps his throne as the conqueror's client
 struct War {                // 76 bytes (saved raw); side 0 attacks, side 1 defends
     uint32_t side[2] = {};          // polities
     uint32_t commander[2] = {};     // figures + 1
@@ -225,6 +226,27 @@ struct Tribe {              // 24 bytes
     int32_t since = 0;              // year it joined or left its present confederation
 };
 static_assert(sizeof(Tribe) == 24, "Tribe must stay 24 bytes with no padding");
+// A province (provinces.cpp): a town of a kingdom or state other than its capital, and the land nearest it; held by a
+// governor the crown appoints, a man granted it for his service, or a family by right of birth. Saved raw.
+enum Tenure : uint8_t { TEN_APPOINTED = 0, TEN_SERVICE = 1, TEN_HEREDITARY = 2 };
+struct Province {           // 48 bytes
+    uint32_t polity = 0;            // realm + 1 (0: no longer a province)
+    uint32_t town = 0;              // settlement: its seat
+    uint32_t holder = 0;            // figure + 1
+    uint32_t house = 0;             // organization + 1: the family that holds it by right of birth
+    int32_t founded = 0;            // year it became a province
+    int32_t since = 0;              // year its holder's line has held it since
+    float revenue = 0;              // last year: what its land paid
+    float kept = 0;                 // of which its holder kept
+    float levy = 0;                 // men its holder raises for the king (counted as far as he is loyal)
+    float loyalty = 0.6f;           // its holder's, to the crown
+    uint32_t cells = 0;             // land it covers
+    uint8_t tenure = TEN_APPOINTED;
+    uint8_t heirs = 0;              // how many times in a row it has passed from father to son
+    uint16_t pad = 0;
+};
+static_assert(sizeof(Province) == 48, "Province must stay 48 bytes with no padding");
+constexpr float kKeptShare[3] = {0.15f, 0.45f, 0.6f};   // what a holder keeps of his province's revenue, by tenure
 constexpr float kMercPay = 0.6f;            // a year's pay for one man (a levy costs a realm about 0.25-0.5 a year in the field)
 // Trade (trade.cpp): every town is a market; goods move between neighbouring markets toward higher prices.
 enum Good : int { GD_GRAIN, GD_LIVESTOCK, GD_SALT, GD_COPPER, GD_TIN, GD_IRON, GD_LUXURY, GD_CRAFTS, GD_BRONZE, kGoods };
@@ -405,6 +427,8 @@ struct SimState {
     std::vector<float> slave_income;                  // per polity: income from enslaved labour last year
     std::vector<Company> companies;                   // mercenary companies, living and dead (mercenaries.cpp)
     std::vector<Tribe> tribes;                        // tribes, living and dead (tribes.cpp)
+    std::vector<Province> provinces;                  // provinces, living and dead (provinces.cpp)
+    std::vector<uint32_t> cell_province;              // per cell: province + 1 (0: a capital's domain, or no realm's)
     std::vector<float> market_through;                // per settlement: trade through its market last year (value)
     std::vector<uint8_t> region_goods;                // per region: goods that have reached it (bit per tracked good)
     std::vector<int32_t> region_hub;                  // per region: its chief market (settlement), -1 none
@@ -551,6 +575,14 @@ private:
                                  float herders);
     void tribes_join_around(uint32_t p, uint32_t cell, int steps);   // tribes on their own nearby join a new confederation
     bool quiet_orgs_ = false;                             // found and dissolve organizations without a chronicle line
+    // Provinces (provinces.cpp): holdings within kingdoms and states, their holders and terms of tenure.
+    void provinces_year(int32_t yr);                       // found, end, assign land, succession, tenure, loyalty
+    void end_province(uint32_t k);
+    float admin_capacity(uint32_t p) const;                // whether a realm can run appointed governors
+    uint32_t province_heir(uint32_t k, int32_t yr);        // a son for its holder (figure), in his house
+    void make_hereditary(uint32_t k, uint32_t cause);
+    bool province_breaks_away(uint32_t k, uint32_t cause, int32_t yr);   // its holder makes himself a king
+    std::vector<float> levies_;                            // per polity: men raised by loyal holders last year
     std::vector<float> cell_bond_;         // per cell: enslaved people (build_cell_people)
     void confederation_year(int32_t yr);   // herding clans unite under a war leader (polity.cpp)
     bool nomad(uint32_t p) const { return state_.polities[p].flags & PF_NOMAD; }

@@ -1818,6 +1818,37 @@ The historical anchors: the Kalmyks who fled in 1771 took about four-fifths of t
 
 **Calibration notes.** At first a tribal label spread like a contagion: any untribed kin that touched a tribe joined it, and tribes grew to 88,000 people. Now the larger part names a merged group. The first succession rule let the leader's own tribe always hold, so confederations seldom ended at a death and pressed too hard on states. Restoring the old roll for whether the heir holds at all, ahead of each tribe's choice, brought that back.
 
+## Provinces and client kingdoms
+
+Stage 2 of internal structure. Every non-capital town of a settled realm (level 2 or higher, not nomadic) becomes the seat of a **province**. Each year a multi-source search within the realm's land splits the cells between the capital (the crown's own domain) and the nearest province towns. A province has a holder (a figure), sometimes a house, a tenure, a loyalty, and an account: what it paid, what its holder kept and how many men it raises.
+
+**Tenure.** There are three kinds of tenure.
+
+- **Appointed.** A governor the crown can recall. He keeps 15% of the revenue and the crown pays for the province's soldiers.
+- **Granted for service.** Land given in return for men. The holder keeps 45% and raises a levy of 0.6 × what he keeps, which the crown no longer pays for.
+- **Hereditary.** A fief that passes father to son. The holder keeps 60%.
+
+Whether the crown can appoint depends on administrative capacity (the ruler's admin, plus writing, mathematics, law, bureaucracy, paper and printing, plus 0.3 for empires) against a need of 0.3 + 0.02 per province + 0.5 × min(1.5, distance/1500 km), with a solvent treasury. Large, far-flung or poor realms cannot keep governors on salary.
+
+**How tenure hardens.** Tenure changes in four ways.
+
+- **War on an empty treasury.** An appointed province can be turned into a grant for service (15% chance a year), because land is what the crown can still pay with.
+- **Succession of service land.** When the holder of service land dies, his son inherits with chance 0.3 + 0.5 × (1 − legitimacy) + 0.2 in war − 0.2 if the crown could appoint. After two inheritances in a row the land becomes hereditary, and the family becomes a noble house.
+- **Revocation.** A strong crown (legitimacy above 0.65, able to appoint, province within 800 km, treasury above twice the province's revenue) can take land back: 0.6% a year, ×1.5 under an ambitious ruler. A hereditary house with loyalty under 0.5 resists 40% of the time and rises.
+- **Loyalty.** Loyalty drifts toward 0.55 + legitimacy and ruler-opinion terms. Hereditary tenure costs 0.15, service 0.05, distance up to 0.2 and foreign culture 0.1.
+
+The old governor breakaway in unrest is now per province, scaled by tenure (×0.6 appointed, ×1.0 service, ×1.5 hereditary) and by 1.6 − loyalty.
+
+**Armies.** A realm's army target includes the loyalty-weighted levies of its granted and hereditary provinces, and the treasury pays only for the rest. Feudal realms field large armies cheaply, but they fall apart when loyalty fails.
+
+**Client kingdoms.** When a settled realm conquers another settled realm, it may leave the defeated king his throne as a client. The chance is 0.15, +0.25 if the target is more than 600 km away, +0.2 if it is of a foreign culture, and ×0.5 under an ambitious conqueror. The client pays tribute and sends a third of its army to the overlord's wars. At each succession the overlord may annex it, with chance (0.1 + 0.4 × (1 − client legitimacy)) × (1 if the overlord is more legitimate, else 0.3), ×1.5 under ambition. A client can also rise to independence like any vassal.
+
+**New events:** a fief made hereditary, lands granted for want of silver, a fief revoked, and a client kingdom annexed. Peace text: "conquers X, but leaves its king his throne as a client".
+
+**Map and inspector.** The Holdings map mode shows the crown domain in gold, appointed provinces in blue, service land in amber, hereditary fiefs in red and client kingdoms in purple. The inspector shows the province's tenure, holder, house, date, loyalty and account, a per-realm tenure count, and the number of client kings.
+
+**Calibration (8 seeds, 9,000 years).** Across all provinces, 69% are appointed, 21% granted for service and 10% hereditary. Per run, 876 fiefs were made hereditary, 194 revoked and 2 granted for want of silver; 14 clients were kept and 8 annexed. Risings rose from about 1,005 to about 1,100–1,165 per run. Speed was unchanged at 39.95 ms per simulated year, against 41.83 before. The batch checks that the appointed share is 30–95%, that every run has at least 20 hereditary fiefs and 5 revocations, and that every run has at least one client king. A first version appointed 88–92% of provinces and never went feudal, because the appointment need did not grow with realm size or distance. Making it grow, and limiting revocation to nearby provinces, gave Sahelian and steppe-edge realms that are mostly service and hereditary, and literate river realms that are mostly appointed. Save version 21.
+
 **Fixes found along the way.** A peace could cite a battle of another war between the same two realms fought later in the year. It now cites only what came before it. A company hired later in the year than a month's fighting no longer takes part in that month.
 
 Known gaps:

@@ -71,6 +71,7 @@ struct Snapshot {
     std::vector<float> slave_income;
     std::vector<Company> companies;
     std::vector<Tribe> tribes;
+    std::vector<Province> provinces;
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
     std::vector<Relation> relations;
@@ -245,6 +246,12 @@ private:
         s->slave_income = st.slave_income;
         s->companies = st.companies;
         s->tribes = st.tribes;
+        s->provinces = st.provinces;
+        s->map.province = st.cell_province;
+        s->map.tenure.assign(st.provinces.size(), 0);
+        for (size_t k = 0; k < st.provinces.size(); ++k) s->map.tenure[k] = st.provinces[k].tenure;
+        s->map.client.assign(st.polities.size(), 0);
+        for (size_t k = 0; k < st.polities.size(); ++k) s->map.client[k] = (st.polities[k].flags & PF_CLIENT) ? 1 : 0;
         s->figures = st.figures;
         {   // Deaths and falls dated later this year are still to come.
             const int64_t yr_now = int64_t(sim_.year());
@@ -1364,9 +1371,31 @@ int main(int argc, char** argv) {
                     ImGui::Separator();
                     ImGui::TextWrapped("Ruled by %s (%s%s)", names.polity(pid).c_str(),
                                        c == po.capital_cell ? "the capital" : ctl >= kCoreControl ? "core land" : ctl >= kProvinceControl ? "a province" : "the fringe of its reach",
-                                       po.overlord ? (", paying tribute to " + names.polity(po.overlord - 1)).c_str() : "");
+                                       po.overlord ? ((po.flags & PF_CLIENT ? ", a client kingdom of " : ", paying tribute to ") + names.polity(po.overlord - 1)).c_str() : "");
                     if (po.ruler) ImGui::Text("  %s rules; legitimacy %.2f, %.0f warriors", names.figure(po.ruler - 1).c_str(),
                                               po.legitimacy, po.army);
+                    // The province this cell belongs to, its holder and his tenure; and how the realm holds its provinces.
+                    static const char* kTenure[3] = {"a governor the crown appoints", "granted for service", "held by right of birth"};
+                    const uint32_t pk = c < snap->map.province.size() ? snap->map.province[c] : 0;
+                    if (pk && pk - 1 < snap->provinces.size()) {
+                        const Province& pr = snap->provinces[pk - 1];
+                        ImGui::TextWrapped("  Province of %s: %s, held by %s%s%s since %s; loyalty %.2f; it paid %.0f, its holder kept %.0f%s",
+                                           names.settlement(pr.town).c_str(), kTenure[pr.tenure], pr.holder ? names.figure(pr.holder - 1).c_str() : "no one",
+                                           pr.house ? " of " : "", pr.house ? names.organization(pr.house - 1).c_str() : "", format_year(pr.since).c_str(), pr.loyalty,
+                                           pr.revenue, pr.kept, pr.levy > 0 ? (" and raises " + std::to_string(int(pr.levy)) + " men").c_str() : "");
+                    } else if (po.level >= 2 && !(po.flags & PF_NOMAD)) {
+                        ImGui::TextUnformatted("  The crown's own domain");
+                    }
+                    if (po.level >= 2 && !(po.flags & PF_NOMAD)) {
+                        int ten[3] = {0, 0, 0};
+                        for (const Province& pr : snap->provinces)
+                            if (pr.polity == pid + 1) ++ten[pr.tenure];
+                        ImGui::Text("  Provinces: %d appointed, %d granted for service, %d held by birth", ten[0], ten[1], ten[2]);
+                        int cl = 0;
+                        for (const Polity& q : snap->polities)
+                            if ((q.flags & PF_CLIENT) && !(q.flags & PF_ENDED) && q.overlord == pid + 1) ++cl;
+                        if (cl) ImGui::Text("  Client kings: %d", cl);
+                    }
                     // Slavery in the realm: its law, how many it holds, what their labour yields.
                     float held = 0;
                     for (uint32_t k = 0; k < snap->map.owner.size() && k < snap->map.bond.size(); ++k)

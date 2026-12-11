@@ -208,6 +208,10 @@ void Simulation::war_year(int32_t yr) {
         return cst;
     };
     if (war_dist_.size() != w.n) war_dist_.assign(w.n, kInf);
+    // Client kings send a third of their warriors to their overlord's wars.
+    std::vector<float> clients(state_.polities.size(), 0.0f);
+    for (const Polity& c : state_.polities)
+        if ((c.flags & PF_CLIENT) && !(c.flags & PF_ENDED) && c.overlord) clients[c.overlord - 1] += 0.33f * c.army;
     std::vector<uint32_t> touched;
     for (uint32_t i = 0; i < state_.wars.size(); ++i) {
         if (state_.wars[i].ended != kAlive) continue;
@@ -231,10 +235,12 @@ void Simulation::war_year(int32_t yr) {
                 const float h0 = merc_men(i, 0), h1 = merc_men(i, 1);
                 W.men[0] -= h0;
                 W.men[1] -= h1;
-                W.men[0] = std::max(W.men[0], 0.5f * A.army);
-                W.men[1] = std::max(W.men[1], 0.5f * D.army);
-                W.men[0] = std::min(W.men[0], 0.85f * A.army);
-                W.men[1] = std::min(W.men[1], 0.85f * D.army);
+                const float a_men = A.army + (W.side[0] < clients.size() ? clients[W.side[0]] : 0.0f);
+                const float d_men = D.army + (W.side[1] < clients.size() ? clients[W.side[1]] : 0.0f);
+                W.men[0] = std::max(W.men[0], 0.5f * a_men);
+                W.men[1] = std::max(W.men[1], 0.5f * d_men);
+                W.men[0] = std::min(W.men[0], 0.85f * a_men);
+                W.men[1] = std::min(W.men[1], 0.85f * d_men);
                 W.men[0] += h0;
                 W.men[1] += h1;
                 merc_reshare(i);
@@ -674,6 +680,7 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
         const uint32_t leader = R.ruler ? R.ruler - 1 : UINT32_MAX;
         if (result == WR_INDEPENDENT) {
             R.overlord = 0;
+            R.flags &= uint8_t(~PF_CLIENT);
             realm_shift(reb, RF_LEGITIMACY, std::min(0.15f, 1.0f - R.legitimacy), ev);
             R.legitimacy = std::min(1.0f, R.legitimacy + 0.15f);
             C.legitimacy = std::max(0.0f, C.legitimacy - 0.1f);
@@ -740,6 +747,24 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
             Figure& cq = F[A.ruler - 1];
             if (cq.victories >= 3 && cq.talent[TL_WAR] >= 70 && cq.pers[P_BOLDNESS] >= 20 && !cq.exceptional)
                 cq.exceptional = EX_CONQUEROR;
+        }
+        // A conqueror may keep a beaten kingdom far from home, or of another people, as a client rather than swallow it:
+        // its king keeps his throne, pays tribute and sends men to his overlord's wars (the vassal kings of the Hittites,
+        // of Assyria in its early centuries, of Rome's East). One who wants it all, takes it all.
+        if (result == WR_CONQUERED && A.level >= 2 && D.level >= 2 && !(A.flags & PF_NOMAD) && !(D.flags & PF_NOMAD) && !D.overlord &&
+            D.ruler && F[D.ruler - 1].died == kAlive) {
+            Rng rng(state_.seed, SYS_WAR, uint64_t(wi) * 13 + 8, uint64_t(yr - kStartYear));
+            const double km = km_between(A.capital_cell, D.capital_cell);
+            const bool foreign = D.culture != A.culture;
+            double chance = 0.15 + (km > 600.0 ? 0.25 : 0.0) + (foreign ? 0.2 : 0.0);
+            if (A.ruler && F[A.ruler - 1].pers[P_AMBITION] > 50) chance *= 0.5;
+            if (rng.uniform() < chance) {
+                W.result = WR_CLIENT;
+                state_.events[ev - 1].flags = 8;
+                D.overlord = a + 1;
+                D.flags |= PF_CLIENT;
+                return;
+            }
         }
         if (result == WR_CONQUERED) {
             {   // The fallen capital's craftsmen and scribes now work for the conqueror.

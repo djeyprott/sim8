@@ -133,7 +133,16 @@ enum EventType : uint16_t {
                               // (organization), cell = its home, amount = people
     EV_HORDE_SPLITS = 77,     // at a leader's death, tribes will not follow his heir: culture2 = the confederation (polity),
                               // amount = people who leave, amount2 = tribes; flags 1 = the confederation falls apart
-    EV_TYPE_COUNT = 78,
+    EV_FIEF_HEREDITARY = 78,  // a province granted for service passes to the holder's son a second time: now his house holds
+                              // it by right of birth: culture2 = the realm (polity), cell = the new holder (figure), cell2 =
+                              // its seat (settlement), culture = the house (organization)
+    EV_LANDS_GRANTED = 79,    // short of silver at war, a ruler pays warriors with provinces: culture2 = the realm (polity), cell
+                              // = the ruler (figure), amount = provinces granted
+    EV_FIEF_REVOKED = 80,     // a strong ruler takes a province back from its holder: culture2 = the realm (polity), cell = the
+                              // ruler (figure), cell2 = its seat (settlement), cell... flags 1 = the holder rises against it
+    EV_CLIENT_ANNEXED = 81,   // an overlord takes a client kingdom at a weak succession: culture2 = the overlord (polity),
+                              // culture = the client (polity), amount = people
+    EV_TYPE_COUNT = 82,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

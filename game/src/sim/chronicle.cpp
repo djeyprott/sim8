@@ -151,6 +151,20 @@ int participants(const Event& e, Participant* out, int max) {
         case EV_HORDE_SPLITS:
             add(ET_POLITY, e.culture2, "confederation");
             break;
+        case EV_FIEF_HEREDITARY:
+            add(ET_POLITY, e.culture2, "realm");
+            add(ET_FIGURE, e.cell, "holder");
+            add(ET_ORG, e.culture, "house");
+            break;
+        case EV_LANDS_GRANTED:
+        case EV_FIEF_REVOKED:
+            add(ET_POLITY, e.culture2, "realm");
+            add(ET_FIGURE, e.cell, "ruler");
+            break;
+        case EV_CLIENT_ANNEXED:
+            add(ET_POLITY, e.culture2, "overlord");
+            add(ET_POLITY, e.culture, "client");
+            break;
         case EV_MERC_RAVAGES:
             add(ET_ORG, e.culture2, "company");
             add(ET_POLITY, e.culture, "land");

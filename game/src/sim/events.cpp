@@ -65,6 +65,10 @@ const char* event_type_name(uint16_t type) {
         case EV_TRIBE_LEAVES: return "Tribe breaks away";
         case EV_TRIBE_JOINS: return "Tribe joins";
         case EV_HORDE_SPLITS: return "Horde splits";
+        case EV_FIEF_HEREDITARY: return "Fief made hereditary";
+        case EV_LANDS_GRANTED: return "Lands granted";
+        case EV_FIEF_REVOKED: return "Fief revoked";
+        case EV_CLIENT_ANNEXED: return "Client annexed";
         case EV_PESTILENCE: return "Pestilence";
         case EV_TRIBUTE_ENDS: return "Tribute ends";
         case EV_BREAKAWAY: return "Breakaway";
@@ -237,13 +241,14 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_PEACE: {
             static const char* how[] = {"%s's war on %s ends in failure", "%s makes %s pay tribute", "%s conquers %s",
                                         "%s and %s make peace, both worn out", "The rising of %s against %s is crushed", "",
-                                        "%s wins its freedom from %s", "The raiders of %s ride home from %s with their plunder"};
+                                        "%s wins its freedom from %s", "The raiders of %s ride home from %s with their plunder",
+                                        "%s conquers %s, but leaves its king his throne as a client, to pay tribute and send men to its wars"};
             char head[240];
             if (e.flags == 5)
                 std::snprintf(head, sizeof head, "%s of %s takes the throne of %s", fig(e.cell).c_str(), pol(e.culture).c_str(),
                               pol(e.culture2).c_str());
             else
-                std::snprintf(head, sizeof head, how[std::min<int>(e.flags, 7)], e.flags == 4 || e.flags == 7 ? pol(e.culture).c_str() : Pol(e.culture).c_str(),
+                std::snprintf(head, sizeof head, how[std::min<int>(e.flags, 8)], e.flags == 4 || e.flags == 7 ? pol(e.culture).c_str() : Pol(e.culture).c_str(),
                               pol(e.culture2).c_str());
             if (e.flags == 2 && e.spare)
                 std::snprintf(b, sizeof b, "%s and carries about %d of its people off as slaves (%.0f dead in %.0f months)", head,
@@ -439,6 +444,26 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             else
                 std::snprintf(b, sizeof b, "At its leader's death, %d tribes of %s (%.0f people) will not follow his heir and go their own way",
                               int(e.amount2), pol(e.culture2).c_str(), e.amount);
+            break;
+        case EV_FIEF_HEREDITARY: {
+            const std::string seat = nb ? nb->settlement(e.cell2) : "his father's province";
+            std::snprintf(b, sizeof b, "%s inherits %s from his father, the second of his line to do so: %s now holds it by right of birth in %s",
+                          fig(e.cell).c_str(), seat.c_str(), org(e.culture).c_str(), pol(e.culture2).c_str());
+            break;
+        }
+        case EV_LANDS_GRANTED:
+            std::snprintf(b, sizeof b, "Short of silver for the war, %s grants %d of the provinces of %s to warriors for their service",
+                          fig(e.cell).c_str(), int(e.amount), pol(e.culture2).c_str());
+            break;
+        case EV_FIEF_REVOKED: {
+            const std::string seat = nb ? nb->settlement(e.cell2) : "a province";
+            std::snprintf(b, sizeof b, "%s takes %s back from the family that held it, and sends a governor of his own%s", fig(e.cell).c_str(),
+                          seat.c_str(), e.flags & 1 ? ": they will not give it up, and rise" : "");
+            break;
+        }
+        case EV_CLIENT_ANNEXED:
+            std::snprintf(b, sizeof b, "Its client king dead, %s takes %s for itself (%.0f people)", pol(e.culture2).c_str(), pol(e.culture).c_str(),
+                          e.amount);
             break;
         case EV_SLAVERY_RESTORED:
             std::snprintf(b, sizeof b, "%s makes slavery lawful again in %s", fig(e.cell).c_str(), pol(e.culture2).c_str());
