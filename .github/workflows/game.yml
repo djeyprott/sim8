@@ -33,9 +33,9 @@ jobs:
       - name: "Same history on every computer: fingerprints (GCC here, MSVC on Windows)"
         timeout-minutes: 15
         run: bash game/tests/check_fingerprints.sh world_f77.s8w ./build/sim8_headless
-      - name: "Batch runner: 4 seeds x 9,000 years against the calibration targets"
-        timeout-minutes: 20
-        run: ./build/sim8_batch --world world_f77.s8w --seeds 4 --years 9000 --every 1500 --csv batch.csv
+      - name: "Batch runner: 8 seeds x 9,000 years against the calibration targets"
+        timeout-minutes: 35
+        run: ./build/sim8_batch --world world_f77.s8w --seeds 8 --years 9000 --every 1500 --csv batch.csv
 
   windows:
     runs-on: windows-latest
