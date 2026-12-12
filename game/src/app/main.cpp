@@ -72,6 +72,9 @@ struct Snapshot {
     std::vector<Company> companies;
     std::vector<Tribe> tribes;
     std::vector<Province> provinces;
+    std::vector<Fee> fees;
+    std::vector<PrivateWar> private_wars;
+    std::vector<float> feudal_custom;
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
     std::vector<Relation> relations;
@@ -252,6 +255,15 @@ private:
         for (size_t k = 0; k < st.provinces.size(); ++k) s->map.tenure[k] = st.provinces[k].tenure;
         s->map.client.assign(st.polities.size(), 0);
         for (size_t k = 0; k < st.polities.size(); ++k) s->map.client[k] = (st.polities[k].flags & PF_CLIENT) ? 1 : 0;
+        s->fees = st.fees;
+        s->private_wars = st.private_wars;
+        s->feudal_custom = st.feudal_custom;
+        s->map.castle = st.cell_castle;
+        s->map.fees.assign(st.cell_province.size(), 0.0f);
+        for (const Fee& f : st.fees)
+            if (f.province && f.cell < s->map.fees.size()) s->map.fees[f.cell] += f.share;
+        s->map.feud.assign(st.provinces.size(), 0);
+        for (size_t k = 0; k < st.provinces.size(); ++k) s->map.feud[k] = st.provinces[k].war ? 1 : 0;
         s->figures = st.figures;
         {   // Deaths and falls dated later this year are still to come.
             const int64_t yr_now = int64_t(sim_.year());
@@ -1383,14 +1395,39 @@ int main(int argc, char** argv) {
                                            names.settlement(pr.town).c_str(), kTenure[pr.tenure], pr.holder ? names.figure(pr.holder - 1).c_str() : "no one",
                                            pr.house ? " of " : "", pr.house ? names.organization(pr.house - 1).c_str() : "", format_year(pr.since).c_str(), pr.loyalty,
                                            pr.revenue, pr.kept, pr.levy > 0 ? (" and raises " + std::to_string(int(pr.levy)) + " men").c_str() : "");
+                        if (pr.fees)
+                            ImGui::TextWrapped("  %d knights' fees owe him service, with %.0f men", int(pr.fees), pr.knights);
+                        if (pr.war && pr.war - 1 < snap->private_wars.size()) {
+                            const PrivateWar& pw = snap->private_wars[pr.war - 1];
+                            const uint32_t other = pw.prov[0] == pk ? pw.prov[1] : pw.prov[0];
+                            if (other && other - 1 < snap->provinces.size()) {
+                                const Province& op = snap->provinces[other - 1];
+                                ImGui::TextWrapped("  At private war with %s, lord of %s, since %s (%.0f dead so far)",
+                                                   op.holder ? names.figure(op.holder - 1).c_str() : "his neighbour", names.settlement(op.town).c_str(),
+                                                   format_year(pw.started).c_str(), pw.dead);
+                            }
+                        }
                     } else if (po.level >= 2 && !(po.flags & PF_NOMAD)) {
                         ImGui::TextUnformatted("  The crown's own domain");
+                    }
+                    {   // Knights' fees on this land; a castle.
+                        const float fs = c < snap->map.fees.size() ? snap->map.fees[c] : 0.0f;
+                        if (fs > 0) ImGui::Text("  %.0f%% of this land is held by knights as fees", 100.0f * fs);
+                        const uint8_t cs = c < snap->map.castle.size() ? snap->map.castle[c] : 0;
+                        if (cs) ImGui::Text("  %s stands here", cs >= 2 ? "A keep of stone" : "A castle of earth and timber");
                     }
                     if (po.level >= 2 && !(po.flags & PF_NOMAD)) {
                         int ten[3] = {0, 0, 0};
                         for (const Province& pr : snap->provinces)
                             if (pr.polity == pid + 1) ++ten[pr.tenure];
                         ImGui::Text("  Provinces: %d appointed, %d granted for service, %d held by birth", ten[0], ten[1], ten[2]);
+                        const float cu = pid < snap->feudal_custom.size() ? snap->feudal_custom[pid] : 0.0f;
+                        int wars = 0;
+                        for (const PrivateWar& pw : snap->private_wars)
+                            if (pw.ended == kAlive && pw.polity == pid + 1) ++wars;
+                        if (cu >= 0.05f || wars)
+                            ImGui::Text("  %s (custom %.2f)%s", cu >= 0.5f ? "By custom, lords' grants pass to their sons" : "Grants pass to sons at the king's pleasure",
+                                        cu, wars ? (", " + std::to_string(wars) + " private war" + (wars > 1 ? "s" : "") + " among its lords").c_str() : "");
                         int cl = 0;
                         for (const Polity& q : snap->polities)
                             if ((q.flags & PF_CLIENT) && !(q.flags & PF_ENDED) && q.overlord == pid + 1) ++cl;

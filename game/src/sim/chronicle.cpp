@@ -165,6 +165,25 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_POLITY, e.culture2, "overlord");
             add(ET_POLITY, e.culture, "client");
             break;
+        case EV_CASTLE_BUILT:
+            add(ET_POLITY, e.culture2, "realm");
+            add(ET_FIGURE, e.cell, "builder");
+            if (e.culture) add(ET_ORG, e.culture - 1, "house");
+            break;
+        case EV_CASTLE_RAZED:
+        case EV_FEUDAL_CUSTOM:
+            add(ET_POLITY, e.culture2, "realm");
+            add(ET_FIGURE, e.cell, "ruler");
+            break;
+        case EV_PRIVATE_WAR:
+        case EV_PRIVATE_WAR_ENDS:
+            add(ET_POLITY, e.culture2, "realm");
+            add(ET_FIGURE, e.cell, "lord");
+            add(ET_FIGURE, e.cell2, "lord");
+            break;
+        case EV_KNIGHTS_ENFEOFFED:
+            add(ET_POLITY, e.culture2, "realm");
+            break;
         case EV_MERC_RAVAGES:
             add(ET_ORG, e.culture2, "company");
             add(ET_POLITY, e.culture, "land");

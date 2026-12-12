@@ -260,11 +260,12 @@ void Simulation::provinces_year(int32_t yr) {
                 PR[k].holder = province_heir(k, yr) + 1;
                 PR[k].heirs = uint8_t(std::min(255, PR[k].heirs + 1));
             } else if (had && PR[k].tenure == TEN_SERVICE &&
-                       rng.uniform() < 0.3 + 0.5 * (1.0 - leg) + (at_war[p] ? 0.2 : 0.0) - (appoint ? 0.2 : 0.0)) {
-                // The crown lets his son have it; the second time, it is his family's.
+                       rng.uniform() < 0.3 + 0.5 * (1.0 - leg) + (at_war[p] ? 0.2 : 0.0) - (appoint ? 0.2 : 0.0) + 0.25 * custom(p)) {
+                // The crown lets his son have it; the second time (the first, where custom has made it law), it is his
+                // family's.
                 PR[k].holder = province_heir(k, yr) + 1;
                 PR[k].heirs = uint8_t(std::min(255, PR[k].heirs + 1));
-                if (PR[k].heirs >= 2) make_hereditary(k, cause);
+                if (PR[k].heirs >= (custom(p) >= 0.6f ? 1 : 2)) make_hereditary(k, cause);
             } else {
                 // A new man: a governor if the crown can run one, else a grant to another warrior.
                 if (PR[k].holder && F[PR[k].holder - 1].died == kAlive && F[PR[k].holder - 1].role == FR_GOVERNOR)
@@ -275,7 +276,11 @@ void Simulation::provinces_year(int32_t yr) {
                 PR[k].house = 0;
                 PR[k].heirs = 0;
                 PR[k].since = yr;
+                PR[k].purse = 0;
                 PR[k].tenure = appoint ? TEN_APPOINTED : TEN_SERVICE;
+                // Where custom is strong, a new grant is his family's from the first.
+                const float cu = custom(p);
+                if (PR[k].tenure == TEN_SERVICE && cu > 0 && rng.uniform() < 0.5 * cu * cu) make_hereditary(k, cause);
             }
             state_.governors[PR[k].town] = PR[k].holder;
         }
@@ -298,8 +303,9 @@ void Simulation::provinces_year(int32_t yr) {
         // A strong, rich ruler takes back what was granted near at hand: a fief's house may rise rather than give up its
         // land.
         if (pr.tenure != TEN_APPOINTED && po.ruler && leg > 0.65f && appoint && km < 800.0 && po.treasury > 2.0f * std::max(pr.revenue, 1.0f) &&
-            rng.uniform() < 0.006 * (F[po.ruler - 1].pers[P_AMBITION] > 30 ? 1.5 : 1.0)) {
-            const bool rises = pr.tenure == TEN_HEREDITARY && pr.loyalty < 0.5f && rng.uniform() < 0.4;
+            rng.uniform() < 0.006 * (F[po.ruler - 1].pers[P_AMBITION] > 30 ? 1.5 : 1.0) * (1.0 - custom(p))) {
+            const bool rises = pr.tenure == TEN_HEREDITARY && pr.loyalty < 0.5f &&
+                               rng.uniform() < 0.4 + 0.3 * custom(p);
             Event e;
             e.year = yr;
             e.type = EV_FIEF_REVOKED;
@@ -322,6 +328,7 @@ void Simulation::provinces_year(int32_t yr) {
             q.house = 0;
             q.heirs = 0;
             q.since = yr;
+            q.purse = 0;
             q.tenure = TEN_APPOINTED;
             state_.governors[q.town] = q.holder;
         }

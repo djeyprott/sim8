@@ -35,6 +35,9 @@ struct MapData {             // the per-cell values a map mode may need (a snaps
     std::vector<uint32_t> province;          // province + 1 a cell belongs to (0: a capital's domain, or none)
     std::vector<uint8_t> tenure;             // per province: its tenure (filled by the app from the provinces)
     std::vector<uint8_t> client;             // per polity: 1 if a client kingdom
+    std::vector<float> fees;                 // per cell: share of its land held by knights
+    std::vector<uint8_t> castle;             // per cell: 0 none, 1 timber, 2 stone
+    std::vector<uint8_t> feud;               // per province: 1 if its lord is at private war
     std::vector<uint32_t> top_culture;       // largest culture per cell (0xFFFFFFFF = nobody)
     std::vector<uint8_t> livelihood;         // way of life of most people per cell (255 = nobody)
     std::vector<int8_t> staple;              // main crop (or herd animal) per cell, -1 none

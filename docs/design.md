@@ -1849,6 +1849,73 @@ The old governor breakaway in unrest is now per province, scaled by tenure (×0.
 
 **Calibration (8 seeds, 9,000 years).** Across all provinces, 69% are appointed, 21% granted for service and 10% hereditary. Per run, 876 fiefs were made hereditary, 194 revoked and 2 granted for want of silver; 14 clients were kept and 8 annexed. Risings rose from about 1,005 to about 1,100–1,165 per run. Speed was unchanged at 39.95 ms per simulated year, against 41.83 before. The batch checks that the appointed share is 30–95%, that every run has at least 20 hereditary fiefs and 5 revocations, and that every run has at least one client king. A first version appointed 88–92% of provinces and never went feudal, because the appointment need did not grow with realm size or distance. Making it grow, and limiting revocation to nearby provinces, gave Sahelian and steppe-edge realms that are mostly service and hereditary, and literate river realms that are mostly appointed. Save version 21.
 
+## Knights' fees, castles and private war
+
+Stage 3 of internal structure (feudal.cpp). It runs after provinces each year and before the economy. Feudalism is not a switch here: it is what happens when lords hold land by grant or by birth under a crown that is short of silver or of authority.
+
+**Knights' fees.** A lord who holds a province for service or by birth grants shares of his land to knights. Each fee is a tenth of one cell's land, and at most three-fifths of a cell can be granted out. The chance each year is (0.05 + 0.15 if the realm is at war + 0.3 if he is at private war + 0.1 if the realm was raided in the last two years) × (0.5 + custom) × 0.5 for service land. He picks the best-farmed cell with room left.
+
+A knight keeps half of what his fee pays and raises men with it. That share comes out of what the land pays its province (or the crown, in the domain), so subinfeudation costs both the lord and the king. In return the province's levy grows by the knights' men. The knights follow their lord: a lord at private war sends the king none of his men, and a disloyal lord's knights stay home with him.
+
+Fees pass to the knight's heirs. One lapses back to the lord at 1.5% a year × (1 − custom), and it ends if its land leaves the realm or its lord's province ends.
+
+**Castles** are cell-scale and persist: level 1 is earth and timber, level 2 a stone keep, which needs masons (stone masonry known well) in the cell.
+
+- **Building.** A lord holding for service or by birth builds at his seat when there is danger: private war (1), the realm at war (0.5), raiders lately (0.5), a crown with legitimacy under 0.4 (0.3). The chance is 0.12 × danger a year, paid from his purse (1 × his province's revenue for timber, 2.5 × for stone). Knights build timber castles on their fees, at 0.01 × danger × (0.5 + custom).
+- **The purse.** A lord lays by 40% of what he keeps (a governor 10%), and it shrinks 5% a year.
+- **What a castle does.** It halves the killing and carrying-off when raiders pillage its cell or neighbouring lords ravage it. It strengthens the defender in private war, and a stone keep keeps its fees from being taken.
+- **Razing.** A strong king (legitimacy above 0.65, able to administer, solvent, seat within 800 km) pulls down a lord's castle at 2% a year × (1 − custom). A hereditary lord with loyalty under 0.4 rises rather than allow it, with chance 0.15 + 0.1 × castle level. Castles in no one's land fall into ruin.
+
+**Private war.** Two lords of neighbouring provinces in one realm, both holding by grant or by birth, go to war with each other.
+
+- **Starting.** The chance per pair a year is 0.012 × weakness × temper × spite × (0.5 + custom). Weakness is (0.7 − legitimacy)/0.4, capped at 1.25. Temper is 1 + (ambition + boldness)/200 of the lord who starts it. Spite is 1 + his dislike of his neighbour.
+- **Each year.** The attacker ravages two of the defender's cells and the defender one of his: 1% of the free people are killed and 30% of the stores taken, halved where a castle stands. A battle is fought with chance 0.4, won in proportion to strength (levy + 30, with 1.5× per castle level for the defender and 1.25× for the attacker). The losing lord falls with chance 0.12, the winner 0.03. Each side's purse pays 0.15 × its strength. The realm loses 0.002 legitimacy a year for each private war.
+- **Endings.** A king with legitimacy above 0.6 imposes his peace, with chance 0.3 a year (×1.5 if he is diligent). When one side is three or more battles ahead, it wins:
+  - **Whole province.** If the loser fell and his seat has no stone keep, or the margin reaches four and his seat has no castle at all, and the crown's legitimacy is under 0.55, the winner takes the whole province for a son of his house.
+  - **Fees.** Otherwise he takes up to three of the loser's fees (not those under a stone keep), or grants two new fees on the loser's land to his own knights.
+  - **Truce.** Otherwise there is a truce after two years at 20% a year, at once if both purses are empty, and always by 15 years.
+
+**Custom.** Each settled realm has a custom (0 to 1) for how far grants pass from father to son. It moves 1% a year toward the share of provinces held by birth (service land counting a quarter) when that share is higher. When the share is lower, custom fades at 0.5% a year, or 3% under a strong king. A new realm starts with 0.8 × its parent's custom.
+
+Custom feeds back into everything:
+
+- Service land passes to a son more readily (+0.25 × custom), and becomes hereditary at the first inheritance once custom reaches 0.6 (the Capitulary of Quierzy).
+- A new grant is hereditary at once with chance 0.5 × custom².
+- Revocation falls by (1 − custom).
+- A revoked house rises more readily (+0.3 × custom).
+- Private war and fee grants grow with it.
+
+Events mark custom crossing 0.5 upward ("custom now holds that a lord's land passes to his son") and falling below 0.35 ("the king takes back what custom had given").
+
+**New events:** a castle built, a castle razed, a private war, a private war's end (truce, the king's peace, fees taken or a province taken, with who fell), feudal custom, and knights enfeoffed (a realm-year with three or more grants).
+
+**Map and inspector.** The Holdings map darkens land in proportion to its share held as fees, shows castles as light grey (timber) and white (stone) cells, and shows provinces whose lords are at private war in magenta. The inspector shows a province's knights' fees and their men, its private war (with whom, since when, how many dead), the share of a cell held by knights, any castle there, and the realm's custom and number of private wars.
+
+**Calibration (8 seeds, 9,000 years, medians).** Per run:
+
+- **Fees:** 14,482 knights' fees granted; at the end, knights raise 28% of the men of lords who hold by grant or birth.
+- **Castles:** 1,138 built (406 of stone) and 336 razed by kings.
+- **Private wars:** 1,364, of which 286 were stopped by the king, 102 won fees and 10 won a whole province (the rest ended in truces).
+- **Custom:** made grants hereditary in 56 realms.
+- **Tenure at the end:** 61% appointed, 20% service, 15% hereditary (69/21/10 before).
+- **Unchanged:** risings fought as wars (868 against 834 before), people under states (3.4% in 2500–2000 BCE, 5.6% in 1500–1000 BCE) and speed.
+
+The batch checks, in every run:
+
+- at least 300 fees, with knights raising 10–70% of the lords' men;
+- at least 100 castles built and 10 razed;
+- at least 100 private wars, with 10 or more stopped by the king and 10 or more won;
+- custom adopted in at least 3 realms.
+
+**What changed in tuning.**
+
+- **Fees.** Fees were first whole cells, but most provinces are only one or two cells, so almost none were granted. They are now tenths of a cell.
+- **Castles.** Castles first raised a lord's chance of breaking away (40%, then 20% per level) and of rising when revoked or razed. That held people under states in 2500–2000 BCE to 2.7–2.9%, below the 3% floor, in three 8-seed batches. Turning off fees or private war did not restore it; turning off castles did (3.9%). Castles now only make the razing rising likelier, and only for lords with loyalty under 0.4.
+- **Custom.** Custom first moved 2% a year toward the hereditary share, which made 22% of provinces hereditary. Its pace and effects were halved.
+- **Whole provinces.** At first no private war ever ended with a whole province taken, so those rules were loosened.
+
+Save version 22.
+
 **Fixes found along the way.** A peace could cite a battle of another war between the same two realms fought later in the year. It now cites only what came before it. A company hired later in the year than a month's fighting no longer takes part in that month.
 
 Known gaps:

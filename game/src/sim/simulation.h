@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 21;
+constexpr uint32_t kSaveVersion = 22;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -229,7 +229,7 @@ static_assert(sizeof(Tribe) == 24, "Tribe must stay 24 bytes with no padding");
 // A province (provinces.cpp): a town of a kingdom or state other than its capital, and the land nearest it; held by a
 // governor the crown appoints, a man granted it for his service, or a family by right of birth. Saved raw.
 enum Tenure : uint8_t { TEN_APPOINTED = 0, TEN_SERVICE = 1, TEN_HEREDITARY = 2 };
-struct Province {           // 48 bytes
+struct Province {           // 64 bytes
     uint32_t polity = 0;            // realm + 1 (0: no longer a province)
     uint32_t town = 0;              // settlement: its seat
     uint32_t holder = 0;            // figure + 1
@@ -244,8 +244,44 @@ struct Province {           // 48 bytes
     uint8_t tenure = TEN_APPOINTED;
     uint8_t heirs = 0;              // how many times in a row it has passed from father to son
     uint16_t pad = 0;
+    // Stage 3 (feudal.cpp): the holder's own purse, the knights his fees raise, and his private war.
+    float purse = 0;                // what he has laid by (castles and private wars are paid from it)
+    float knights = 0;              // men raised by the knights' fees in his province
+    uint32_t war = 0;               // private war + 1 he is fighting (0 none)
+    uint16_t fees = 0;              // knights' fees in his province
+    uint16_t pad2 = 0;
 };
-static_assert(sizeof(Province) == 48, "Province must stay 48 bytes with no padding");
+static_assert(sizeof(Province) == 64, "Province must stay 64 bytes with no padding");
+// A knight's fee (feudal.cpp): a share of a cell's land (a tenth) granted by a province's holder to a knight, who keeps
+// half of what it pays and raises men with it for his lord. A fee taken in a private war serves its new lord while its
+// land stays in the old one's province.
+struct Fee {                // 24 bytes, saved raw
+    uint32_t cell = 0;
+    uint32_t province = 0;          // province + 1 the knight serves (0: the fee is gone)
+    uint32_t lord = 0;              // the house (organization + 1) of the lord who granted it, 0 a man of no house
+    int32_t since = 0;
+    float share = 0;                // of its cell's land
+    float men = 0;                  // knights and their followers it raised last year
+};
+static_assert(sizeof(Fee) == 24, "Fee must stay 24 bytes with no padding");
+constexpr float kFeeSize = 0.1f, kMaxEnfeoffed = 0.6f;   // a fee's share of a cell; at most this much of a cell in fees
+// A private war (feudal.cpp): two holders of neighbouring provinces of one realm fight it out among themselves.
+struct PrivateWar {         // 48 bytes, saved raw
+    uint32_t polity = 0;            // realm + 1
+    uint32_t prov[2] = {};          // provinces + 1: who began it, who was attacked
+    uint32_t holder[2] = {};        // figures + 1 who began it
+    int32_t started = 0, ended = 0; // ended: kAlive while it goes on
+    float dead = 0;                 // killed in it, fighting and in the ravaging
+    float score = 0;                // battles won by the first side less those won by the second
+    uint32_t cause = 0;             // event + 1 of its beginning
+    uint32_t battles = 0;
+    uint8_t result = 0;             // PWR_
+    uint8_t fell = 0;               // bit 1: the first side's holder fell, 2: the second's
+    uint16_t pad = 0;
+};
+static_assert(sizeof(PrivateWar) == 48, "PrivateWar must stay 48 bytes with no padding");
+enum PrivateWarResult : uint8_t { PWR_TRUCE = 0, PWR_CROWN_PEACE = 1, PWR_FEES_TAKEN = 2, PWR_PROVINCE_TAKEN = 3, PWR_OVERTAKEN = 4 };
+constexpr float kFeeShare = 0.5f;   // what a knight keeps of his fee's revenue (and raises men with)
 constexpr float kKeptShare[3] = {0.15f, 0.45f, 0.6f};   // what a holder keeps of his province's revenue, by tenure
 constexpr float kMercPay = 0.6f;            // a year's pay for one man (a levy costs a realm about 0.25-0.5 a year in the field)
 // Trade (trade.cpp): every town is a market; goods move between neighbouring markets toward higher prices.
@@ -429,6 +465,10 @@ struct SimState {
     std::vector<Tribe> tribes;                        // tribes, living and dead (tribes.cpp)
     std::vector<Province> provinces;                  // provinces, living and dead (provinces.cpp)
     std::vector<uint32_t> cell_province;              // per cell: province + 1 (0: a capital's domain, or no realm's)
+    std::vector<Fee> fees;                            // knights' fees, living and dead (feudal.cpp)
+    std::vector<PrivateWar> private_wars;             // private wars between holders (feudal.cpp)
+    std::vector<uint8_t> cell_castle;                 // per cell: 0 none, 1 a timber castle, 2 a stone keep
+    std::vector<float> feudal_custom;                 // per polity: how far custom makes grants pass father to son (0..1)
     std::vector<float> market_through;                // per settlement: trade through its market last year (value)
     std::vector<uint8_t> region_goods;                // per region: goods that have reached it (bit per tracked good)
     std::vector<int32_t> region_hub;                  // per region: its chief market (settlement), -1 none
@@ -583,6 +623,11 @@ private:
     void make_hereditary(uint32_t k, uint32_t cause);
     bool province_breaks_away(uint32_t k, uint32_t cause, int32_t yr);   // its holder makes himself a king
     std::vector<float> levies_;                            // per polity: men raised by loyal holders last year
+    // Stage 3 (feudal.cpp): knights' fees, castles, private war, and the custom that makes fiefs hereditary.
+    void feudal_year(int32_t yr);
+    float custom(uint32_t p) const { return p < state_.feudal_custom.size() ? state_.feudal_custom[p] : 0.0f; }
+    void end_private_war(uint32_t w, uint8_t result, int32_t yr, float cells);
+    std::vector<float> cell_fees_;                         // per cell: share of its land in fees (rebuilt by feudal_year)
     std::vector<float> cell_bond_;         // per cell: enslaved people (build_cell_people)
     void confederation_year(int32_t yr);   // herding clans unite under a war leader (polity.cpp)
     bool nomad(uint32_t p) const { return state_.polities[p].flags & PF_NOMAD; }

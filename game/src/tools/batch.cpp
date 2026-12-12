@@ -103,7 +103,9 @@ int main(int argc, char** argv) {
         merc_hires(seeds, 0), merc_men(seeds, 0), merc_desert(seeds, 0), merc_switch(seeds, 0), merc_seize(seeds, 0), merc_ravage(seeds, 0),
         merc_life(seeds, 0), move_flight(seeds, -1), move_free(seeds, -1), horde_splits(seeds, 0), new_hordes(seeds, 0), tribe_leaves(seeds, 0),
         tribe_joins(seeds, 0), tribes_per(seeds, 0), prov_app(seeds, -1), prov_svc(seeds, -1), prov_her(seeds, -1), fiefs_made(seeds, 0),
-        fiefs_revoked(seeds, 0), lands_granted(seeds, 0), client_kings(seeds, 0), clients_annexed(seeds, 0);
+        fiefs_revoked(seeds, 0), lands_granted(seeds, 0), client_kings(seeds, 0), clients_annexed(seeds, 0),
+        pw_begun(seeds, 0), pw_crown(seeds, 0), pw_fees(seeds, 0), pw_prov(seeds, 0), castles_built(seeds, 0), keeps_built(seeds, 0),
+        castles_razed(seeds, 0), custom_made(seeds, 0), fees_granted(seeds, 0), knight_share(seeds, -1);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -443,6 +445,33 @@ int main(int argc, char** argv) {
                             lands_granted[k] = lg;
                             client_kings[k] = ck;
                             clients_annexed[k] = ca;
+                        }
+                        {   // Knights' fees, castles, private war, custom.
+                            double b = 0, cp = 0, fe = 0, pv = 0, cb = 0, kb = 0, cr = 0, cm = 0, kn = 0, lv = 0;
+                            for (const Event& e : st.events) {
+                                if (e.type == EV_PRIVATE_WAR) b += 1;
+                                if (e.type == EV_PRIVATE_WAR_ENDS) {
+                                    const int r = e.flags & 7;
+                                    cp += r == PWR_CROWN_PEACE;
+                                    fe += r == PWR_FEES_TAKEN;
+                                    pv += r == PWR_PROVINCE_TAKEN;
+                                }
+                                if (e.type == EV_CASTLE_BUILT) { cb += 1; kb += e.amount >= 2; }
+                                if (e.type == EV_CASTLE_RAZED) cr += 1;
+                                if (e.type == EV_FEUDAL_CUSTOM && !(e.flags & 1)) cm += 1;
+                            }
+                            for (const Province& pr : st.provinces)
+                                if (pr.polity && pr.tenure != TEN_APPOINTED) { kn += pr.knights; lv += pr.levy; }
+                            pw_begun[k] = b;
+                            pw_crown[k] = cp;
+                            pw_fees[k] = fe;
+                            pw_prov[k] = pv;
+                            castles_built[k] = cb;
+                            keeps_built[k] = kb;
+                            castles_razed[k] = cr;
+                            custom_made[k] = cm;
+                            fees_granted[k] = double(st.fees.size());
+                            knight_share[k] = lv > 0 ? kn / lv : -1;
                         }
                         slave_revolts[k] = rv;
                         freed_realms[k] = fr;
@@ -813,6 +842,23 @@ int main(int argc, char** argv) {
                 check(quantile(fiefs_made, 0) >= 20 && quantile(fiefs_revoked, 0) >= 5,
                       "grants harden into fiefs, and strong rulers take some back, in every run", quantile(fiefs_made, 0));
                 check(quantile(client_kings, 0) >= 1, "some conquerors keep the beaten king as a client, in every run", quantile(client_kings, 0));
+            }
+        }
+        {   // Knights' fees, castles, private war, custom.
+            std::printf("       feudalism: %.0f knights' fees granted; knights raise %.0f%% of the lords' men at the end; %.0f castles built (%.0f "
+                        "of stone), %.0f razed by kings; %.0f private wars (%.0f stopped by the king, %.0f won fees, %.0f won a whole "
+                        "province); custom made grants hereditary in %.0f realms (medians)\n",
+                        quantile(fees_granted, 0.5), 100 * quantile(knight_share, 0.5), quantile(castles_built, 0.5), quantile(keeps_built, 0.5),
+                        quantile(castles_razed, 0.5), quantile(pw_begun, 0.5), quantile(pw_crown, 0.5), quantile(pw_fees, 0.5), quantile(pw_prov, 0.5),
+                        quantile(custom_made, 0.5));
+            if (years >= 9000) {
+                check(quantile(fees_granted, 0) >= 300 && quantile(knight_share, 0.5) >= 0.1 && quantile(knight_share, 0.5) <= 0.7,
+                      "lords grant land to knights, who raise a good part of their men (10-70%), in every run", quantile(fees_granted, 0));
+                check(quantile(castles_built, 0) >= 100 && quantile(castles_razed, 0) >= 10,
+                      "lords raise castles in troubled times, and strong kings pull some down, in every run", quantile(castles_built, 0));
+                check(quantile(pw_begun, 0) >= 100 && quantile(pw_crown, 0) >= 10 && quantile(pw_fees, 0) >= 10,
+                      "lords make private war under weak kings; some are stopped, some won, in every run", quantile(pw_begun, 0));
+                check(quantile(custom_made, 0) >= 3, "custom makes grants hereditary in some realms, in every run", quantile(custom_made, 0));
             }
         }
         {   // Mercenary companies.

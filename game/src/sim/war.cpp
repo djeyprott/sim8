@@ -985,8 +985,9 @@ void Simulation::raid_month(uint32_t wi, int month, int32_t yr) {
                         const float st = G.stores[g] * 0.4f;
                         G.stores[g] -= st;
                         loot += st;
-                        const float tk = std::min(G.pop[g] * take, std::max(0.0f, can_carry - taken));
-                        const float kl = G.pop[g] * kill;
+                        const float shelter = G.cell[g] < state_.cell_castle.size() && state_.cell_castle[G.cell[g]] ? 0.5f : 1.0f;   // (in the castle)
+                        const float tk = std::min(G.pop[g] * take * shelter, std::max(0.0f, can_carry - taken));
+                        const float kl = G.pop[g] * kill * shelter;
                         G.pop[g] = std::max(1.0f, G.pop[g] - tk - kl);
                         taken += tk;
                         killed += kl;

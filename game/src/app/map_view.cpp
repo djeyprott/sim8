@@ -379,9 +379,15 @@ void MapView::cell_colours(MapMode mode, const MapData& d, std::vector<uint32_t>
                 const uint32_t pk = c < d.province.size() ? d.province[c] : 0;
                 if (!o) col[c] = Rgb{0.30f, 0.30f, 0.28f};
                 else if (o - 1 < d.client.size() && d.client[o - 1]) col[c] = Rgb{0.55f, 0.35f, 0.70f};
+                else if (pk && pk - 1 < d.feud.size() && d.feud[pk - 1]) col[c] = Rgb{0.95f, 0.30f, 0.75f};
                 else if (pk && pk - 1 < d.tenure.size())
                     col[c] = d.tenure[pk - 1] == 0 ? Rgb{0.30f, 0.50f, 0.80f} : d.tenure[pk - 1] == 1 ? Rgb{0.90f, 0.65f, 0.20f} : Rgb{0.80f, 0.25f, 0.20f};
                 else col[c] = Rgb{0.85f, 0.80f, 0.45f};
+                if (o && c < d.fees.size() && d.fees[c] > 0) {   // knights' fees darken the land
+                    const float k = 1.0f - 0.8f * d.fees[c];
+                    col[c] = Rgb{col[c].r * k, col[c].g * k, col[c].b * k};
+                }
+                if (c < d.castle.size() && d.castle[c]) col[c] = d.castle[c] >= 2 ? Rgb{0.97f, 0.97f, 0.95f} : Rgb{0.72f, 0.72f, 0.68f};
                 break;
             }
             case MapMode::Tribes: {   // each tribe its own colour; herders of no tribe pale, others dim
@@ -621,6 +627,10 @@ Legend map_legend(MapMode mode, const MapData& d, const World& w, const NameBook
             sw({0.90f, 0.65f, 0.20f}, "provinces granted for service");
             sw({0.80f, 0.25f, 0.20f}, "provinces held by right of birth");
             sw({0.55f, 0.35f, 0.70f}, "client kingdoms");
+            sw({0.95f, 0.30f, 0.75f}, "provinces whose lords are at private war");
+            sw({0.40f, 0.20f, 0.15f}, "darker: land granted to knights as fees");
+            sw({0.72f, 0.72f, 0.68f}, "a castle of earth and timber");
+            sw({0.97f, 0.97f, 0.95f}, "a keep of stone");
             break;
         case MapMode::Tribes:
             L.title = "Tribes of the herders";

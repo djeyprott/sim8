@@ -142,7 +142,20 @@ enum EventType : uint16_t {
                               // ruler (figure), cell2 = its seat (settlement), cell... flags 1 = the holder rises against it
     EV_CLIENT_ANNEXED = 81,   // an overlord takes a client kingdom at a weak succession: culture2 = the overlord (polity),
                               // culture = the client (polity), amount = people
-    EV_TYPE_COUNT = 82,
+    EV_CASTLE_BUILT = 82,     // a holder raises a castle at his seat: culture2 = the realm (polity), cell = the builder (figure),
+                              // cell2 = the seat (settlement), amount = 1 timber, 2 stone, culture = his house + 1
+    EV_CASTLE_RAZED = 83,     // a strong ruler pulls down a holder's castle: culture2 = the realm (polity), cell = the ruler (figure),
+                              // cell2 = the seat (settlement), flags 1 = the holder rises rather than allow it
+    EV_PRIVATE_WAR = 84,      // two holders of one realm go to war with each other: culture2 = the realm (polity), cell = who began
+                              // it, cell2 = who was attacked (figures), culture = the private war, amount = seat of the first,
+                              // amount2 = seat of the second (settlements)
+    EV_PRIVATE_WAR_ENDS = 85, // culture2 = the realm, culture = the private war, cell, cell2 = the lords of the first and second
+                              // side (figures), amount = dead, amount2 = years, flags & 7 = PrivateWarResult, 8 = the second side
+                              // won, 16 / 32 = the first / second side's lord fell in it; spare = cells taken
+    EV_FEUDAL_CUSTOM = 86,    // flags 0: by custom, grants now pass from father to son in a realm; 1: its crown takes the custom
+                              // back. culture2 = the realm (polity), cell = the ruler (figure)
+    EV_KNIGHTS_ENFEOFFED = 87,// the lords of a realm parcel out their land to knights this year: culture2 = the realm, amount = fees
+    EV_TYPE_COUNT = 88,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

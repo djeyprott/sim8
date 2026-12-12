@@ -819,6 +819,7 @@ void Simulation::polity_year_core() {
     compute_polity_mods();   // what each realm's knowledge does for it this year
     territory_year();
     provinces_year(yr);   // provinces: their land, holders and tenure (provinces.cpp), before what they pay
+    feudal_year(yr);      // knights' fees, castles, private war, custom (feudal.cpp)
     economy_year(yr);
     trade_year(yr);   // (stage 1: goods move, but nothing depends on them yet)
     figures_year(yr);
@@ -951,6 +952,7 @@ void Simulation::economy_year(int32_t yr) {
     const PolityParams& P = pol_;
     const size_t np = state_.polities.size();
     std::vector<float> income(np, 0.0f), slaves(np, 0.0f), prov_rev(state_.provinces.size(), 0.0f);
+    std::vector<float> cell_rev(state_.fees.empty() ? 0 : w.n, 0.0f);   // (what each fee's land pays: feudal.cpp)
     for (uint32_t c = 0; c < w.n; ++c) {
         const uint32_t o = state_.cell_owner[c];
         if (!o || cell_tilled_[c] <= 0) continue;
@@ -963,6 +965,7 @@ void Simulation::economy_year(int32_t yr) {
         slaves[o - 1] += sl;
         if (c < state_.cell_province.size() && state_.cell_province[c])   // (what each province pays: provinces.cpp)
             prov_rev[state_.cell_province[c] - 1] += cell_tilled_[c] * float(P.income_rate) * tier + sl;
+        if (!cell_rev.empty()) cell_rev[c] = cell_tilled_[c] * float(P.income_rate) * tier + sl;
     }
     for (uint32_t p = 0; p < np; ++p) income[p] += slaves[p];
     state_.slave_income.assign(np, 0.0f);
@@ -970,16 +973,35 @@ void Simulation::economy_year(int32_t yr) {
     for (uint32_t p = 0; p < np; ++p) income[p] *= state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));   // harder taxes, more taken
     // The holders of provinces keep part of what their land pays, by their tenure; those who hold for service or by
     // birth raise men with it, who march for the king as far as their lords are loyal (provinces.cpp).
+    // Knights keep half of what their fees pay, and raise men with it for their lord (feudal.cpp): it comes out of what the
+    // fee's land pays its province (or the crown, in its domain). Lords at private war send the king no one.
     levies_.assign(np, 0.0f);
+    std::vector<float> to_knights(state_.provinces.size(), 0.0f);
+    for (Province& pr : state_.provinces) pr.knights = 0;
+    for (Fee& fe : state_.fees) {
+        if (!fe.province) continue;
+        Province& pr = state_.provinces[fe.province - 1];
+        if (!pr.polity) {   // (its province broke away this year)
+            fe.province = 0;
+            continue;
+        }
+        const uint32_t p = pr.polity - 1;
+        fe.men = kFeeShare * fe.share * cell_rev[fe.cell] * state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));
+        pr.knights += fe.men;
+        const uint32_t at = state_.cell_province[fe.cell];
+        if (at) to_knights[at - 1] += fe.men;
+        else income[p] -= fe.men;
+    }
     for (uint32_t k = 0; k < state_.provinces.size(); ++k) {
         Province& pr = state_.provinces[k];
         if (!pr.polity) continue;
         const uint32_t p = pr.polity - 1;
         pr.revenue = prov_rev[k] * state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));
-        pr.kept = pr.revenue * kKeptShare[pr.tenure];
-        income[p] -= pr.kept;
-        pr.levy = pr.tenure == TEN_APPOINTED ? 0.0f : 0.6f * pr.kept;
-        levies_[p] += pr.levy * std::clamp((pr.loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
+        pr.kept = std::max(0.0f, pr.revenue - to_knights[k]) * kKeptShare[pr.tenure];
+        income[p] -= pr.kept + to_knights[k];
+        pr.levy = (pr.tenure == TEN_APPOINTED ? 0.0f : 0.6f * pr.kept) + pr.knights;
+        pr.purse = 0.95f * pr.purse + (pr.tenure == TEN_APPOINTED ? 0.1f : 0.4f) * pr.kept;
+        if (!pr.war) levies_[p] += pr.levy * std::clamp((pr.loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
     }
     income_ = income;
     // Hunger in the land this year costs a ruler (unless they feed the hungry).

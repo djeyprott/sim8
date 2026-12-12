@@ -69,6 +69,12 @@ const char* event_type_name(uint16_t type) {
         case EV_LANDS_GRANTED: return "Lands granted";
         case EV_FIEF_REVOKED: return "Fief revoked";
         case EV_CLIENT_ANNEXED: return "Client annexed";
+        case EV_CASTLE_BUILT: return "Castle built";
+        case EV_CASTLE_RAZED: return "Castle razed";
+        case EV_PRIVATE_WAR: return "Private war";
+        case EV_PRIVATE_WAR_ENDS: return "Private war ends";
+        case EV_FEUDAL_CUSTOM: return "Feudal custom";
+        case EV_KNIGHTS_ENFEOFFED: return "Knights enfeoffed";
         case EV_PESTILENCE: return "Pestilence";
         case EV_TRIBUTE_ENDS: return "Tribute ends";
         case EV_BREAKAWAY: return "Breakaway";
@@ -464,6 +470,60 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_CLIENT_ANNEXED:
             std::snprintf(b, sizeof b, "Its client king dead, %s takes %s for itself (%.0f people)", pol(e.culture2).c_str(), pol(e.culture).c_str(),
                           e.amount);
+            break;
+        case EV_CASTLE_BUILT: {
+            const std::string seat = nb ? nb->settlement(e.cell2) : "his seat";
+            std::snprintf(b, sizeof b, "%s%s%s raises %s at %s, in %s", fig(e.cell).c_str(), e.culture ? " of " : "",
+                          e.culture ? org(e.culture - 1).c_str() : "", e.amount >= 2 ? "a keep of stone" : "a castle of earth and timber",
+                          seat.c_str(), pol(e.culture2).c_str());
+            break;
+        }
+        case EV_CASTLE_RAZED: {
+            const std::string seat = nb ? nb->settlement(e.cell2) : "a lord's seat";
+            std::snprintf(b, sizeof b, "%s orders the castle at %s pulled down%s", fig(e.cell).c_str(), seat.c_str(),
+                          e.flags & 1 ? ": its lord shuts the gates and rises against him" : ", and it is done");
+            break;
+        }
+        case EV_PRIVATE_WAR: {
+            const std::string a = nb ? nb->settlement(uint32_t(e.amount)) : "his seat", d = nb ? nb->settlement(uint32_t(e.amount2)) : "his";
+            std::snprintf(b, sizeof b, "%s, lord of %s, makes war on his neighbour %s, lord of %s, and the king of %s cannot stop it",
+                          fig(e.cell).c_str(), a.c_str(), fig(e.cell2).c_str(), d.c_str(), pol(e.culture2).c_str());
+            break;
+        }
+        case EV_PRIVATE_WAR_ENDS: {
+            const int res = e.flags & 7;
+            const bool second = e.flags & 8;
+            const std::string w = fig(second ? e.cell2 : e.cell), l = fig(second ? e.cell : e.cell2);
+            const std::string fell = (e.flags & 48) == 48 ? "; both lords fell in it"
+                                     : (e.flags & 16) ? "; " + fig(e.cell) + " fell in it"
+                                     : (e.flags & 32) ? "; " + fig(e.cell2) + " fell in it" : "";
+            char tail[160];
+            std::snprintf(tail, sizeof tail, " after %d years and %.0f dead%s", int(e.amount2), e.amount, fell.c_str());
+            if (res == 1)
+                std::snprintf(b, sizeof b, "The king of %s imposes his peace on %s and %s%s", pol(e.culture2).c_str(), fig(e.cell).c_str(),
+                              fig(e.cell2).c_str(), tail);
+            else if (res == 3)
+                std::snprintf(b, sizeof b, "%s wins his private war with %s and takes all his land, %d holdings, for a son of his house%s", w.c_str(),
+                              l.c_str(), int(e.spare), tail);
+            else if (res == 2)
+                std::snprintf(b, sizeof b, "%s wins his private war with %s and takes %d of his knights' fees%s", w.c_str(), l.c_str(), int(e.spare),
+                              tail);
+            else
+                std::snprintf(b, sizeof b, "%s and %s, worn out, make a truce in %s%s", fig(e.cell).c_str(), fig(e.cell2).c_str(),
+                              pol(e.culture2).c_str(), tail);
+            break;
+        }
+        case EV_FEUDAL_CUSTOM:
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "%s takes back what custom had given his lords: in %s, grants again pass to sons only at the king's "
+                              "pleasure", fig(e.cell).c_str(), pol(e.culture2).c_str());
+            else
+                std::snprintf(b, sizeof b, "In %s, custom now holds that a lord's land passes to his son, and %s cannot gainsay it",
+                              pol(e.culture2).c_str(), fig(e.cell).c_str());
+            break;
+        case EV_KNIGHTS_ENFEOFFED:
+            std::snprintf(b, sizeof b, "The lords of %s grant %d holdings of their land to knights, for their service in arms",
+                          pol(e.culture2).c_str(), int(e.amount));
             break;
         case EV_SLAVERY_RESTORED:
             std::snprintf(b, sizeof b, "%s makes slavery lawful again in %s", fig(e.cell).c_str(), pol(e.culture2).c_str());
