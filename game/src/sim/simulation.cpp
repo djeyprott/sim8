@@ -511,6 +511,8 @@ uint64_t Simulation::hash() const {
     h.vec(state_.private_wars);
     h.vec(state_.cell_castle);
     h.vec(state_.feudal_custom);
+    h.vec(state_.cell_serf);
+    h.vec(state_.serf_law);
     h.vec(state_.market_through);
     h.vec(state_.region_goods);
     h.vec(state_.region_hub);
@@ -612,6 +614,8 @@ void Simulation::save(const std::string& path) const {
     w.put("PWAR", state_.private_wars);
     w.put("CCST", state_.cell_castle);
     w.put("FCUS", state_.feudal_custom);
+    w.put("CSRF", state_.cell_serf);
+    w.put("SRFL", state_.serf_law);
     w.put("MTHR", state_.market_through);
     w.put("RGDS", state_.region_goods);
     w.put("RHUB", state_.region_hub);
@@ -716,6 +720,8 @@ void Simulation::load(const std::string& path) {
     s.private_wars = r.get<PrivateWar>("PWAR");
     s.cell_castle = r.get<uint8_t>("CCST");
     s.feudal_custom = r.get<float>("FCUS");
+    s.cell_serf = r.get<float>("CSRF");
+    s.serf_law = r.get<uint8_t>("SRFL");
     if (r.has("MTHR")) s.market_through = r.get<float>("MTHR");
     if (r.has("RGDS")) s.region_goods = r.get<uint8_t>("RGDS");
     if (r.has("RHUB")) s.region_hub = r.get<int32_t>("RHUB");

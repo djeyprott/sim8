@@ -155,7 +155,16 @@ enum EventType : uint16_t {
     EV_FEUDAL_CUSTOM = 86,    // flags 0: by custom, grants now pass from father to son in a realm; 1: its crown takes the custom
                               // back. culture2 = the realm (polity), cell = the ruler (figure)
     EV_KNIGHTS_ENFEOFFED = 87,// the lords of a realm parcel out their land to knights this year: culture2 = the realm, amount = fees
-    EV_TYPE_COUNT = 88,
+    EV_SERFDOM = 88,          // flags 0: most of a realm's farmers are now bound to the soil (40%); 1: few still are (under 15%).
+                              // culture2 = the realm (polity), cell = its ruler (figure), amount = serfs, amount2 = their share
+    EV_PEASANT_REVOLT = 89,   // serfs rise: culture2 = the realm, cell = where (cell), amount = dead, amount2 = rebels, flags 1 =
+                              // they win charters that loosen their bonds, cell2 = their lord + 1 if they killed him (figure)
+    EV_SERFS_FREED = 90,      // flags 0: a ruler frees the serfs of his realm; 1: a ruler lets the lords bind them again.
+                              // culture2 = the realm (polity), cell = the ruler (figure), amount = serfs freed
+    EV_SERFS_FLEE = 91,       // serfs run from their lords to a town or beyond the border: culture2 = the realm, cell = from,
+                              // cell2 = to (cells), amount = people
+    EV_SLAVES_SETTLED = 92,   // lords settle their slaves on plots as serfs: culture2 = the realm, amount = people
+    EV_TYPE_COUNT = 93,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

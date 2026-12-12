@@ -820,6 +820,7 @@ void Simulation::polity_year_core() {
     territory_year();
     provinces_year(yr);   // provinces: their land, holders and tenure (provinces.cpp), before what they pay
     feudal_year(yr);      // knights' fees, castles, private war, custom (feudal.cpp)
+    serfdom_year(yr);     // peasants bound to the soil (serfdom.cpp)
     economy_year(yr);
     trade_year(yr);   // (stage 1: goods move, but nothing depends on them yet)
     figures_year(yr);
@@ -963,9 +964,15 @@ void Simulation::economy_year(int32_t yr) {
         // workshops of the great families, which the realm shares in.
         const float sl = c < cell_bond_.size() && cell_bond_[c] > 0 ? cell_bond_[c] * float(P.income_rate) * kSlaveYield * tier : 0.0f;
         slaves[o - 1] += sl;
+        // Serfs work their lord's demesne on top of their dues (serfdom.cpp): their land yields its holder more.
+        const float sv = serf_share(c);
+        const float sd = sv > 0 ? sv * std::max(0.0f, cell_tilled_[c] - (c < cell_bond_.size() ? cell_bond_[c] : 0.0f)) *
+                                      float(P.income_rate) * kSerfYield * tier
+                                : 0.0f;
+        income[o - 1] += sd;
         if (c < state_.cell_province.size() && state_.cell_province[c])   // (what each province pays: provinces.cpp)
-            prov_rev[state_.cell_province[c] - 1] += cell_tilled_[c] * float(P.income_rate) * tier + sl;
-        if (!cell_rev.empty()) cell_rev[c] = cell_tilled_[c] * float(P.income_rate) * tier + sl;
+            prov_rev[state_.cell_province[c] - 1] += cell_tilled_[c] * float(P.income_rate) * tier + sl + sd;
+        if (!cell_rev.empty()) cell_rev[c] = cell_tilled_[c] * float(P.income_rate) * tier + sl + sd;
     }
     for (uint32_t p = 0; p < np; ++p) income[p] += slaves[p];
     state_.slave_income.assign(np, 0.0f);

@@ -164,6 +164,11 @@ void Simulation::slavery_year(int32_t yr) {
             const float sold = kDebtBondage * G.pop[g];
             const uint32_t why = G.last_famine[g] && state_.events[G.last_famine[g] - 1].year >= yr - 5 ? G.last_famine[g]
                                                                                                             : state_.climate_cause[c];
+            if (serf_share(c) >= 0.3f) {   // where lords hold the land, the hungry commend themselves to them as serfs instead
+                const float ff = std::max(1.0f, cell_tilled_[c] - cell_bond_[c]);
+                state_.cell_serf[c] = std::min(0.95f, state_.cell_serf[c] + sold / ff);
+                continue;
+            }
             G.pop[g] -= sold;
             enslave(c, uint32_t(g), sold, why);
             debt[o - 1] += sold;

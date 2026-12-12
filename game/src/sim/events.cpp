@@ -75,6 +75,11 @@ const char* event_type_name(uint16_t type) {
         case EV_PRIVATE_WAR_ENDS: return "Private war ends";
         case EV_FEUDAL_CUSTOM: return "Feudal custom";
         case EV_KNIGHTS_ENFEOFFED: return "Knights enfeoffed";
+        case EV_SERFDOM: return "Serfdom";
+        case EV_PEASANT_REVOLT: return "Peasant revolt";
+        case EV_SERFS_FREED: return "Serfs freed";
+        case EV_SERFS_FLEE: return "Serfs flee";
+        case EV_SLAVES_SETTLED: return "Slaves settled as serfs";
         case EV_PESTILENCE: return "Pestilence";
         case EV_TRIBUTE_ENDS: return "Tribute ends";
         case EV_BREAKAWAY: return "Breakaway";
@@ -524,6 +529,35 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_KNIGHTS_ENFEOFFED:
             std::snprintf(b, sizeof b, "The lords of %s grant %d holdings of their land to knights, for their service in arms",
                           pol(e.culture2).c_str(), int(e.amount));
+            break;
+        case EV_SERFDOM:
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "In %s, few peasants are still bound to their lords' land: %.0f%% of its farmers (%.0f people)",
+                              pol(e.culture2).c_str(), 100.0f * e.amount2, e.amount);
+            else
+                std::snprintf(b, sizeof b, "In %s, the peasants are bound to the soil: %.0f%% of its farmers (%.0f people) belong to their lords' "
+                              "land, owe them labour, and may not leave", pol(e.culture2).c_str(), 100.0f * e.amount2, e.amount);
+            break;
+        case EV_PEASANT_REVOLT:
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "%.0f serfs of %s rise against their lords%s and win charters of freedom for their villages (%.0f dead)",
+                              e.amount2, pol(e.culture2).c_str(), e.cell2 ? (", kill " + fig(e.cell2 - 1) + ",").c_str() : "", e.amount);
+            else
+                std::snprintf(b, sizeof b, "%.0f serfs of %s rise against their lords and are cut down by their knights (%.0f dead)", e.amount2,
+                              pol(e.culture2).c_str(), e.amount);
+            break;
+        case EV_SERFS_FREED:
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "%s lets the lords of %s bind their peasants to the land again", fig(e.cell).c_str(), pol(e.culture2).c_str());
+            else
+                std::snprintf(b, sizeof b, "%s frees the serfs of %s, %.0f people, against the will of its lords", fig(e.cell).c_str(),
+                              pol(e.culture2).c_str(), e.amount);
+            break;
+        case EV_SERFS_FLEE:
+            std::snprintf(b, sizeof b, "%.0f serfs run from their lords in %s, to a town or beyond the border", e.amount, pol(e.culture2).c_str());
+            break;
+        case EV_SLAVES_SETTLED:
+            std::snprintf(b, sizeof b, "The lords of %s settle %.0f of their slaves on plots of their own, as serfs", pol(e.culture2).c_str(), e.amount);
             break;
         case EV_SLAVERY_RESTORED:
             std::snprintf(b, sizeof b, "%s makes slavery lawful again in %s", fig(e.cell).c_str(), pol(e.culture2).c_str());

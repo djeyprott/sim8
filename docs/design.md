@@ -1916,6 +1916,56 @@ The batch checks, in every run:
 
 Save version 22.
 
+## Serfdom
+
+Stage 4 of internal structure (serfdom.cpp), run after fees and castles and before the economy. Serfdom is the share of each cell's free farmers who are bound to the soil. It is never decreed into being: it spreads where its causes meet and recedes where they fail.
+
+**What binds.** Each year a cell's share moves toward a target: 5% of the gap a year when rising, 2% when falling, because bonds once made loosen slowly. The target is lordship × (0.35 + 0.4 × danger + 0.5 × scarce hands) × (0.7 + 0.6 × custom), capped at 0.9.
+
+- **Lordship:** 1 for land held by birth, 0.7 for land granted for service, 0.2 under a governor and 0.15 in the crown's domain, plus the share of the cell in knights' fees.
+- **Danger:** the lord at private war 0.4, raiders lately 0.3, the realm at war 0.15, a crown with legitimacy under 0.4 0.3, a castle in the cell or at the seat 0.2, at most 1. Free men commend themselves to a lord for protection, as in the Carolingian centuries.
+- **Scarce hands:** (0.9 − people/capacity)/0.5, clamped to 0–1. Where land is plentiful and people few, lords bind the peasants they have (Domar's thesis; the second serfdom east of the Elbe). Where people crowd the land, free labour is cheap.
+- **Against it:** a town of 5,000 or more in the cell ×0.3 (town air makes free), a market ×0.85 (dues commuted to money), and a law of the realm forbidding it (then the share falls by 0.2 a year).
+
+**What it does.** Serfs work the demesne on top of their dues. Their lord's land yields 0.6 × a free farmer's dues more per serf, which goes to the province (and so to its holder's share and levy) or, in the domain, to the crown. Serfs cannot leave: a cell's farmers drift and migrate away only as far as they are free (×(1 − share)). The burden adds 0.25 × share to their stress.
+
+**Slaves into serfs, debtors into serfs.** Where a cell is 30% or more bound, its lords settle farming slaves on plots as serfs (the servi casati): 5% × share of such groups a year become free farmers counted among the cell's serfs. In such cells the hungry who would have sold themselves into slavery commend themselves to the lord instead, and the cell's serf share rises by as many.
+
+**Flight.** Each farming group in a bound cell may lose 5% × share of its people a year. The chance is 0.02 × share × (2 at war) × (1.5 − legitimacy) × (0.5 + stress). They go to a neighbouring town where few are bound, or else beyond the border.
+
+**Revolts.** Each year a realm's worst district is the cell with the most bound and hardest-pressed farmers, plus its bound neighbours. It rises with chance 0.01 × (bound/20,000, at most 2) × (0.3 + 2 × stress) × (1.2 − legitimacy) × (1.5 at war). A fifth of the bound rise.
+
+- **Win.** They win against the realm's army there and the lord's levy with chance rebels/(rebels + 3 × those men). Charters then cut the district's bonds to 40%, the realm loses 0.05 legitimacy, and 30% of the time they kill their lord.
+- **Lose.** Otherwise they are cut down: 20% of the rebels die, against 8% when they win.
+- **Causes.** The rising is caused by its people's stress (famine, ravaging) and by their lord's private war: the Jacquerie, the English rising of 1381.
+
+**Laws.** A ruler may free the serfs of his realm when serfs are at least 10% of its farmers and his legitimacy is at least 0.55. He must be compassionate and devout, or an ambitious reformer with the administration to rule without the lords (Russia, 1861). The chance is 0.003 a year (×2 if both) × (1 − custom). It costs legitimacy (0.3 × the serf share, at most 0.15), and every lord who holds by grant or birth loses 0.2 loyalty. A greedy ruler, where custom is above 0.4, may let the lords bind their peasants again (1% a year).
+
+**Events:** serfdom takes hold (a realm passes 30% bound, noted once until it falls under 10%), peasant revolt, serfs freed or bound again, serfs flee, slaves settled as serfs.
+
+**Map and inspector.** The Serfdom map mode shades each cell by its bound share. The inspector shows a cell's serf share, and a realm's serfs or its law against serfdom.
+
+**Calibration (8 seeds, 9,000 years, medians).** Per run:
+
+- **Serfs at the end:** 14% of the farmers of kingdoms and states. In seed 7, the most bound realms hold 25–40% of their farmers as serfs: around Lake Chad, the middle Niger, the lower Yangtze and Manchuria.
+- **Spread and revolt:** serfdom spread through 46 realms, and there were 212 peasant revolts (117 won charters).
+- **Laws:** serfs were freed by law in 12 realms.
+- **Slaves and flight:** 348,000 slaves were settled as serfs and 166,000 serfs fled.
+- **Effect on slavery:** slaves fell from 1.1% to 1.0% of the people of kingdoms and states, because lords settle them as serfs. That is just above the 1% floor of the slavery check.
+- **Unchanged:** people under states (3.6% in 2500–2000 BCE, 5.6% in 1500–1000 BCE), risings (897 against 868) and speed (an A/B on seed 7 gave 41 against 42 ms per simulated year; serfdom itself costs about 0.5 ms a year).
+
+The batch checks, in every run:
+
+- serfs are 3–60% of farmers at the end;
+- serfdom takes hold in at least 3 realms;
+- at least 20 peasant revolts;
+- some slaves are settled as serfs;
+- serfs are freed by law in the median run.
+
+**What changed in tuning.** The first target (lordship × (0.2 + 0.35 × danger + 0.4 × scarce hands) × (0.6 + 0.6 × custom), with a market ×0.7) bound only 7–9% of farmers, and no realm passed 30%. The weights were raised to those above.
+
+Save version 23.
+
 **Fixes found along the way.** A peace could cite a battle of another war between the same two realms fought later in the year. It now cites only what came before it. A company hired later in the year than a month's fighting no longer takes part in that month.
 
 Known gaps:

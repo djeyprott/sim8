@@ -26,10 +26,11 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 22;
+constexpr uint32_t kSaveVersion = 23;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
+constexpr float kSerfYield = 0.6f;          // what a serf's labour on the demesne yields his lord, beyond a free farmer's dues
 constexpr float kManumission = 0.003f;      // share of the enslaved freed each year by custom (more where masters are kind)
 constexpr float kConquestSlaves = 0.04f;    // share of a conquered realm's people its conqueror carries off (3x at its capital)
 constexpr float kDebtBondage = 0.01f;       // share of a hungry farming group (no stores left) that sells itself into bondage
@@ -460,6 +461,8 @@ struct SimState {
     std::vector<float> toll_income;                   // per polity: what it took in tolls last year
     // Slavery (slavery.cpp): per polity, whether its law allows it, and what its masters' slaves yield.
     std::vector<uint8_t> slave_law;                   // SLAW_ (0 lawful, 1 abolished)
+    std::vector<float> cell_serf;                     // per cell: share of its free farmers bound to the soil (serfdom.cpp)
+    std::vector<uint8_t> serf_law;                    // per polity: bit 1 serfdom abolished; bit 2 the chronicle has noted it widespread
     std::vector<float> slave_income;                  // per polity: income from enslaved labour last year
     std::vector<Company> companies;                   // mercenary companies, living and dead (mercenaries.cpp)
     std::vector<Tribe> tribes;                        // tribes, living and dead (tribes.cpp)
@@ -625,6 +628,8 @@ private:
     std::vector<float> levies_;                            // per polity: men raised by loyal holders last year
     // Stage 3 (feudal.cpp): knights' fees, castles, private war, and the custom that makes fiefs hereditary.
     void feudal_year(int32_t yr);
+    void serfdom_year(int32_t yr);                         // serfdom.cpp
+    float serf_share(uint32_t c) const { return c < state_.cell_serf.size() ? state_.cell_serf[c] : 0.0f; }
     float custom(uint32_t p) const { return p < state_.feudal_custom.size() ? state_.feudal_custom[p] : 0.0f; }
     void end_private_war(uint32_t w, uint8_t result, int32_t yr, float cells);
     std::vector<float> cell_fees_;                         // per cell: share of its land in fees (rebuilt by feudal_year)

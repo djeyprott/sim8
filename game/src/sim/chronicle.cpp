@@ -182,7 +182,18 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_FIGURE, e.cell2, "lord");
             break;
         case EV_KNIGHTS_ENFEOFFED:
+        case EV_SERFS_FLEE:
+        case EV_SLAVES_SETTLED:
             add(ET_POLITY, e.culture2, "realm");
+            break;
+        case EV_SERFDOM:
+        case EV_SERFS_FREED:
+            add(ET_POLITY, e.culture2, "realm");
+            add(ET_FIGURE, e.cell, "ruler");
+            break;
+        case EV_PEASANT_REVOLT:
+            add(ET_POLITY, e.culture2, "realm");
+            if (e.cell2) add(ET_FIGURE, e.cell2 - 1, "lord killed");
             break;
         case EV_MERC_RAVAGES:
             add(ET_ORG, e.culture2, "company");

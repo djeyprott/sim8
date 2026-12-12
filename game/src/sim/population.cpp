@@ -703,7 +703,9 @@ void Simulation::population_year() {
                 famine = float(P.famine_deaths) * residual;
             }
             const float crowd = share > 0 ? std::max(0.0f, p / share - 1.0f) : 1.0f;
-            G.stress[g] = 0.8f * G.stress[g] + 0.2f * std::clamp(6.0f * residual / p + crowd, 0.0f, 1.0f);
+            // (serfs bear their lord's labour dues on top: serfdom.cpp)
+            const float bound = !G.bond[g] && lv == LV_FARMING ? serf_share(c) : 0.0f;
+            G.stress[g] = 0.8f * G.stress[g] + 0.2f * std::clamp(6.0f * residual / p + crowd + 0.25f * bound, 0.0f, 1.0f);
             // Who is to blame: contributions decay with the stress; a shortfall under a drought or an eruption
             // is put down to it (and later to the famine it causes).
             for (int k = 0; k < 3; ++k) {
@@ -770,7 +772,7 @@ void Simulation::population_year() {
                 // Farmers seldom wander, but a crowded village sends its young to clear new fields nearby.
                 float drive = lv == LV_FARMING ? float(P.mobility) * restless * (0.05f + 1.5f * stress + 3.0f * crowding)
                                                : mobility * (0.15f + 1.5f * stress + 0.5f * crowding);
-                float m = p * std::min(drive, 0.3f) * W / (W + 0.5f);
+                float m = p * std::min(drive, 0.3f) * W / (W + 0.5f) * (1.0f - bound);   // (serfs may not leave their lord's land)
                 if (m >= 0.5f) {
                     float sent = 0;
                     for (int i = 0; i < nt; ++i) {
@@ -796,7 +798,7 @@ void Simulation::population_year() {
             if (!squeezed && stress > P.migration_stress && p > 100.0f) {
                 Rng rng(state_.seed, SYS_MIGRATION, g, yr);
                 const double lv_factor = (lv == LV_FARMING ? P.farm_mobility : lv == LV_HERDING ? 0.5 : 1.0) * double(restless);
-                if (rng.uniform() < P.migration_chance * lv_factor * (stress - P.migration_stress) / (1.0 - P.migration_stress)) {
+                if (rng.uniform() < P.migration_chance * lv_factor * (1.0 - bound) * (stress - P.migration_stress) / (1.0 - P.migration_stress)) {
                     float frac = float(0.25 + 0.25 * rng.uniform());
                     int steps = 2 + int(rng.below(5));
                     uint32_t cur = c, visited[8] = {c};

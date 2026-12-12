@@ -14,7 +14,7 @@
 namespace sim8 {
 
 enum class MapMode {
-    Terrain, Population, Polities, Technology, Cultures, Languages, Families, Livelihood, Crops, Food, Temperature, Precipitation, TempAnomaly, RainAnomaly, Fertility, Regions, Trade, Slavery, Tribes, Holdings, Count
+    Terrain, Population, Polities, Technology, Cultures, Languages, Families, Livelihood, Crops, Food, Temperature, Precipitation, TempAnomaly, RainAnomaly, Fertility, Regions, Trade, Slavery, Tribes, Holdings, Serfdom, Count
 };
 // A realm's colour on the Polities map (0..1).
 void realm_colour(uint32_t polity, float& r, float& g, float& b);
@@ -38,6 +38,8 @@ struct MapData {             // the per-cell values a map mode may need (a snaps
     std::vector<float> fees;                 // per cell: share of its land held by knights
     std::vector<uint8_t> castle;             // per cell: 0 none, 1 timber, 2 stone
     std::vector<uint8_t> feud;               // per province: 1 if its lord is at private war
+    std::vector<float> serf;                 // per cell: share of its free farmers bound to the soil
+    std::vector<float> farm;                 // per cell: free farmers
     std::vector<uint32_t> top_culture;       // largest culture per cell (0xFFFFFFFF = nobody)
     std::vector<uint8_t> livelihood;         // way of life of most people per cell (255 = nobody)
     std::vector<int8_t> staple;              // main crop (or herd animal) per cell, -1 none

@@ -75,6 +75,7 @@ struct Snapshot {
     std::vector<Fee> fees;
     std::vector<PrivateWar> private_wars;
     std::vector<float> feudal_custom;
+    std::vector<uint8_t> serf_law;
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
     std::vector<Relation> relations;
@@ -211,9 +212,11 @@ private:
         {
             std::vector<float> most(world_n_, 0.0f);
             s->map.bond.assign(world_n_, 0.0f);
+            s->map.farm.assign(world_n_, 0.0f);
             s->map.tribe.assign(world_n_, 0);
             std::vector<float> tribe_most(world_n_, 0.0f);
             for (const GroupRow& r : s->groups) {
+                if (!r.bond && r.livelihood == LV_FARMING) s->map.farm[r.cell] += r.pop;
                 if (r.bond) s->map.bond[r.cell] += r.pop;
                 else if (r.tribe && r.pop > tribe_most[r.cell] && r.tribe - 1 < st.tribes.size() &&
                          st.orgs[st.tribes[r.tribe - 1].org].ended == kAlive) {   // (read from the state: copied below)
@@ -258,6 +261,8 @@ private:
         s->fees = st.fees;
         s->private_wars = st.private_wars;
         s->feudal_custom = st.feudal_custom;
+        s->serf_law = st.serf_law;
+        s->map.serf = st.cell_serf;
         s->map.castle = st.cell_castle;
         s->map.fees.assign(st.cell_province.size(), 0.0f);
         for (const Fee& f : st.fees)
@@ -1415,6 +1420,8 @@ int main(int argc, char** argv) {
                         if (fs > 0) ImGui::Text("  %.0f%% of this land is held by knights as fees", 100.0f * fs);
                         const uint8_t cs = c < snap->map.castle.size() ? snap->map.castle[c] : 0;
                         if (cs) ImGui::Text("  %s stands here", cs >= 2 ? "A keep of stone" : "A castle of earth and timber");
+                        const float sv = c < snap->map.serf.size() ? snap->map.serf[c] : 0.0f;
+                        if (sv >= 0.01f) ImGui::Text("  %.0f%% of its farmers are serfs, bound to the soil", 100.0f * sv);
                     }
                     if (po.level >= 2 && !(po.flags & PF_NOMAD)) {
                         int ten[3] = {0, 0, 0};
@@ -1443,6 +1450,14 @@ int main(int argc, char** argv) {
                         ImGui::Text("  %.0f slaves (%.0f%% of its people); their labour yielded %.0f last year", held,
                                     100.0f * held / std::max(po.pop, 1.0f), pid < snap->slave_income.size() ? snap->slave_income[pid] : 0.0f);
                     else ImGui::TextUnformatted("  Slavery is lawful; no slaves are held");
+                    {   // Serfdom in the realm.
+                        double serfs = 0;
+                        for (uint32_t k = 0; k < snap->map.owner.size() && k < snap->map.serf.size() && k < snap->map.farm.size(); ++k)
+                            if (snap->map.owner[k] == pid + 1) serfs += snap->map.serf[k] * snap->map.farm[k];
+                        const bool freed = pid < snap->serf_law.size() && (snap->serf_law[pid] & 1);
+                        if (freed) ImGui::Text("  Serfdom is abolished here%s", serfs >= 1 ? " (some are still bound)" : "");
+                        else if (serfs >= 1) ImGui::Text("  %.0f serfs, bound to their lords' land", serfs);
+                    }
                     // A confederation's tribes: the largest few, with how they hold to its leader.
                     if (po.flags & PF_NOMAD) {
                         std::vector<uint32_t> tr;

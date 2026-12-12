@@ -31,6 +31,7 @@ const char* map_mode_name(MapMode m) {
         case MapMode::Slavery: return "Slavery";
         case MapMode::Tribes: return "Tribes";
         case MapMode::Holdings: return "Holdings";
+        case MapMode::Serfdom: return "Serfdom";
         default: return "?";
     }
 }
@@ -111,6 +112,7 @@ const Rgb pop_stops[] = {{0.20f, 0.18f, 0.35f}, {0.40f, 0.25f, 0.50f}, {0.80f, 0
 const Rgb fert_stops[] = {{0.85f, 0.80f, 0.65f}, {0.70f, 0.80f, 0.40f}, {0.10f, 0.45f, 0.15f}};
 const Rgb lv_col[] = {{0.55f, 0.45f, 0.30f}, {0.30f, 0.58f, 0.66f}, {0.90f, 0.78f, 0.25f}, {0.88f, 0.45f, 0.22f}};
 const Rgb kNobody = {0.32f, 0.32f, 0.30f};
+const Rgb serf_stops[] = {{0.80f, 0.80f, 0.55f}, {0.62f, 0.62f, 0.30f}, {0.45f, 0.35f, 0.18f}, {0.25f, 0.15f, 0.08f}};
 const Rgb slave_stops[] = {{0.85f, 0.75f, 0.55f}, {0.88f, 0.50f, 0.25f}, {0.75f, 0.20f, 0.15f}, {0.40f, 0.05f, 0.10f}};
 const Rgb kOtherLife = {0.42f, 0.40f, 0.36f};
 // Fixed, distinct colours for the crops and herds people live on; anything else gets a hashed colour.
@@ -372,6 +374,12 @@ void MapView::cell_colours(MapMode mode, const MapData& d, std::vector<uint32_t>
                 const float p = c < d.pop.size() ? d.pop[c] : 0.0f;
                 const float s = p > 0 && c < d.bond.size() ? d.bond[c] / p : 0.0f;
                 col[c] = p <= 0 ? kNobody : s <= 0.005f ? Rgb{0.42f, 0.42f, 0.40f} : ramp(slave_stops, 4, std::min(1.0f, s / 0.5f));
+                break;
+            }
+            case MapMode::Serfdom: {   // the share of a cell's free farmers bound to the soil
+                const float p = c < d.pop.size() ? d.pop[c] : 0.0f;
+                const float s = c < d.serf.size() ? d.serf[c] : 0.0f;
+                col[c] = p <= 0 ? kNobody : s <= 0.01f ? Rgb{0.42f, 0.42f, 0.40f} : ramp(serf_stops, 4, std::min(1.0f, s / 0.8f));
                 break;
             }
             case MapMode::Holdings: {   // how the land is held: the crown's domain, governors, grants, fiefs; client kingdoms
@@ -637,6 +645,12 @@ Legend map_legend(MapMode mode, const MapData& d, const World& w, const NameBook
             sw({0.55f, 0.53f, 0.48f}, "herders of no tribe");
             sw({0.30f, 0.30f, 0.28f}, "others");
             L.note = "Each colour is one tribe. Herders join tribes in a confederation's land; a tribe outlives its confederation.";
+            break;
+        case MapMode::Serfdom:
+            L.title = "Share of the farmers bound to the soil as serfs";
+            grad(serf_stops, 4, {"a few", "", "", "four in five"});
+            sw({0.42f, 0.42f, 0.40f}, "none: free peasants");
+            L.note = "Serfdom spreads where lords hold the land, danger drives free men to them, and hands are scarce; towns and markets loosen it.";
             break;
         case MapMode::Slavery:
             L.title = "Share of the people held as slaves";

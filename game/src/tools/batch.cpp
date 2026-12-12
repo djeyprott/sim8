@@ -105,7 +105,9 @@ int main(int argc, char** argv) {
         tribe_joins(seeds, 0), tribes_per(seeds, 0), prov_app(seeds, -1), prov_svc(seeds, -1), prov_her(seeds, -1), fiefs_made(seeds, 0),
         fiefs_revoked(seeds, 0), lands_granted(seeds, 0), client_kings(seeds, 0), clients_annexed(seeds, 0),
         pw_begun(seeds, 0), pw_crown(seeds, 0), pw_fees(seeds, 0), pw_prov(seeds, 0), castles_built(seeds, 0), keeps_built(seeds, 0),
-        castles_razed(seeds, 0), custom_made(seeds, 0), fees_granted(seeds, 0), knight_share(seeds, -1);
+        castles_razed(seeds, 0), custom_made(seeds, 0), fees_granted(seeds, 0), knight_share(seeds, -1),
+        serf_share(seeds, -1), serf_realms(seeds, 0), peasant_revolts(seeds, 0), peasant_won(seeds, 0), serfs_freed(seeds, 0),
+        slaves_settled(seeds, 0), serfs_fled(seeds, 0);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -472,6 +474,34 @@ int main(int argc, char** argv) {
                             custom_made[k] = cm;
                             fees_granted[k] = double(st.fees.size());
                             knight_share[k] = lv > 0 ? kn / lv : -1;
+                        }
+                        {   // Serfdom.
+                            double rv = 0, won = 0, fr = 0, se = 0, fl = 0, sr = 0;
+                            for (const Event& e : st.events) {
+                                if (e.type == EV_PEASANT_REVOLT) { rv += 1; won += e.flags & 1; }
+                                if (e.type == EV_SERFS_FREED && !(e.flags & 1)) fr += 1;
+                                if (e.type == EV_SLAVES_SETTLED) se += e.amount;
+                                if (e.type == EV_SERFS_FLEE) fl += e.amount;
+                                if (e.type == EV_SERFDOM && !(e.flags & 1)) sr += 1;
+                            }
+                            const Groups& GG = st.groups;
+                            std::vector<double> farm(st.cell_owner.size(), 0.0);
+                            for (size_t g = 0; g < GG.slots(); ++g)
+                                if (GG.pop[g] > 0 && !GG.bond[g] && GG.livelihood[g] == LV_FARMING) farm[GG.cell[g]] += GG.pop[g];
+                            double fa = 0, sv = 0;
+                            for (uint32_t c = 0; c < farm.size(); ++c) {
+                                const uint32_t o = st.cell_owner[c];
+                                if (!o || st.polities[o - 1].level < 2 || (st.polities[o - 1].flags & PF_NOMAD)) continue;
+                                fa += farm[c];
+                                sv += (c < st.cell_serf.size() ? st.cell_serf[c] : 0.0f) * farm[c];
+                            }
+                            serf_share[k] = fa > 0 ? sv / fa : -1;
+                            serf_realms[k] = sr;
+                            peasant_revolts[k] = rv;
+                            peasant_won[k] = won;
+                            serfs_freed[k] = fr;
+                            slaves_settled[k] = se;
+                            serfs_fled[k] = fl;
                         }
                         slave_revolts[k] = rv;
                         freed_realms[k] = fr;
@@ -859,6 +889,21 @@ int main(int argc, char** argv) {
                 check(quantile(pw_begun, 0) >= 100 && quantile(pw_crown, 0) >= 10 && quantile(pw_fees, 0) >= 10,
                       "lords make private war under weak kings; some are stopped, some won, in every run", quantile(pw_begun, 0));
                 check(quantile(custom_made, 0) >= 3, "custom makes grants hereditary in some realms, in every run", quantile(custom_made, 0));
+            }
+        }
+        {   // Serfdom.
+            std::printf("       serfdom: %.0f%% of the farmers of kingdoms and states are serfs at the end; serfdom spread through %.0f "
+                        "realms; %.0f peasant revolts (%.0f won charters); serfs freed by law in %.0f realms; %.0f slaves settled as serfs, "
+                        "%.0f serfs fled (medians)\n",
+                        100 * quantile(serf_share, 0.5), quantile(serf_realms, 0.5), quantile(peasant_revolts, 0.5), quantile(peasant_won, 0.5),
+                        quantile(serfs_freed, 0.5), quantile(slaves_settled, 0.5), quantile(serfs_fled, 0.5));
+            if (years >= 9000) {
+                check(quantile(serf_share, 0) >= 0.03 && quantile(serf_share, 1) <= 0.6,
+                      "some, not most, of the farmers of kingdoms and states are serfs at the end (3-60%), in every run", quantile(serf_share, 0.5));
+                check(quantile(serf_realms, 0) >= 3 && quantile(peasant_revolts, 0) >= 20,
+                      "serfdom takes hold of some realms, and serfs rise against their lords, in every run", quantile(peasant_revolts, 0));
+                check(quantile(slaves_settled, 0) > 0 && quantile(serfs_freed, 0.5) >= 1,
+                      "lords settle slaves as serfs in every run, and rulers free the serfs in most", quantile(serfs_freed, 0.5));
             }
         }
         {   // Mercenary companies.
