@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 23;
+constexpr uint32_t kSaveVersion = 24;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -281,6 +281,35 @@ struct PrivateWar {         // 48 bytes, saved raw
     uint16_t pad = 0;
 };
 static_assert(sizeof(PrivateWar) == 48, "PrivateWar must stay 48 bytes with no padding");
+// A disease (epidemics.cpp): born of dense farming peoples' animals, or of the rodents of the dry lands (a plague).
+struct Disease {            // 48 bytes, saved raw
+    uint32_t origin = 0;            // cell where it was born (a plague's homeland, where it breaks out again)
+    int32_t emerged = 0, last_seen = 0;
+    float lethality = 0;            // share of the sick who die, among a people who have never met it
+    float spread = 0;               // how readily it passes to the next cell
+    float ccs = 0;                  // people (a cell and its neighbours) it needs to stay endemic
+    float waning = 0;               // share of immunity lost each year (new generations)
+    float dead = 0;                 // all it has killed
+    uint32_t cause = 0;             // event + 1 of its birth
+    uint32_t wave = 0;              // outbreak + 1 raging now (0 none)
+    uint32_t host = 0;              // the animal it came from (species bit + 1; 0 none)
+    uint8_t slot = 0;               // its bit in the cell masks
+    uint8_t plague = 0;             // 1 carried by fleas and rats along trade; never endemic among people
+    uint8_t name = 0;               // disease_names.h
+    uint8_t gone = 0;               // 1: died out (its slot is free)
+};
+static_assert(sizeof(Disease) == 48, "Disease must stay 48 bytes with no padding");
+struct Outbreak {           // 32 bytes, saved raw: a wave of a disease, from when it kills many to when it dies down
+    uint32_t disease = 0;
+    int32_t started = 0, ended = 0;
+    float dead = 0;
+    uint32_t origin = 0;            // cell where it killed most in its first year
+    uint32_t cause = 0;             // event + 1 of its beginning
+    uint32_t years = 0;
+    uint32_t pad = 0;
+};
+static_assert(sizeof(Outbreak) == 32, "Outbreak must stay 32 bytes with no padding");
+constexpr int32_t kNoSickness = INT32_MIN;
 enum PrivateWarResult : uint8_t { PWR_TRUCE = 0, PWR_CROWN_PEACE = 1, PWR_FEES_TAKEN = 2, PWR_PROVINCE_TAKEN = 3, PWR_OVERTAKEN = 4 };
 constexpr float kFeeShare = 0.5f;   // what a knight keeps of his fee's revenue (and raises men with)
 constexpr float kKeptShare[3] = {0.15f, 0.45f, 0.6f};   // what a holder keeps of his province's revenue, by tenure
@@ -462,6 +491,12 @@ struct SimState {
     // Slavery (slavery.cpp): per polity, whether its law allows it, and what its masters' slaves yield.
     std::vector<uint8_t> slave_law;                   // SLAW_ (0 lawful, 1 abolished)
     std::vector<float> cell_serf;                     // per cell: share of its free farmers bound to the soil (serfdom.cpp)
+    std::vector<Disease> diseases;                    // epidemics.cpp
+    std::vector<Outbreak> outbreaks;
+    std::vector<uint32_t> disease_slot;               // 64: the disease + 1 using each bit of the cell masks
+    std::vector<uint64_t> cell_exposed, cell_endemic, cell_infected;   // per cell: masks of diseases (epidemics.cpp)
+    std::vector<uint64_t> cell_met;                   // per cell: diseases its people have ever met (no longer virgin soil)
+    std::vector<int32_t> cell_sick_year;              // per cell: last year a disease raged there
     std::vector<uint8_t> serf_law;                    // per polity: bit 1 serfdom abolished; bit 2 the chronicle has noted it widespread
     std::vector<float> slave_income;                  // per polity: income from enslaved labour last year
     std::vector<Company> companies;                   // mercenary companies, living and dead (mercenaries.cpp)
@@ -629,6 +664,7 @@ private:
     // Stage 3 (feudal.cpp): knights' fees, castles, private war, and the custom that makes fiefs hereditary.
     void feudal_year(int32_t yr);
     void serfdom_year(int32_t yr);                         // serfdom.cpp
+    void epidemic_year(int32_t yr);                        // epidemics.cpp
     float serf_share(uint32_t c) const { return c < state_.cell_serf.size() ? state_.cell_serf[c] : 0.0f; }
     float custom(uint32_t p) const { return p < state_.feudal_custom.size() ? state_.feudal_custom[p] : 0.0f; }
     void end_private_war(uint32_t w, uint8_t result, int32_t yr, float cells);

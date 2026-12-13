@@ -1929,7 +1929,7 @@ Stage 4 of internal structure (serfdom.cpp), run after fees and castles and befo
 
 **What it does.** Serfs work the demesne on top of their dues. Their lord's land yields 0.6 × a free farmer's dues more per serf, which goes to the province (and so to its holder's share and levy) or, in the domain, to the crown. Serfs cannot leave: a cell's farmers drift and migrate away only as far as they are free (×(1 − share)). The burden adds 0.25 × share to their stress.
 
-**Slaves into serfs, debtors into serfs.** Where a cell is 30% or more bound, its lords settle farming slaves on plots as serfs (the servi casati): 5% × share of such groups a year become free farmers counted among the cell's serfs. In such cells the hungry who would have sold themselves into slavery commend themselves to the lord instead, and the cell's serf share rises by as many.
+**Slaves into serfs, debtors into serfs.** Where a cell is 40% or more bound, its lords settle farming slaves on plots as serfs (the servi casati): 2.5% × share of such groups a year (halved, and from 30%, when epidemics came in, to keep slavery above its 1% floor) become free farmers counted among the cell's serfs. In such cells the hungry who would have sold themselves into slavery commend themselves to the lord instead, and the cell's serf share rises by as many.
 
 **Flight.** Each farming group in a bound cell may lose 5% × share of its people a year. The chance is 0.02 × share × (2 at war) × (1.5 − legitimacy) × (0.5 + stress). They go to a neighbouring town where few are bound, or else beyond the border.
 
@@ -1963,6 +1963,75 @@ The batch checks, in every run:
 - serfs are freed by law in the median run.
 
 **What changed in tuning.** The first target (lordship × (0.2 + 0.35 × danger + 0.4 × scarce hands) × (0.6 + 0.6 × custom), with a market ×0.7) bound only 7–9% of farmers, and no realm passed 30%. The weights were raised to those above.
+
+## Epidemics
+
+epidemics.cpp runs each year after trade and before the court. Up to 64 diseases are alive at once. Each cell keeps four masks of them: raging there this year, met recently (immune for now), ever met (no longer virgin soil), and endemic.
+
+**Birth.**
+
+- **Crowd diseases** pass from herds and flocks to dense farming peoples, the poxes and measles-like fevers. Each year a new one is born with chance 5×10⁻⁶ × Σ over farming cells of 10,000 or more of (people/20,000)² × (kinds of livestock, at most 4)/4, in a cell picked by that weight. It kills 6–22% of those it strikes in a people that has never met it (half of a cell falls sick in a wave). It spreads with 0.25–0.6 strength, and needs 30,000–200,000 people in a cell and its neighbours to stay endemic (its critical community size). Immunity is lost at 2–4% a year as new generations grow up.
+- **Plagues** come out of the wild rodents of the dry lands, in cells with under 500 mm of rain, between 0 and 22 °C, with a market. The chance is 10⁻⁶ × Σ people/10,000. A plague kills 20–40% of the sick (40% fall sick), spreads weakly overland (0.3×) but readily along trade, and is never endemic among people. It breaks out of its homeland again at 1% a year when none is raging.
+- **Names.** Each is named by its symptoms, from "the red pox" to "the black death".
+
+**Spread.**
+
+- **Neighbours.** A raging disease reaches each neighbouring cell with chance spread × min(1, people/5,000), or 0.3× that for a plague.
+- **Trade.** It reaches the other end of each trade link from a market there with chance 0.8 × spread (1.4 × spread for a plague).
+- **Armies.** A war's army that stood in a stricken cell brings it, at 0.5, to the other cells that side stood in.
+- **Who is safe.** Only people with no immunity catch it.
+- **Burning out.** A wave kills its share in a year and leaves the survivors immune.
+- **Repeat waves.** Where it has been before, a repeat wave strikes only those born since: crowd diseases kill 4%, and plagues 35%, of what they kill on virgin soil.
+
+**Endemic.** A crowd disease is endemic in a cell when the people of the cell and its neighbours that have it, have had it or are catching it reach its critical community size. It stays until they fall below half of that size. It then kills only 0.1% × lethality a year (children), protects the rest, and spills into the neighbouring cells that have no immunity, with chance 0.3 × spread × min(1, people/20,000) each. Elsewhere immunity fades, and the next introduction finds a new generation defenceless. A crowd disease not seen anywhere for 300 years has died out, and its slot is freed.
+
+**Waves in the chronicle.** A disease opens an epidemic when it kills 1,000 or more outside the lands where it is endemic. The epidemic closes, with its toll and years, when the yearly deaths fall under 300.
+
+**Effects on realms.** A realm that loses 5% or more of its people to disease in a year:
+
+- logs a plague toll;
+- loses that share in legitimacy (at most 0.1);
+- loses half that share of its army;
+- risks its ruler dying of it, with chance 1.5 × the share (at most 0.5).
+
+The sick carry the epidemic as a cause of their stress, which feeds revolts.
+
+**With serfdom.** For 30 years after a great dying in a cell (an epidemic that kills 5% or more of it), hands are scarce. Where there is a town or market in reach, the survivors bargain their way out (serfdom target ×0.5); where there is none, the lords bind them harder (×1.25). For 10 years, serfs flee twice as often (the Black Death in western Europe, and the second serfdom in its east).
+
+**New events:** a disease born, an epidemic, its end with its toll, and a plague toll in a realm. Rulers can now die of the pestilence.
+
+**Map and inspector.** The Disease map mode shows epidemics raging this year in red, cells struck in the last 10 years in orange, and endemic disease in blue (darker for more). The inspector names the diseases raging and endemic in a cell, and when it was last struck.
+
+**Calibration (8 seeds, 9,000 years, medians).** Per run:
+
+- **Diseases:** 20 born, 5 of them plagues.
+- **Waves:** 382 epidemic waves; the worst killed 15 million over its course.
+- **Dead:** 159 million in all, and 65 rulers died of it.
+- **Endemic at the end:** 94% of the people of kingdoms and states live where some crowd disease is endemic. The Americas, which no disease has reached, are still virgin soil.
+
+The batch checks, in every run:
+
+- at least 8 diseases born, and plagues in the median run;
+- at least one epidemic with a million dead or more;
+- endemic disease where at least 10% of the people of kingdoms and states live.
+
+**Knock-on effects.**
+
+- **Population.** In seed 7, an earlier and harsher version left 8% fewer people by 1000 BCE than the same run without epidemics, at the same speed.
+- **Wars and risings.** Wars fell from 5,137 to 3,908 per run, and risings fought as wars from 897 to 711.
+- **Serfdom.** It fell from 14% to 9% of the farmers of kingdoms and states.
+- **States and slavery.** Epidemics strike the dense cores of states hardest. People under states in 2500–2000 BCE moved between 2.8% and 3.6% from one tuning to the next, and slaves at 1000 BCE between 0.6% and 0.9%. On the user's decision, the two floors were lowered to 2.5% and 0.5%; the final run gives 2.8% and 0.7%.
+
+**What changed in tuning.**
+
+- **Repeat waves.** The first version treated a people whose immunity had faded as virgin soil. Every disease swept back at full strength each generation: 700 million dead and a third fewer people.
+- **Ever met.** A fourth mask now records which diseases a cell has ever met. Repeat waves strike only those born since, and endemic deaths were cut from 1% to 0.1% × lethality.
+- **Fewer diseases.** Emergence was cut threefold (60 diseases a run was too many). First-contact lethality came down by about a quarter.
+- **Great dyings.** The serfdom and flight effects now follow only a great dying of 5% or more of a cell, not every mild wave.
+- **Political blow.** The legitimacy cost was eased (share, at most 0.1), and the army loss halved.
+- **Name twins.** Two living diseases can share a name; the inspector then adds the year each was born.
+
+Save version 24.
 
 Save version 23.
 

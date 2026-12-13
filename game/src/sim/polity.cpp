@@ -823,6 +823,7 @@ void Simulation::polity_year_core() {
     serfdom_year(yr);     // peasants bound to the soil (serfdom.cpp)
     economy_year(yr);
     trade_year(yr);   // (stage 1: goods move, but nothing depends on them yet)
+    epidemic_year(yr);   // diseases: born, raging, endemic; along the roads of trade (epidemics.cpp)
     figures_year(yr);
     // No throne stays with the dead: whatever killed a ruler, the succession follows.
     for (uint32_t p = 0; p < state_.polities.size(); ++p) {

@@ -1,4 +1,5 @@
 #include "core/dmath.h"
+#include "sim/disease_names.h"
 #include "sim/events.h"
 #include "sim/tech.h"
 
@@ -80,6 +81,10 @@ const char* event_type_name(uint16_t type) {
         case EV_SERFS_FREED: return "Serfs freed";
         case EV_SERFS_FLEE: return "Serfs flee";
         case EV_SLAVES_SETTLED: return "Slaves settled as serfs";
+        case EV_DISEASE_EMERGES: return "New disease";
+        case EV_EPIDEMIC: return "Epidemic";
+        case EV_EPIDEMIC_ENDS: return "Epidemic ends";
+        case EV_PLAGUE_TOLL: return "Plague toll";
         case EV_PESTILENCE: return "Pestilence";
         case EV_TRIBUTE_ENDS: return "Tribute ends";
         case EV_BREAKAWAY: return "Breakaway";
@@ -191,9 +196,9 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             break;
         }
         case EV_RULER_DIED: {
-            static const char* how[] = {"dies", "falls in battle", "is killed by rivals", "is killed by rebels"};
+            static const char* how[] = {"dies", "falls in battle", "is killed by rivals", "is killed by rebels", "dies of the pestilence"};
             std::snprintf(b, sizeof b, "%s of %s %s, aged %.0f, after %.0f years", fig(e.cell).c_str(), pol(e.culture2).c_str(),
-                          how[std::min<int>(e.flags, 3)], e.amount, e.amount2);
+                          how[std::min<int>(e.flags, 4)], e.amount, e.amount2);
             break;
         }
         case EV_SUCCESSION_CRISIS:
@@ -558,6 +563,33 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             break;
         case EV_SLAVES_SETTLED:
             std::snprintf(b, sizeof b, "The lords of %s settle %.0f of their slaves on plots of their own, as serfs", pol(e.culture2).c_str(), e.amount);
+            break;
+        case EV_DISEASE_EMERGES: {
+            const std::string nm = disease_name(e.spare), where = e.culture2 != 0xFFFFFFFFu ? " in " + pol(e.culture2) : "";
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "Out of the rats of the dry lands%s comes a new sickness, %s, carried by their fleas along the roads of "
+                              "trade (it kills %.0f%% of those it strikes)", where.c_str(), nm.c_str(), 100.0f * e.amount);
+            else
+                std::snprintf(b, sizeof b, "Among the crowded farmers%s, a sickness passes from their beasts to them: %s (it kills %.0f%% of those "
+                              "it strikes who have never had it)", where.c_str(), nm.c_str(), 100.0f * e.amount);
+            break;
+        }
+        case EV_EPIDEMIC: {
+            const std::string nm = disease_name(e.spare), where = e.culture2 != 0xFFFFFFFFu ? pol(e.culture2) : "lands of no realm";
+            std::snprintf(b, sizeof b, "%s breaks out, worst in %s, among people who have no defence against it", nm.c_str(), where.c_str());
+            if (b[0] == 't') b[0] = 'T';
+            break;
+        }
+        case EV_EPIDEMIC_ENDS: {
+            const std::string nm = disease_name(e.spare);
+            std::snprintf(b, sizeof b, "%s dies down after %d years, having killed %.0f people", nm.c_str(), int(e.amount2), e.amount);
+            if (b[0] == 't') b[0] = 'T';
+            break;
+        }
+        case EV_PLAGUE_TOLL:
+            std::snprintf(b, sizeof b, "%s kills %.0f people in %s this year, %.0f%% of its people", disease_name(e.spare).c_str(), e.amount,
+                          pol(e.culture2).c_str(), 100.0f * e.amount2);
+            if (b[0] == 't') b[0] = 'T';
             break;
         case EV_SLAVERY_RESTORED:
             std::snprintf(b, sizeof b, "%s makes slavery lawful again in %s", fig(e.cell).c_str(), pol(e.culture2).c_str());

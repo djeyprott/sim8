@@ -191,6 +191,13 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_POLITY, e.culture2, "realm");
             add(ET_FIGURE, e.cell, "ruler");
             break;
+        case EV_DISEASE_EMERGES:
+        case EV_EPIDEMIC:
+            if (e.culture2 != 0xFFFFFFFFu) add(ET_POLITY, e.culture2, "realm");
+            break;
+        case EV_PLAGUE_TOLL:
+            add(ET_POLITY, e.culture2, "realm");
+            break;
         case EV_PEASANT_REVOLT:
             add(ET_POLITY, e.culture2, "realm");
             if (e.cell2) add(ET_FIGURE, e.cell2 - 1, "lord killed");

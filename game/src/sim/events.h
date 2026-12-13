@@ -164,7 +164,14 @@ enum EventType : uint16_t {
     EV_SERFS_FLEE = 91,       // serfs run from their lords to a town or beyond the border: culture2 = the realm, cell = from,
                               // cell2 = to (cells), amount = people
     EV_SLAVES_SETTLED = 92,   // lords settle their slaves on plots as serfs: culture2 = the realm, amount = people
-    EV_TYPE_COUNT = 93,
+    EV_DISEASE_EMERGES = 93,  // a new disease: culture = the disease, cell = where, culture2 = the realm (polity; 0xFFFFFFFF none),
+                              // flags 1 = a plague, spare = its name (disease_names.h), amount = how deadly
+    EV_EPIDEMIC = 94,         // a wave of a disease begins: culture = the disease, cell = where it killed most, culture2 = that
+                              // cell's realm (or 0xFFFFFFFF), spare = its name, flags 1 = a plague
+    EV_EPIDEMIC_ENDS = 95,    // the wave dies down: culture = the disease, amount = its dead, amount2 = years, spare, flags
+    EV_PLAGUE_TOLL = 96,       // a realm loses a good share of its people to it this year: culture2 = the realm, culture = the
+                              // disease, amount = dead, amount2 = their share, spare, flags
+    EV_TYPE_COUNT = 97,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

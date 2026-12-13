@@ -98,6 +98,17 @@ void Simulation::serfdom_year(int32_t yr) {
             const float fill = c < state_.capacity.size() && state_.capacity[c] > 0 ? cell_people_[c] / state_.capacity[c] : 1.0f;
             const float scarce = std::clamp((0.9f - fill) / 0.5f, 0.0f, 1.0f);
             target = lord * (0.35f + 0.4f * danger + 0.5f * scarce) * (0.7f + 0.6f * custom(p));
+            // After a great dying, hands are scarce: where there are towns and markets to run to, the survivors bargain
+            // their way out of their bonds; where there are none, the lords bind them the harder (the Black Death in the
+            // west of Europe, and the second serfdom in its east).
+            if (c < state_.cell_sick_year.size() && state_.cell_sick_year[c] != kNoSickness && yr - state_.cell_sick_year[c] <= 30) {
+                bool outlet = town[c] || (c < state_.cell_market.size() && state_.cell_market[c] >= 0);
+                for (int k = 0; k < w.neighbour_count(c) && !outlet; ++k) {
+                    const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+                    outlet = m >= 0 && town[m];
+                }
+                target *= outlet ? 0.5f : 1.25f;
+            }
             if (town[c]) target *= 0.3f;                                                      // (town air makes free)
             if (c < state_.cell_market.size() && state_.cell_market[c] >= 0) target *= 0.85f;   // (dues paid in money)
             target = std::min(target, 0.9f);
@@ -131,7 +142,7 @@ void Simulation::serfdom_year(int32_t yr) {
         if (!o || o > np || S[c] <= 0) continue;
         Rng rng(state_.seed, SYS_SERFDOM, g, uint64_t(yr - kStartYear));
         if (G.bond[g]) {
-            if (S[c] >= 0.3f && G.livelihood[g] == LV_FARMING && rng.uniform() < 0.05 * S[c]) {
+            if (S[c] >= 0.4f && G.livelihood[g] == LV_FARMING && rng.uniform() < 0.025 * S[c]) {
                 const float ff = free_farmers(c), sv = G.pop[g];
                 G.bond[g] = 0;
                 S[c] = std::min(0.95f, (S[c] * ff + sv) / std::max(ff + sv, 1.0f));
@@ -141,7 +152,8 @@ void Simulation::serfdom_year(int32_t yr) {
         }
         if (G.livelihood[g] != LV_FARMING || fled_cell[c] || G.pop[g] < 50.0f) continue;
         const Polity& po = state_.polities[o - 1];
-        const double chance = 0.02 * S[c] * (at_war[o - 1] ? 2.0 : 1.0) * (1.5 - po.legitimacy) * (0.5 + G.stress[g]);
+        const bool plagued = c < state_.cell_sick_year.size() && state_.cell_sick_year[c] != kNoSickness && yr - state_.cell_sick_year[c] <= 10;
+        const double chance = 0.02 * S[c] * (at_war[o - 1] ? 2.0 : 1.0) * (1.5 - po.legitimacy) * (0.5 + G.stress[g]) * (plagued ? 2.0 : 1.0);
         if (rng.uniform() >= chance) continue;
         const uint32_t to = refuge(c, o);
         if (to == kNone) continue;

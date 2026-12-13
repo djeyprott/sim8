@@ -1,3 +1,4 @@
+#include <bit>
 #include "app/map_view.h"
 #include "sim/names.h"
 
@@ -32,6 +33,7 @@ const char* map_mode_name(MapMode m) {
         case MapMode::Tribes: return "Tribes";
         case MapMode::Holdings: return "Holdings";
         case MapMode::Serfdom: return "Serfdom";
+        case MapMode::Disease: return "Disease";
         default: return "?";
     }
 }
@@ -382,6 +384,19 @@ void MapView::cell_colours(MapMode mode, const MapData& d, std::vector<uint32_t>
                 col[c] = p <= 0 ? kNobody : s <= 0.01f ? Rgb{0.42f, 0.42f, 0.40f} : ramp(serf_stops, 4, std::min(1.0f, s / 0.8f));
                 break;
             }
+            case MapMode::Disease: {   // raging now (red), struck lately (orange), and how many diseases are endemic (blue)
+                const float p = c < d.pop.size() ? d.pop[c] : 0.0f;
+                if (p <= 0) { col[c] = kNobody; break; }
+                const uint64_t rg = c < d.raging.size() ? d.raging[c] : 0, en = c < d.endemic.size() ? d.endemic[c] : 0;
+                const int32_t sy = c < d.sick_year.size() ? d.sick_year[c] : INT32_MIN;
+                if (rg & ~en) col[c] = Rgb{0.85f, 0.10f, 0.10f};
+                else if (sy != INT32_MIN && d.year - sy <= 10) col[c] = Rgb{0.90f, 0.55f, 0.20f};
+                else if (en) {
+                    const float k = std::min(1.0f, float(std::popcount(en)) / 8.0f);
+                    col[c] = Rgb{0.55f - 0.35f * k, 0.60f - 0.30f * k, 0.70f};
+                } else col[c] = Rgb{0.42f, 0.42f, 0.40f};
+                break;
+            }
             case MapMode::Holdings: {   // how the land is held: the crown's domain, governors, grants, fiefs; client kingdoms
                 const uint32_t o = c < d.owner.size() ? d.owner[c] : 0;
                 const uint32_t pk = c < d.province.size() ? d.province[c] : 0;
@@ -645,6 +660,14 @@ Legend map_legend(MapMode mode, const MapData& d, const World& w, const NameBook
             sw({0.55f, 0.53f, 0.48f}, "herders of no tribe");
             sw({0.30f, 0.30f, 0.28f}, "others");
             L.note = "Each colour is one tribe. Herders join tribes in a confederation's land; a tribe outlives its confederation.";
+            break;
+        case MapMode::Disease:
+            L.title = "Disease";
+            sw({0.85f, 0.10f, 0.10f}, "an epidemic raging this year");
+            sw({0.90f, 0.55f, 0.20f}, "struck in the last ten years");
+            sw({0.48f, 0.53f, 0.70f}, "diseases endemic (darker: more of them)");
+            sw({0.42f, 0.42f, 0.40f}, "none");
+            L.note = "Crowd diseases stay endemic where people are many; elsewhere they come back in waves, once a new generation has no defence.";
             break;
         case MapMode::Serfdom:
             L.title = "Share of the farmers bound to the soil as serfs";

@@ -70,6 +70,7 @@ enum SystemId : uint32_t {
     SYS_PROVINCE = 26,
     SYS_FEUDAL = 27,
     SYS_SERFDOM = 28,
+    SYS_EPIDEMIC = 29,
     SYS_TEST = 1000,
 };
 

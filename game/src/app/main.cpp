@@ -26,6 +26,7 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include "imgui_internal.h"
+#include "sim/disease_names.h"
 #include "sim/simulation.h"
 #include "sim/names.h"
 #include "sim/stats.h"
@@ -76,6 +77,8 @@ struct Snapshot {
     std::vector<PrivateWar> private_wars;
     std::vector<float> feudal_custom;
     std::vector<uint8_t> serf_law;
+    std::vector<Disease> diseases;
+    std::vector<uint32_t> disease_slot;
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
     std::vector<Relation> relations;
@@ -263,6 +266,11 @@ private:
         s->feudal_custom = st.feudal_custom;
         s->serf_law = st.serf_law;
         s->map.serf = st.cell_serf;
+        s->map.endemic = st.cell_endemic;
+        s->map.raging = st.cell_infected;
+        s->map.sick_year = st.cell_sick_year;
+        s->diseases = st.diseases;
+        s->disease_slot = st.disease_slot;
         s->map.castle = st.cell_castle;
         s->map.fees.assign(st.cell_province.size(), 0.0f);
         for (const Fee& f : st.fees)
@@ -1380,6 +1388,26 @@ int main(int argc, char** argv) {
                     }
                     ImGui::TextWrapped("Skills here: %s", ts.empty() ? "nothing beyond the basics" : ts.c_str());
                 }
+                {   // Disease: raging here, endemic here, the last great dying.
+                    auto names_of = [&](uint64_t m) {
+                        std::string out;
+                        for (int b = 0; b < 64; ++b)
+                            if ((m >> b & 1) && size_t(b) < snap->disease_slot.size() && snap->disease_slot[size_t(b)])
+                            {
+                                const Disease& d = snap->diseases[snap->disease_slot[size_t(b)] - 1];
+                                bool twin = false;   // (another living disease of the same name: tell them apart by their birth)
+                                for (const Disease& o : snap->diseases) twin = twin || (&o != &d && !o.gone && o.name == d.name);
+                                out += (out.empty() ? "" : ", ") + disease_name(d.name) + (twin ? " (of " + format_year(d.emerged) + ")" : "");
+                            }
+                        return out;
+                    };
+                    const uint64_t en = c < snap->map.endemic.size() ? snap->map.endemic[c] : 0;
+                    const uint64_t rg = (c < snap->map.raging.size() ? snap->map.raging[c] : 0) & ~en;
+                    if (rg) ImGui::TextWrapped("Raging here this year: %s", names_of(rg).c_str());
+                    if (en) ImGui::TextWrapped("Endemic here, diseases of childhood: %s", names_of(en).c_str());
+                    const int32_t sy = c < snap->map.sick_year.size() ? snap->map.sick_year[c] : kNoSickness;
+                    if (sy != kNoSickness) ImGui::Text("Last great dying here: %s", format_year(sy).c_str());
+                }
                 // Who rules here.
                 if (c < snap->map.owner.size() && snap->map.owner[c] && snap->map.owner[c] - 1 < snap->polities.size()) {
                     const uint32_t pid = snap->map.owner[c] - 1;
@@ -1422,6 +1450,7 @@ int main(int argc, char** argv) {
                         if (cs) ImGui::Text("  %s stands here", cs >= 2 ? "A keep of stone" : "A castle of earth and timber");
                         const float sv = c < snap->map.serf.size() ? snap->map.serf[c] : 0.0f;
                         if (sv >= 0.01f) ImGui::Text("  %.0f%% of its farmers are serfs, bound to the soil", 100.0f * sv);
+
                     }
                     if (po.level >= 2 && !(po.flags & PF_NOMAD)) {
                         int ten[3] = {0, 0, 0};
