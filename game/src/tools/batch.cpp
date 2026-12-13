@@ -109,7 +109,9 @@ int main(int argc, char** argv) {
         serf_share(seeds, -1), serf_realms(seeds, 0), peasant_revolts(seeds, 0), peasant_won(seeds, 0), serfs_freed(seeds, 0),
         slaves_settled(seeds, 0), serfs_fled(seeds, 0),
         diseases_born(seeds, 0), plagues_born(seeds, 0), epi_waves(seeds, 0), worst_wave(seeds, 0), epi_dead(seeds, 0), endemic_share(seeds, -1),
-        plague_rulers(seeds, 0);
+        plague_rulers(seeds, 0),
+        faiths_founded(seeds, 0), faiths_died(seeds, 0), founded_share(seeds, -1), widest_faith(seeds, 0), ruler_converts(seeds, 0),
+        realms_founded_faith(seeds, -1);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -534,6 +536,36 @@ int main(int argc, char** argv) {
                             endemic_share[k] = all > 0 ? en / all : -1;
                             plague_rulers[k] = rd;
                         }
+                        {   // Faith.
+                            double fo = 0, di = 0, rc = 0;
+                            for (const Event& e : st.events) {
+                                if (e.type == EV_FAITH_FOUNDED) fo += 1;
+                                if (e.type == EV_FAITH_DIES) di += 1;
+                                if (e.type == EV_RULER_CONVERTS) rc += 1;
+                            }
+                            const Groups& GG = st.groups;
+                            double all = 0, fd = 0;
+                            for (size_t g = 0; g < GG.slots(); ++g)
+                                if (GG.pop[g] > 0) {
+                                    all += GG.pop[g];
+                                    if (st.religions[GG.faith[g]].flags & RF_FOUNDED) fd += GG.pop[g];
+                                }
+                            double widest = 0;
+                            for (const Religion& r : st.religions)
+                                if ((r.flags & RF_FOUNDED) && !(r.flags & RF_ENDED)) widest = std::max(widest, double(r.cultures));
+                            double rl = 0, rf = 0;
+                            for (size_t p = 0; p < st.polities.size() && p < st.polity_faith.size(); ++p) {
+                                if ((st.polities[p].flags & PF_ENDED) || st.polities[p].level < 2) continue;
+                                rl += 1;
+                                if (st.polity_faith[p] && (st.religions[st.polity_faith[p] - 1].flags & RF_FOUNDED)) rf += 1;
+                            }
+                            faiths_founded[k] = fo;
+                            faiths_died[k] = di;
+                            founded_share[k] = all > 0 ? fd / all : -1;
+                            widest_faith[k] = widest;
+                            ruler_converts[k] = rc;
+                            realms_founded_faith[k] = rl > 0 ? rf / rl : -1;
+                        }
                         slave_revolts[k] = rv;
                         freed_realms[k] = fr;
                         debt_total[k] = dbt;
@@ -920,6 +952,19 @@ int main(int argc, char** argv) {
                 check(quantile(pw_begun, 0) >= 100 && quantile(pw_crown, 0) >= 10 && quantile(pw_fees, 0) >= 10,
                       "lords make private war under weak kings; some are stopped, some won, in every run", quantile(pw_begun, 0));
                 check(quantile(custom_made, 0) >= 3, "custom makes grants hereditary in some realms, in every run", quantile(custom_made, 0));
+            }
+        }
+        {   // Faith.
+            std::printf("       faith: %.0f faiths founded by prophets, %.0f died out; at the end %.0f%% of all people follow one, %.0f%% of "
+                        "kingdoms and states are ruled in one, and the widest reaches %.0f peoples; %.0f rulers converted (medians)\n",
+                        quantile(faiths_founded, 0.5), quantile(faiths_died, 0.5), 100 * quantile(founded_share, 0.5),
+                        100 * quantile(realms_founded_faith, 0.5), quantile(widest_faith, 0.5), quantile(ruler_converts, 0.5));
+            if (years >= 9000) {
+                check(quantile(faiths_founded, 0) >= 20 && quantile(ruler_converts, 0) >= 10,
+                      "prophets found faiths, and rulers take them up, in every run", quantile(faiths_founded, 0));
+                check(quantile(widest_faith, 0) >= 5, "in every run some founded faith reaches at least five peoples", quantile(widest_faith, 0));
+                check(quantile(founded_share, 0.5) >= 0.01 && quantile(founded_share, 0.5) <= 0.6,
+                      "founded faiths hold some, not most, of the world's people by 1000 BCE (1-60%)", quantile(founded_share, 0.5));
             }
         }
         {   // Epidemics.

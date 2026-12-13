@@ -132,7 +132,9 @@ void Simulation::slavery_year(int32_t yr) {
                     G.dev[g * kTraits + t] = 0.5f * (mine - tr[size_t(G.culture[master]) * kTraits + t]);
                 }
                 state_.cultures[G.culture[g]].absorbed_by = G.culture[master] + 1;
+                const uint32_t was = G.culture[g];
                 G.culture[g] = G.culture[master];
+                folk_follows(uint32_t(g), was);
             }
             if (master != kNone && G.language[master] != G.language[g] && rng.uniform() < 0.03) G.language[g] = G.language[master];
             // Flight: at the edge of the realm, some slip away to free land (more when the realm is at war or weak).

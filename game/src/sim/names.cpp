@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "sim/names.h"
 
 #include <algorithm>
@@ -87,6 +88,33 @@ std::string NameBook::god(uint32_t r, int32_t year) const {
     const uint32_t c = religions_[r].culture;
     const uint32_t l = c < cultures_.size() ? cultures_[c].language : 0;
     return lex_.name(l, a, b, year);
+}
+
+std::string NameBook::faith(uint32_t r, int32_t year) const {
+    if (r >= religions_.size()) return "?";
+    const Religion& rl = religions_[r];
+    if (!(rl.flags & RF_FOUNDED)) return "the worship of " + god(r, year);
+    const uint32_t l = rl.culture < cultures_.size() ? cultures_[rl.culture].language : 0;
+    return "the " + lex_.name(l, rl.name_a, rl.name_b, year) + " faith";
+}
+
+std::string NameBook::faith_meaning(uint32_t r) const {
+    if (r >= religions_.size() || !(religions_[r].flags & RF_FOUNDED)) return "";
+    return lex_.meaning(religions_[r].name_a, religions_[r].name_b);
+}
+
+std::string NameBook::creed(uint32_t r, int most) const {
+    if (r >= religions_.size()) return "?";
+    const Religion& rl = religions_[r];
+    int idx[kDoctrines];
+    for (int d = 0; d < kDoctrines; ++d) idx[d] = d;
+    std::stable_sort(idx, idx + kDoctrines, [&](int x, int y) { return std::abs(rl.doctrine[x]) > std::abs(rl.doctrine[y]); });
+    std::string out;
+    for (int k = 0; k < most && k < kDoctrines; ++k) {
+        if (std::abs(rl.doctrine[idx[k]]) < 20) break;
+        out += (out.empty() ? "" : ", ") + std::string(doctrine_name(idx[k], rl.doctrine[idx[k]] > 0));
+    }
+    return out.empty() ? "no strong teachings" : out;
 }
 
 std::string NameBook::god_meaning(uint32_t r) const {

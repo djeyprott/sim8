@@ -106,6 +106,10 @@ const char* event_type_name(uint16_t type) {
         case EV_ORG_DISSOLVED: return "Dissolved";
         case EV_BACKS_CLAIMANT: return "Takes sides";
         case EV_PROPHET: return "Prophet";
+        case EV_FAITH_FOUNDED: return "Faith founded";
+        case EV_RULER_CONVERTS: return "Ruler converts";
+        case EV_FAITH_SPREADS: return "Faith spreads";
+        case EV_FAITH_DIES: return "Faith dies out";
         case EV_CIVIL_WAR: return "Civil war";
         case EV_SERVES_CONQUEROR: return "New master";
         case EV_INVENTION: return "Invention";
@@ -652,6 +656,23 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             std::snprintf(b, sizeof b, "%s backs %s for the throne of %s", o.c_str(), fig(e.cell).c_str(), pol(e.culture).c_str());
             break;
         }
+        case EV_FAITH_FOUNDED:
+            if (nb)
+                std::snprintf(b, sizeof b, "%s founds %s (\"%s\"), teaching %s; %.0f follow him", fig(e.cell).c_str(), nb->faith(e.culture).c_str(),
+                              nb->faith_meaning(e.culture).c_str(), nb->creed(e.culture).c_str(), e.amount);
+            else std::snprintf(b, sizeof b, "%s founds a faith", fig(e.cell).c_str());
+            break;
+        case EV_RULER_CONVERTS:
+            std::snprintf(b, sizeof b, "%s of %s takes up %s, which %.0f%% of his people follow", fig(e.cell).c_str(), pol(e.culture2).c_str(),
+                          nb ? nb->faith(e.culture).c_str() : "a new faith", 100.0f * e.amount);
+            break;
+        case EV_FAITH_SPREADS:
+            std::snprintf(b, sizeof b, "%s wins its first thousand among %s", nb ? nb->faith(e.culture).c_str() : "a faith", cul(e.culture2).c_str());
+            if (b[0] == 't') b[0] = 'T';
+            break;
+        case EV_FAITH_DIES:
+            std::snprintf(b, sizeof b, "The last followers of %s turn away (it once had %.0f)", nb ? nb->faith(e.culture).c_str() : "a faith", e.amount);
+            break;
         case EV_PROPHET:
             std::snprintf(b, sizeof b, "%s begins to preach to %s at %s", fig(e.cell).c_str(), cul(e.culture).c_str(),
                           where(w, e.cell2).c_str());

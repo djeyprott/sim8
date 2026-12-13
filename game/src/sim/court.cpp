@@ -942,15 +942,18 @@ void Simulation::org_decides(uint32_t o, int32_t yr) {
 
 // Prophets: piety and charisma, in a land that has suffered.
 void Simulation::prophets_year(int32_t yr) {
-    // Recent suffering per polity: famines and revolts in the last decade.
-    std::vector<float> suffering(state_.polities.size(), 0.0f);
+    // Recent suffering per polity: famines, revolts and great dyings in the last decade.
+    const size_t np = state_.polities.size();
+    std::vector<float> suffering(np, 0.0f), famine(np, 0.0f), strife(np, 0.0f), plague(np, 0.0f);
     for (size_t k = state_.events.size(); k-- > 0;) {
         const Event& e = state_.events[k];
         if (e.year < yr - 10) break;
         if (e.type == EV_FAMINE && e.cell < state_.cell_owner.size() && state_.cell_owner[e.cell])
-            suffering[state_.cell_owner[e.cell] - 1] += e.amount;
-        if (e.type == EV_REVOLT || e.type == EV_CIVIL_WAR) suffering[e.culture2] += 2000.0f;
+            famine[state_.cell_owner[e.cell] - 1] += e.amount;
+        if ((e.type == EV_REVOLT || e.type == EV_CIVIL_WAR) && e.culture2 < np) strife[e.culture2] += 2000.0f;
+        if (e.type == EV_PLAGUE_TOLL && e.culture2 < np) plague[e.culture2] += e.amount;
     }
+    for (size_t p = 0; p < np; ++p) suffering[p] = famine[p] + strife[p] + plague[p];
     for (uint32_t p = 0; p < state_.polities.size(); ++p) {
         const Polity& po = state_.polities[p];
         if ((po.flags & PF_ENDED) || po.level < 2) continue;
@@ -993,8 +996,40 @@ void Simulation::prophets_year(int32_t yr) {
         }
         const uint32_t ev = log_event(e, causes);
         const uint32_t sect = found_org(OK_SECT, p + 1, cu, f, where + 1, 0, {{ev, 1.0f}});
-        const uint32_t rel = cu < state_.cultures.size() ? state_.cultures[cu].religion : 0;
+        // He founds a faith of his own (faith.cpp), shaped by what his people had suffered, and the first of them follow him.
+        const float pp = std::max(state_.polities[p].pop, 1.0f);
+        const uint32_t cell = state_.settlements[where].cell;
+        const uint32_t rel = found_faith(f, cell, ev, std::min(1.0f, 20.0f * famine[p] / pp), std::min(1.0f, 20.0f * strife[p] / pp),
+                                         std::min(1.0f, 10.0f * plague[p] / pp));
         state_.orgs[sect].religion = rel + 1;
+        Groups& G = state_.groups;
+        uint32_t host = UINT32_MAX;   // (his own people's largest group there; or else the largest)
+        float most = 0;
+        for (int pass = 0; pass < 2 && host == UINT32_MAX; ++pass)
+            for (size_t g = 0; g < G.slots(); ++g)
+                if (G.pop[g] > most && G.cell[g] == cell && !G.bond[g] && (pass == 1 || G.culture[g] == cu)) {
+                    most = G.pop[g];
+                    host = uint32_t(g);
+                }
+        float first = 0;
+        if (host != UINT32_MAX) {
+            first = std::min(G.pop[host] * 0.5f, std::max(30.0f, 0.05f * G.pop[host]));
+            float dev[kTraits];
+            std::copy_n(&G.dev[size_t(host) * kTraits], kTraits, dev);
+            const uint32_t ng = new_group(cell, G.culture[host], first, G.livelihood[host], G.known[host], G.language[host], dev, host);
+            G.faith[ng] = rel;
+            G.stress[ng] = G.stress[host];
+            G.pop[host] -= first;
+        }
+        Event fe;
+        fe.year = yr;
+        fe.type = EV_FAITH_FOUNDED;
+        fe.culture = rel;
+        fe.cell = f;
+        fe.cell2 = cell;
+        fe.culture2 = p;
+        fe.amount = first;
+        state_.religions[rel].cause = log_event(fe, {{ev, 1.0f}});
     }
 }
 

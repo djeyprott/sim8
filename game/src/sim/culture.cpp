@@ -104,6 +104,7 @@ uint32_t Simulation::new_religion(uint32_t parent, uint32_t culture, uint8_t lv,
     static const uint16_t domain[RK_COUNT] = {C_SPIRIT, C_SEA, C_RIVER, C_EARTH, C_SKY, C_SUN};
     Rng rng(state_.seed, SYS_RELIGION, state_.religions.size(), 0);
     r.god_a = r.kind == RK_SPIRITS ? animals[rng.below(9)] : domain[r.kind];
+    if (culture < state_.cultures.size() && size_t(culture + 1) * kTraits <= state_.culture_traits.size()) folk_doctrines(r, culture);
     state_.religions.push_back(r);
     return uint32_t(state_.religions.size() - 1);
 }
@@ -224,8 +225,13 @@ void Simulation::culture_init() {
     G.dev.assign(G.slots() * kTraits, 0.0f);
     G.stress_ev.assign(G.slots() * 3, 0);
     G.stress_amt.assign(G.slots() * 3, 0.0f);
+    G.faith.assign(G.slots(), 0);
     for (size_t g = 0; g < G.slots(); ++g)
-        if (G.pop[g] > 0) G.language[g] = state_.cultures[G.culture[g]].language;
+        if (G.pop[g] > 0) {
+            G.language[g] = state_.cultures[G.culture[g]].language;
+            G.faith[g] = state_.cultures[G.culture[g]].religion;
+        }
+    for (size_t k = 0; k < n_cult; ++k) folk_doctrines(state_.religions[state_.cultures[k].religion], uint32_t(k));
 }
 
 // ---------------------------------------------------------------- every 5 years
@@ -335,6 +341,7 @@ void Simulation::culture_step() {
                 G.dev[size_t(i) * kTraits + t] = 0.5f * (mine - traits[size_t(dom) * kTraits + t]);
             }
             G.culture[i] = dom;
+            folk_follows(i, old);
             state_.cultures[old].absorbed_by = dom + 1;
         }
     }
@@ -541,6 +548,7 @@ void Simulation::culture_step() {
             const uint32_t nlang = state_.cultures[nid].language;
             for (uint32_t i : members) {
                 G.culture[i] = nid;
+                folk_follows(i, uint32_t(cu));
                 for (int k = 0; k < kTraits; ++k) G.dev[size_t(i) * kTraits + k] -= mean[k];
                 if (G.language[i] == old_lang) G.language[i] = nlang;
             }

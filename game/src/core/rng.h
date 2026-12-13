@@ -71,6 +71,7 @@ enum SystemId : uint32_t {
     SYS_FEUDAL = 27,
     SYS_SERFDOM = 28,
     SYS_EPIDEMIC = 29,
+    SYS_FAITH = 30,
     SYS_TEST = 1000,
 };
 

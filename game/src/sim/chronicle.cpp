@@ -318,6 +318,23 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_FIGURE, e.cell, "claimant");
             add(ET_POLITY, e.culture, "polity");
             break;
+        case EV_FAITH_FOUNDED:
+            add(ET_RELIGION, e.culture, "faith");
+            add(ET_FIGURE, e.cell, "prophet");
+            add(ET_POLITY, e.culture2, "realm");
+            break;
+        case EV_RULER_CONVERTS:
+            add(ET_POLITY, e.culture2, "realm");
+            add(ET_FIGURE, e.cell, "ruler");
+            add(ET_RELIGION, e.culture, "faith");
+            break;
+        case EV_FAITH_SPREADS:
+            add(ET_RELIGION, e.culture, "faith");
+            add(ET_CULTURE, e.culture2, "people");
+            break;
+        case EV_FAITH_DIES:
+            add(ET_RELIGION, e.culture, "faith");
+            break;
         case EV_PROPHET:
             add(ET_FIGURE, e.cell, "prophet");
             add(ET_CULTURE, e.culture, "people");

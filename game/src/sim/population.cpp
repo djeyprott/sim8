@@ -137,6 +137,7 @@ uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8
         g.language.push_back(0);
         g.bond.push_back(0);
         g.tribe.push_back(0);
+        g.faith.push_back(0);
         g.dev.resize(g.dev.size() + kTraits, 0.0f);
         g.stress_ev.resize(g.stress_ev.size() + 3, 0);
         g.stress_amt.resize(g.stress_amt.size() + 3, 0.0f);
@@ -157,6 +158,8 @@ uint32_t Simulation::new_group(uint32_t cell, uint32_t culture, float pop, uint8
     g.language[i] = language;
     g.bond[i] = 0;
     g.tribe[i] = from != UINT32_MAX && from < g.tribe.size() ? g.tribe[from] : 0;   // (kin stay kin)
+    g.faith[i] = from != UINT32_MAX && from < g.faith.size() ? g.faith[from]           // (they keep their gods)
+                 : culture < state_.cultures.size() ? state_.cultures[culture].religion : 0;
     for (int k = 0; k < kTraits; ++k) g.dev[size_t(i) * kTraits + k] = dev ? dev[k] : 0.0f;
     // Knowledge goes with the people who carry it.
     if (g.tech.size() < g.pop.size() * kMaxCommonTech) g.tech.resize(g.pop.size() * kMaxCommonTech, 0);
@@ -989,7 +992,9 @@ void Simulation::population_year() {
         for (uint32_t a = cell_head_[c]; a != kNone; a = group_next_[a]) {
             if (G.pop[a] <= 0) continue;
             for (uint32_t b = group_next_[a]; b != kNone; b = group_next_[b]) {
-                if (G.pop[b] <= 0 || G.culture[b] != G.culture[a] || G.livelihood[b] != G.livelihood[a] || G.bond[b] != G.bond[a]) continue;
+                if (G.pop[b] <= 0 || G.culture[b] != G.culture[a] || G.livelihood[b] != G.livelihood[a] || G.bond[b] != G.bond[a] ||
+                    G.faith[b] != G.faith[a])
+                    continue;
                 if (G.tribe[a] && G.tribe[b] && G.tribe[a] != G.tribe[b]) continue;   // (two tribes stay two; with kin of none, the larger part names it)
                 const uint32_t keep = std::min(a, b), drop = std::max(a, b);
                 G.stores[keep] += G.stores[drop];

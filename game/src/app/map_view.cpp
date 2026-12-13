@@ -34,6 +34,7 @@ const char* map_mode_name(MapMode m) {
         case MapMode::Holdings: return "Holdings";
         case MapMode::Serfdom: return "Serfdom";
         case MapMode::Disease: return "Disease";
+        case MapMode::Religion: return "Religion";
         default: return "?";
     }
 }
@@ -384,6 +385,21 @@ void MapView::cell_colours(MapMode mode, const MapData& d, std::vector<uint32_t>
                 col[c] = p <= 0 ? kNobody : s <= 0.01f ? Rgb{0.42f, 0.42f, 0.40f} : ramp(serf_stops, 4, std::min(1.0f, s / 0.8f));
                 break;
             }
+            case MapMode::Religion: {   // founded faiths in bright colours; folk religions dim, each its own
+                const uint32_t f = c < d.faith.size() ? d.faith[c] : 0;
+                if (!f) { col[c] = kNobody; break; }
+                const bool founded = f - 1 < d.faith_founded.size() && d.faith_founded[f - 1];
+                const Rgb k = id_colour(f - 1, 11u, founded ? 0.15f : 0.35f);
+                if (founded) {   // (saturate: push away from grey)
+                    const float m = (k.r + k.g + k.b) / 3.0f;
+                    col[c] = {std::clamp(m + 1.6f * (k.r - m), 0.0f, 1.0f), std::clamp(m + 1.6f * (k.g - m), 0.0f, 1.0f),
+                              std::clamp(m + 1.6f * (k.b - m), 0.0f, 1.0f)};
+                } else {
+                    const float m = (k.r + k.g + k.b) / 3.0f;
+                    col[c] = {0.30f + 0.25f * (m + 0.3f * (k.r - m)), 0.30f + 0.25f * (m + 0.3f * (k.g - m)), 0.30f + 0.25f * (m + 0.3f * (k.b - m))};
+                }
+                break;
+            }
             case MapMode::Disease: {   // raging now (red), struck lately (orange), and how many diseases are endemic (blue)
                 const float p = c < d.pop.size() ? d.pop[c] : 0.0f;
                 if (p <= 0) { col[c] = kNobody; break; }
@@ -660,6 +676,12 @@ Legend map_legend(MapMode mode, const MapData& d, const World& w, const NameBook
             sw({0.55f, 0.53f, 0.48f}, "herders of no tribe");
             sw({0.30f, 0.30f, 0.28f}, "others");
             L.note = "Each colour is one tribe. Herders join tribes in a confederation's land; a tribe outlives its confederation.";
+            break;
+        case MapMode::Religion:
+            L.title = "Faith of most of the people";
+            sw({0.85f, 0.30f, 0.20f}, "bright: faiths founded by prophets (each its own colour)");
+            sw({0.42f, 0.40f, 0.38f}, "dim: the folk religions of their peoples");
+            L.note = "Founded faiths spread by presence, missionaries along trade, rulers who convert, and in hard times.";
             break;
         case MapMode::Disease:
             L.title = "Disease";

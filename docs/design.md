@@ -2031,6 +2031,73 @@ The batch checks, in every run:
 - **Political blow.** The legitimacy cost was eased (share, at most 0.1), and the army loss halved.
 - **Name twins.** Two living diseases can share a name; the inspector then adds the year each was born.
 
+## Religion, stage 1: faith belongs to people
+
+In faith.cpp, every population group follows a religion. At first it is its people's folk religion, the one each culture has had since the start. When a people splits, is absorbed or is enslaved and takes up its masters' ways, its folk gods go with it. A folk religion that changes with its people's way of life carries its groups along. Groups of different faiths no longer merge.
+
+**Doctrines.** Every religion has nine doctrines, each from −100 to +100:
+
+- for all peoples, or one people only;
+- one god, or many;
+- seeks converts, or not;
+- an ordered priesthood, or none;
+- holy war, or peace;
+- monks and ascetics;
+- may its believers enslave one another;
+- does it bless or condemn trade and lending;
+- salvation and the end of days.
+
+**Folk doctrines.** A folk religion's doctrines follow its culture: for its own people, many gods, no converts, and a priesthood, warlike temper, asceticism and view of trade from its culture's traits.
+
+**Founded faiths.** Each prophet (who appears in suffering realms, as before) now founds a faith of his own. Its doctrines are fully generated, one normal draw (σ 45) each, on top of:
+
+- his people's openness, trade, hierarchy and martial temper;
+- his own piety, boldness and compassion;
+- whether he preached in a market town;
+- what the realm had suffered in the last ten years, counted separately as famine, revolt and civil war, and great dyings. Born of a plague, a faith tends to preach salvation and asceticism; of strife, holy war; of a market town, a god for all peoples who blesses trade.
+
+A faith is named in its prophet's language after what it holds highest and who it is for: "holy dawn", "spear kin", "peace gate". The name changes with the language's sound changes. A twentieth of the largest group of the prophet's people in his cell (at least 30) follow him at once.
+
+**Spread.** Every five years, each group may lose a share to another faith (five years' worth at once; faith moves at the pace of generations). The target is the faith with the best presence × appeal.
+
+- **Presence.** Presence comes from:
+  - *the cell and around it:* the faith's share of the cell, plus a twentieth of its share in each neighbour;
+  - *missionaries:* a founded faith that seeks converts and holds a fifth or more of a market cell of 2,000 people sends them along every trade link, worth 0.05 × mission (more if it blesses trade);
+  - *the ruler:* his faith gets 0.15 × control in his land, more for a faith with an ordered priesthood and for one of holy war;
+  - *going home:* a people following another people's folk gods is drawn back to its own (0.3).
+- **Appeal.** Appeal is 1 + half its missionary zeal, + 0.3 if founded, + salvation × the group's stress.
+- **Who can join.** A faith for one people draws no one from outside it.
+- **Rate.** The share that converts is 3% × score × (0.4 + stress, + 0.8 within ten years of a great dying) / resistance, at most 60% in a five-year step.
+- **Resistance.** Folk religions resist at 1.3. Founded faiths resist at 1 + their one-god doctrine + 0.3 × their priesthood.
+- **Unmixed land.** Groups in land where only their own faith is held, all around and by their ruler, are left alone.
+
+**Rulers.** A new realm takes the faith of the people of its seat. A ruler of a kingdom or state may take up a founded faith that is strong in his realm or has a sect or priesthood at his court. The chance is 0.4% a year × (0.2 + 3 × its share of his people) × (1 + piety) × (1.5 for a faith for all peoples) × (2 if it is at court). It costs 0.1 × the share of his people who do not follow it in legitimacy. From then on his faith has his roads and priests behind it.
+
+**Doctrines used later.** Asceticism, slavery and trade do little in stage 1 beyond naming and the missionaries' reach. They are there for stage 2 (state religion, minorities, holy war, church lands) and for slavery stage 2.
+
+**Events:** a faith founded (with its creed), a ruler converts, a faith wins its first thousand among a new people, a faith dies out.
+
+**Map and inspector.** The Religion map mode colours each cell by the faith of most of its people: founded faiths bright, folk religions dim. The inspector adds a Faith column to the group table, lists the faiths of a cell with their shares, and gives each founded faith's founding, founder, creed, followers and peoples. It also shows the faith of a realm's rulers.
+
+**Speed.** Spread runs every five years, and skips cells where only one faith is held. Even so, faiths keep groups apart that would otherwise have merged. A 7,000-year run of seed 3 takes 250 s against 237 s before (5%). The first, yearly version cost 3.7 ms a year (15%).
+
+**Calibration (8 seeds, 9,000 years, medians).** Per run:
+
+- **Faiths:** 86 founded by prophets, and 68 of them died out.
+- **At 1000 BCE:** 35% of all people follow a founded faith, and 95% of kingdoms and states are ruled in one. The widest faith reaches 383 peoples. 208 rulers converted.
+- **Seed 7:** the Pipu faith ("sun people"), founded in 5050 BCE, teaching salvation, one god and missions, has 17 million followers among 479 peoples, about a third of the world. The Americas keep their folk religions.
+- **Unchanged checks:** all earlier checks still pass (people under states in 2500–2000 BCE 2.7%, 1500–1000 BCE 4.1%, slaves 0.9%).
+
+The batch checks, in every run:
+
+- at least 20 faiths founded and 10 rulers converted;
+- some faith reaches at least five peoples;
+- in the median run, founded faiths hold 1–60% of all people by 1000 BCE.
+
+Founded faiths spread strongly once a universal, missionary faith gets going, and nearly every kingdom's rulers take one up. That is far earlier than in real history, which the project accepts for now. Stage 2's state religion and minorities, and stage 3's schisms, would break such a faith up along political lines.
+
+Save version 25.
+
 Save version 24.
 
 Save version 23.

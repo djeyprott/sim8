@@ -39,7 +39,7 @@ using namespace sim8;
 
 namespace {
 
-struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; int8_t staple; uint64_t known; uint32_t language; uint64_t tech; uint8_t bond; uint32_t tribe; };
+struct GroupRow { uint32_t cell, culture; float pop, stores, stress; uint8_t livelihood; int8_t staple; uint64_t known; uint32_t language; uint64_t tech; uint8_t bond; uint32_t tribe; uint32_t faith; };
 
 // The chronicle grows to megabytes; it is shared between snapshots and refreshed at most twice a second.
 struct ChronicleData {
@@ -78,6 +78,7 @@ struct Snapshot {
     std::vector<float> feudal_custom;
     std::vector<uint8_t> serf_law;
     std::vector<Disease> diseases;
+    std::vector<uint32_t> polity_faith;
     std::vector<uint32_t> disease_slot;
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
@@ -205,7 +206,7 @@ private:
                 for (int k = 0; k < kMaxCommonTech && i * kMaxCommonTech + k < g.tech.size(); ++k)
                     if (g.tech[i * kMaxCommonTech + k] >= 64) tm |= 1ull << k;
                 s->groups.push_back({g.cell[i], g.culture[i], g.pop[i], g.stores[i], g.stress[i], g.livelihood[i],
-                                     g.staple[i], g.known[i], g.language[i], tm, g.bond[i], g.tribe[i]});
+                                     g.staple[i], g.known[i], g.language[i], tm, g.bond[i], g.tribe[i], i < g.faith.size() ? g.faith[i] : 0});
             }
         // Way of life and main crop of the most people in each cell.
         s->map.livelihood.assign(world_n_, 255);
@@ -218,6 +219,24 @@ private:
             s->map.farm.assign(world_n_, 0.0f);
             s->map.tribe.assign(world_n_, 0);
             std::vector<float> tribe_most(world_n_, 0.0f);
+            {   // The faith of most of each cell's people.
+                s->map.faith.assign(world_n_, 0);
+                std::vector<std::pair<uint64_t, float>> v;
+                v.reserve(s->groups.size());
+                for (const GroupRow& r : s->groups) v.push_back({uint64_t(r.cell) << 32 | r.faith, r.pop});
+                std::sort(v.begin(), v.end());
+                std::vector<float> fmost(world_n_, 0.0f);
+                for (size_t i = 0; i < v.size();) {
+                    size_t j = i;
+                    float sum = 0;
+                    while (j < v.size() && v[j].first == v[i].first) sum += v[j++].second;
+                    const uint32_t cell = uint32_t(v[i].first >> 32);
+                    if (sum > fmost[cell]) { fmost[cell] = sum; s->map.faith[cell] = uint32_t(v[i].first & 0xFFFFFFFFu) + 1; }
+                    i = j;
+                }
+                s->map.faith_founded.resize(st.religions.size());
+                for (size_t k = 0; k < st.religions.size(); ++k) s->map.faith_founded[k] = (st.religions[k].flags & RF_FOUNDED) ? 1 : 0;
+            }
             for (const GroupRow& r : s->groups) {
                 if (!r.bond && r.livelihood == LV_FARMING) s->map.farm[r.cell] += r.pop;
                 if (r.bond) s->map.bond[r.cell] += r.pop;
@@ -270,6 +289,7 @@ private:
         s->map.raging = st.cell_infected;
         s->map.sick_year = st.cell_sick_year;
         s->diseases = st.diseases;
+        s->polity_faith = st.polity_faith;
         s->disease_slot = st.disease_slot;
         s->map.castle = st.cell_castle;
         s->map.fees.assign(st.cell_province.size(), 0.0f);
@@ -1336,7 +1356,7 @@ int main(int argc, char** argv) {
                 float people = c < snap->map.pop.size() ? snap->map.pop[c] : 0.0f;
                 float food = c < snap->map.capacity.size() ? snap->map.capacity[c] : 0.0f;
                 ImGui::Text("People         %.0f (wild food alone could feed %.0f)", people, food);
-                if (ImGui::BeginTable("groups", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
+                if (ImGui::BeginTable("groups", 9, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
                     ImGui::TableSetupColumn("Culture");
                     ImGui::TableSetupColumn("Speaks");
                     ImGui::TableSetupColumn("Way of life");
@@ -1345,6 +1365,7 @@ int main(int argc, char** argv) {
                     ImGui::TableSetupColumn("Stress");
                     ImGui::TableSetupColumn("Status");
                     ImGui::TableSetupColumn("Tribe");
+                    ImGui::TableSetupColumn("Faith");
                     ImGui::TableHeadersRow();
                     for (const GroupRow& gr : snap->groups) {
                         if (gr.cell != c) continue;
@@ -1363,8 +1384,37 @@ int main(int argc, char** argv) {
                         ImGui::TableNextColumn();
                         if (gr.tribe && gr.tribe - 1 < snap->tribes.size()) ImGui::TextUnformatted(names.organization(snap->tribes[gr.tribe - 1].org).c_str());
                         else ImGui::TextUnformatted("-");
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(gr.faith < snap->religions.size() ? names.faith(gr.faith).c_str() : "?");
                     }
                     ImGui::EndTable();
+                }
+                {   // The faiths here, and what the founded ones teach.
+                    std::vector<std::pair<uint32_t, float>> fs;
+                    float all = 0;
+                    for (const GroupRow& gr : snap->groups) {
+                        if (gr.cell != c) continue;
+                        all += gr.pop;
+                        size_t k = 0;
+                        while (k < fs.size() && fs[k].first != gr.faith) ++k;
+                        if (k == fs.size()) fs.push_back({gr.faith, 0.0f});
+                        fs[k].second += gr.pop;
+                    }
+                    std::sort(fs.begin(), fs.end(), [](const auto& x, const auto& y) { return x.second > y.second; });
+                    if (fs.size() > 1) {
+                        std::string line;
+                        for (const auto& [f, pp] : fs)
+                            line += (line.empty() ? "" : ", ") + names.faith(f) + " " + std::to_string(int(std::lround(100.0f * pp / std::max(all, 1.0f)))) + "%";
+                        ImGui::TextWrapped("Faiths here: %s", line.c_str());
+                    }
+                    for (const auto& [f, pp] : fs) {
+                        if (f >= snap->religions.size() || !(snap->religions[f].flags & RF_FOUNDED)) continue;
+                        const Religion& rl = snap->religions[f];
+                        ImGui::TextWrapped("%s (\"%s\"): founded %s by %s; teaches %s; %.0f followers among %u peoples", names.faith(f).c_str(),
+                                           names.faith_meaning(f).c_str(), format_year(rl.founded).c_str(),
+                                           rl.founder ? names.figure(rl.founder - 1).c_str() : "a prophet", names.creed(f, 4).c_str(), rl.followers,
+                                           rl.cultures);
+                    }
                 }
                 uint64_t known = 0;
                 for (const GroupRow& gr : snap->groups)
@@ -1417,6 +1467,8 @@ int main(int argc, char** argv) {
                     ImGui::TextWrapped("Ruled by %s (%s%s)", names.polity(pid).c_str(),
                                        c == po.capital_cell ? "the capital" : ctl >= kCoreControl ? "core land" : ctl >= kProvinceControl ? "a province" : "the fringe of its reach",
                                        po.overlord ? ((po.flags & PF_CLIENT ? ", a client kingdom of " : ", paying tribute to ") + names.polity(po.overlord - 1)).c_str() : "");
+                    if (pid < snap->polity_faith.size() && snap->polity_faith[pid] && snap->polity_faith[pid] - 1 < snap->religions.size())
+                        ImGui::Text("  Faith of its rulers: %s", names.faith(snap->polity_faith[pid] - 1).c_str());
                     if (po.ruler) ImGui::Text("  %s rules; legitimacy %.2f, %.0f warriors", names.figure(po.ruler - 1).c_str(),
                                               po.legitimacy, po.army);
                     // The province this cell belongs to, its holder and his tenure; and how the realm holds its provinces.

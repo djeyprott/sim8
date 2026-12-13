@@ -832,6 +832,7 @@ void Simulation::polity_year_core() {
             succession(p, state_.figures[po.ruler - 1].death_event);
     }
     court_year(yr);
+    faith_year(yr);       // faiths: conversion, missionaries, rulers who convert (faith.cpp)
     unrest_year(yr);   // breakaways and risings (which may turn into wars, fought below)
     slavery_year(yr);  // the enslaved: freedom, flight, debt bondage, revolts, laws (slavery.cpp)
     tribes_year(yr);   // the tribes of the confederations: who belongs, who holds, who leaves (tribes.cpp)

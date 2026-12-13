@@ -39,6 +39,10 @@ public:
     std::string settlement_meaning(uint32_t s) const;
     std::string god(uint32_t religion, int32_t year = INT32_MAX) const;   // "Ombraf"
     std::string god_meaning(uint32_t religion) const;   // "sky father"
+    // A religion's name: a founded faith's own ("Akhtuvan", "holy dawn"), a folk religion's after its god.
+    std::string faith(uint32_t religion, int32_t year = INT32_MAX) const;   // "the Akhtuvan faith" / "the worship of Ombraf"
+    std::string faith_meaning(uint32_t religion) const;                     // "holy dawn" (founded faiths)
+    std::string creed(uint32_t religion, int most = 3) const;              // its strongest doctrines: "one god, holy war"
     bool descends(uint32_t language, uint32_t ancestor) const;
     std::string polity(uint32_t p, int32_t year = INT32_MAX) const;        // "the kingdom of Tikhshon"
     std::string polity_short(uint32_t p, int32_t year = INT32_MAX) const;  // "Tikhshon"

@@ -171,7 +171,14 @@ enum EventType : uint16_t {
     EV_EPIDEMIC_ENDS = 95,    // the wave dies down: culture = the disease, amount = its dead, amount2 = years, spare, flags
     EV_PLAGUE_TOLL = 96,       // a realm loses a good share of its people to it this year: culture2 = the realm, culture = the
                               // disease, amount = dead, amount2 = their share, spare, flags
-    EV_TYPE_COUNT = 97,
+    EV_FAITH_FOUNDED = 97,    // a prophet founds a faith: culture = the faith (religion), cell = the prophet (figure), cell2 =
+                              // where (cell), culture2 = the realm (polity), amount = followers at first
+    EV_RULER_CONVERTS = 98,   // a ruler takes up a faith: culture2 = the realm, cell = the ruler (figure), culture = the faith,
+                              // amount = its share of the realm's people then, cell2 = the faith he left
+    EV_FAITH_SPREADS = 99,    // a founded faith wins its first thousand among a people: culture = the faith, culture2 = the people
+                              // (culture), cell = where (cell)
+    EV_FAITH_DIES = 100,      // its last followers turn away: culture = the faith, amount = most it ever had
+    EV_TYPE_COUNT = 101,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

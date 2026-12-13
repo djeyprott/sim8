@@ -463,6 +463,7 @@ uint64_t Simulation::hash() const {
     h.vec(g.free);
     h.vec(g.bond);
     h.vec(g.tribe);
+    h.vec(g.faith);
     h.vec(state_.cultures);
     h.vec(state_.capacity);
     h.vec(state_.settled_landmass);
@@ -521,6 +522,8 @@ uint64_t Simulation::hash() const {
     h.vec(state_.cell_infected);
     h.vec(state_.cell_sick_year);
     h.vec(state_.cell_met);
+    h.vec(state_.polity_faith);
+    h.vec(state_.faith_reached);
     h.vec(state_.market_through);
     h.vec(state_.region_goods);
     h.vec(state_.region_hub);
@@ -574,6 +577,7 @@ void Simulation::save(const std::string& path) const {
     w.put("GFRE", g.free);
     w.put("GBND", g.bond);
     w.put("GTRB", g.tribe);
+    w.put("GFTH", g.faith);
     w.put("CULT", state_.cultures);
     w.put("CAPA", state_.capacity);
     w.put("SLND", state_.settled_landmass);
@@ -632,6 +636,8 @@ void Simulation::save(const std::string& path) const {
     w.put("CINF", state_.cell_infected);
     w.put("CSKY", state_.cell_sick_year);
     w.put("CMET", state_.cell_met);
+    w.put("PFTH", state_.polity_faith);
+    w.put("FRCH", state_.faith_reached);
     w.put("MTHR", state_.market_through);
     w.put("RGDS", state_.region_goods);
     w.put("RHUB", state_.region_hub);
@@ -688,6 +694,7 @@ void Simulation::load(const std::string& path) {
     s.groups.free = r.get<uint32_t>("GFRE");
     s.groups.bond = r.get<uint8_t>("GBND");
     s.groups.tribe = r.get<uint32_t>("GTRB");
+    s.groups.faith = r.get<uint32_t>("GFTH");
     s.cultures = r.get<Culture>("CULT");
     s.capacity = r.get<float>("CAPA");
     s.settled_landmass = r.get<uint8_t>("SLND");
@@ -746,6 +753,8 @@ void Simulation::load(const std::string& path) {
     s.cell_infected = r.get<uint64_t>("CINF");
     s.cell_sick_year = r.get<int32_t>("CSKY");
     s.cell_met = r.get<uint64_t>("CMET");
+    s.polity_faith = r.get<uint32_t>("PFTH");
+    s.faith_reached = r.get<uint64_t>("FRCH");
     if (r.has("MTHR")) s.market_through = r.get<float>("MTHR");
     if (r.has("RGDS")) s.region_goods = r.get<uint8_t>("RGDS");
     if (r.has("RHUB")) s.region_hub = r.get<int32_t>("RHUB");

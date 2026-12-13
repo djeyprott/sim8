@@ -1,0 +1,406 @@
+// Faith (design doc: "Religion"), stage 1: faith belongs to people, not to cultures.
+//
+// Every group follows a religion. At first it is its people's folk religion, which follows its culture: when a
+// people splits or is absorbed, its folk gods go with it. A prophet (court.cpp) founds a new faith with doctrines of
+// its own, drawn from his people's ways, his temper and what they had suffered: born of a great plague a faith tends
+// to preach salvation and the end of days; of war, holy war or peace; in a market town, a god for all peoples.
+//
+// Faiths spread person to person, a share of a group at a time:
+//   - by presence: the faiths of the cell and its neighbours draw those around them;
+//   - by missionaries: a faith that seeks converts travels the roads of trade from the markets where it is strong;
+//   - from the top: where the ruler has taken up a faith, its priests have his ear and his roads (more so for a faith
+//     with an ordered priesthood, and for one that holds war for it holy, in land newly won);
+//   - in hard times: hungry, stressed, plague-struck people turn to new gods, above all to those promising salvation.
+// A faith for one people only draws no one from outside that people. A people that has left its folk gods for
+// another people's (absorbed, enslaved) drifts back toward its own. Faiths of one god hold their followers hardest.
+// Rulers convert too: to a faith strong in their realm or among their priests, more readily if pious (Ashoka,
+// Constantine), at a cost in legitimacy if most of their people do not share it.
+#include <algorithm>
+#include <cmath>
+
+#include "core/rng.h"
+#include "sim/language.h"
+#include "sim/simulation.h"
+
+namespace sim8 {
+
+namespace {
+constexpr uint32_t kNone = 0xFFFFFFFFu;
+float dv(const Religion& r, int d) { return float(r.doctrine[d]) / 100.0f; }
+int8_t clamp_d(double v) { return int8_t(std::clamp(v, -100.0, 100.0)); }
+}  // namespace
+
+const char* doctrine_name(int d, bool high) {
+    static const char* hi[kDoctrines] = {"for all peoples",  "one god",          "seeks converts",       "an ordered priesthood",
+                                         "holy war",         "monks and ascetics", "slaves among its own", "blesses trade",
+                                         "salvation and the end of days"};
+    static const char* lo[kDoctrines] = {"for one people",   "many gods",        "seeks no converts",    "no priests",
+                                         "preaches peace",   "no ascetics",      "no believer a slave",  "condemns trade and lending",
+                                         "no afterlife"};
+    return d >= 0 && d < kDoctrines ? (high ? hi[d] : lo[d]) : "?";
+}
+
+// A folk religion teaches what its people live by: for them alone, many gods, no converts.
+void Simulation::folk_doctrines(Religion& r, uint32_t culture) {
+    const float* t = &state_.culture_traits[size_t(culture) * kTraits];
+    r.doctrine[DO_UNIVERSAL] = -90;
+    r.doctrine[DO_ONE_GOD] = r.kind == RK_SKY || r.kind == RK_SUN ? -40 : -70;
+    r.doctrine[DO_MISSION] = -80;
+    r.doctrine[DO_HIERARCHY] = clamp_d(80.0 * t[T_HIERARCHY]);
+    r.doctrine[DO_HOLY_WAR] = clamp_d(60.0 * t[T_MARTIAL]);
+    r.doctrine[DO_ASCETIC] = clamp_d(-40.0 + 40.0 * t[T_RELIGIOSITY]);
+    r.doctrine[DO_SLAVERY] = 60;
+    r.doctrine[DO_TRADE] = clamp_d(60.0 * t[T_TRADE]);
+    r.doctrine[DO_SALVATION] = clamp_d(-30.0 + 30.0 * t[T_RELIGIOSITY]);
+}
+
+void Simulation::folk_follows(uint32_t g, uint32_t old_culture) {
+    Groups& G = state_.groups;
+    if (g >= G.faith.size() || old_culture >= state_.cultures.size()) return;
+    if (G.faith[g] == state_.cultures[old_culture].religion) G.faith[g] = state_.cultures[G.culture[g]].religion;
+}
+
+uint32_t Simulation::found_faith(uint32_t prophet, uint32_t cell, uint32_t cause, float famine, float war, float plague) {
+    const Figure& pf = state_.figures[prophet];
+    const uint32_t cu = pf.culture;
+    const float* t = &state_.culture_traits[size_t(cu) * kTraits];
+    const uint32_t id = uint32_t(state_.religions.size());
+    Rng rng(state_.seed, SYS_FAITH, id, 0);
+    const Religion& folk = state_.religions[state_.cultures[cu].religion];
+    Religion r;
+    r.parent = state_.cultures[cu].religion + 1;
+    r.culture = cu;
+    r.founded = int32_t(year());
+    r.kind = folk.kind;
+    r.founder = prophet + 1;
+    r.origin = cell;
+    r.cause = cause;
+    r.flags = RF_FOUNDED;
+    const double market = cell < state_.cell_market.size() && state_.cell_market[cell] >= 0 ? 1.0 : 0.0;
+    auto p = [&](int k) { return double(pf.pers[k]) / 100.0; };
+    auto noise = [&]() { return 45.0 * rng.normal(); };
+    // Drawn in this order (one normal each).
+    const double universal = 10 + 40 * t[T_OPENNESS] + 30 * market + 20 * t[T_TRADE] + noise();
+    r.doctrine[DO_UNIVERSAL] = clamp_d(universal);
+    r.doctrine[DO_ONE_GOD] = clamp_d(-10 + (folk.kind == RK_SKY || folk.kind == RK_SUN ? 30 : 0) + 20 * p(P_PIETY) + noise());
+    r.doctrine[DO_MISSION] = clamp_d(0.5 * universal + 30 * p(P_BOLDNESS) + noise());
+    r.doctrine[DO_HIERARCHY] = clamp_d(-20 + 60 * t[T_HIERARCHY] + noise());
+    r.doctrine[DO_HOLY_WAR] = clamp_d(50 * t[T_MARTIAL] + 60 * war - 40 * p(P_COMPASSION) + noise());
+    r.doctrine[DO_ASCETIC] = clamp_d(30 * p(P_PIETY) + 40 * (famine + plague) - 30 * t[T_TRADE] + noise());
+    r.doctrine[DO_SLAVERY] = clamp_d(30 - 50 * p(P_COMPASSION) - 0.3 * universal + noise());
+    r.doctrine[DO_TRADE] = clamp_d(60 * t[T_TRADE] + 30 * market - 0.3 * r.doctrine[DO_ASCETIC] + noise());
+    r.doctrine[DO_SALVATION] = clamp_d(20 + 80 * plague + 40 * famine + noise());
+    r.god_a = r.doctrine[DO_ONE_GOD] > 40 ? uint16_t(C_GOD) : folk.god_a;
+    // Its name: what it holds highest, and who it is for.
+    std::vector<uint16_t> a, b;
+    if (r.doctrine[DO_SALVATION] > 30) a.insert(a.end(), {C_DAWN, C_BRIGHT, C_STAR});
+    if (r.doctrine[DO_HOLY_WAR] > 30) a.insert(a.end(), {C_SPEAR, C_FIRE, C_STRONG});
+    if (r.doctrine[DO_HOLY_WAR] < -30) a.push_back(C_PEACE);
+    if (r.doctrine[DO_ASCETIC] > 30) a.insert(a.end(), {C_HOLY, C_WHITE});
+    if (r.doctrine[DO_ONE_GOD] > 30) a.insert(a.end(), {C_GOD, C_SUN});
+    if (a.empty()) a.insert(a.end(), {C_GOOD, C_HOLY, C_NEW, C_HEART});
+    if (r.doctrine[DO_UNIVERSAL] > 0) b.insert(b.end(), {C_PEOPLE, C_GATE});
+    else b.insert(b.end(), {C_KIN, C_HEARTH});
+    if (r.doctrine[DO_HIERARCHY] > 30) b.push_back(C_HOUSE);
+    r.name_a = a[rng.below(uint32_t(a.size()))];
+    r.name_b = b[rng.below(uint32_t(b.size()))];
+    state_.religions.push_back(r);
+    return id;
+}
+
+void Simulation::faith_year(int32_t yr) {
+    const World& w = world_;
+    const uint32_t n = w.n;
+    Groups& G = state_.groups;
+    auto& R = state_.religions;
+    auto& F = state_.figures;
+    const size_t np = state_.polities.size();
+    if (G.faith.size() < G.slots()) G.faith.resize(G.slots(), 0);
+    if (state_.polity_faith.size() < np) state_.polity_faith.resize(np, 0);
+    auto& PF = state_.polity_faith;
+    auto universal = [&](uint32_t f) { return R[f].doctrine[DO_UNIVERSAL] >= 0; };
+
+    // A folk religion follows its people: when they take up new gods for a new way of life, their groups do too.
+    const size_t slots = G.slots();
+    for (size_t g = 0; g < slots; ++g) {
+        if (G.pop[g] <= 0) continue;
+        const uint32_t f = G.faith[g], cu = G.culture[g];
+        if (!(R[f].flags & RF_FOUNDED) && R[f].culture == cu && state_.cultures[cu].religion != f) G.faith[g] = state_.cultures[cu].religion;
+    }
+    // The rest moves at the pace of generations: every five years, at five years' worth.
+    constexpr int kStep = 5;
+    if ((yr - kStartYear) % kStep != 0) return;
+
+    // Each cell's faiths and their people.
+    std::vector<uint32_t> start(n + 1, 0), order;
+    for (size_t g = 0; g < slots; ++g)
+        if (G.pop[g] > 0) ++start[G.cell[g] + 1];
+    for (uint32_t c = 0; c < n; ++c) start[c + 1] += start[c];
+    order.resize(start[n]);
+    {
+        std::vector<uint32_t> fill(start.begin(), start.end() - 1);
+        for (size_t g = 0; g < slots; ++g)
+            if (G.pop[g] > 0) order[fill[G.cell[g]]++] = uint32_t(g);
+    }
+    std::vector<uint32_t> fstart(n + 1, 0), ff;   // per cell: (faith, people), most first
+    std::vector<float> fp, cpop(n, 0.0f);
+    for (uint32_t c = 0; c < n; ++c) {
+        const size_t at = ff.size();
+        for (uint32_t i = start[c]; i < start[c + 1]; ++i) {
+            const uint32_t g = order[i];
+            cpop[c] += G.pop[g];
+            size_t k = at;
+            while (k < ff.size() && ff[k] != G.faith[g]) ++k;
+            if (k == ff.size()) {
+                ff.push_back(G.faith[g]);
+                fp.push_back(0.0f);
+            }
+            fp[k] += G.pop[g];
+        }
+        fstart[c + 1] = uint32_t(ff.size());
+    }
+    auto share = [&](uint32_t c, uint32_t f) {
+        for (uint32_t k = fstart[c]; k < fstart[c + 1]; ++k)
+            if (ff[k] == f) return cpop[c] > 0 ? fp[k] / cpop[c] : 0.0f;
+        return 0.0f;
+    };
+
+    // A new realm takes the faith of the people of its seat.
+    for (uint32_t p = 0; p < np; ++p) {
+        const Polity& po = state_.polities[p];
+        if ((po.flags & PF_ENDED) || PF[p]) continue;
+        const uint32_t c = po.capital_cell;
+        float best = -1;
+        for (uint32_t k = fstart[c]; k < fstart[c + 1]; ++k)
+            if (fp[k] > best) { best = fp[k]; PF[p] = ff[k] + 1; }
+        if (!PF[p]) PF[p] = state_.cultures[po.culture].religion + 1;
+    }
+
+    // Missionaries: a faith that seeks converts goes out along the roads of trade from the markets where it is strong.
+    std::vector<std::pair<uint32_t, uint32_t>> trade;
+    for (const TradeLink& l : state_.trade_links) {
+        if (l.a >= state_.settlements.size() || l.b >= state_.settlements.size()) continue;
+        const uint32_t a = state_.settlements[l.a].cell, b = state_.settlements[l.b].cell;
+        if (a == b) continue;
+        trade.push_back({a, b});
+        trade.push_back({b, a});
+    }
+    std::sort(trade.begin(), trade.end());
+    struct Seed { uint32_t cell, faith; float w; };
+    std::vector<Seed> seeds;
+    for (uint32_t c = 0; c < n; ++c) {
+        if (cpop[c] < 2000.0f) continue;
+        for (uint32_t k = fstart[c]; k < fstart[c + 1]; ++k) {
+            const Religion& r = R[ff[k]];
+            if (!(r.flags & RF_FOUNDED) || r.doctrine[DO_MISSION] <= 0 || fp[k] < 0.2f * cpop[c]) continue;
+            const float wgt = 0.05f * dv(r, DO_MISSION) * (1.0f + 0.5f * std::max(0.0f, dv(r, DO_TRADE)));
+            for (auto it = std::lower_bound(trade.begin(), trade.end(), std::make_pair(c, 0u)); it != trade.end() && it->first == c; ++it)
+                seeds.push_back({it->second, ff[k], wgt});
+        }
+    }
+    std::sort(seeds.begin(), seeds.end(), [](const Seed& x, const Seed& y) { return x.cell != y.cell ? x.cell < y.cell : x.faith < y.faith; });
+
+    // Rulers convert: to a founded faith strong in their realm or among their priests.
+    {
+        std::vector<std::vector<std::pair<uint32_t, float>>> rf(np);   // per realm: (faith, people)
+        std::vector<float> rpop(np, 0.0f);
+        for (uint32_t c = 0; c < n; ++c) {
+            const uint32_t o = state_.cell_owner[c];
+            if (!o || o > np) continue;
+            rpop[o - 1] += cpop[c];
+            for (uint32_t k = fstart[c]; k < fstart[c + 1]; ++k) {
+                if (!(R[ff[k]].flags & RF_FOUNDED)) continue;
+                auto& v = rf[o - 1];
+                size_t j = 0;
+                while (j < v.size() && v[j].first != ff[k]) ++j;
+                if (j == v.size()) v.push_back({ff[k], 0.0f});
+                v[j].second += fp[k];
+            }
+        }
+        std::vector<uint32_t> court(np, kNone);   // a sect or priesthood of a founded faith at court
+        for (const Organization& og : state_.orgs)
+            if (og.ended == kAlive && og.polity && og.polity <= np && og.religion && (og.kind == OK_SECT || og.kind == OK_PRIESTHOOD) &&
+                (R[og.religion - 1].flags & RF_FOUNDED))
+                court[og.polity - 1] = og.religion - 1;
+        for (uint32_t p = 0; p < np; ++p) {
+            Polity& po = state_.polities[p];
+            if ((po.flags & PF_ENDED) || po.level < 2 || !po.ruler || F[po.ruler - 1].died != kAlive || rpop[p] <= 0) continue;
+            uint32_t best = kNone;
+            float bs = 0;
+            for (const auto& [f, pp] : rf[p])
+                if (f + 1 != PF[p] && pp > bs) { bs = pp; best = f; }
+            if (court[p] != kNone && court[p] + 1 != PF[p] && (best == kNone || court[p] == best)) best = court[p];
+            if (best == kNone) continue;
+            float s = 0;
+            for (const auto& [f, pp] : rf[p])
+                if (f == best) s = pp / rpop[p];
+            const Figure& ruler = F[po.ruler - 1];
+            Rng rng(state_.seed, SYS_FAITH, uint64_t(p) + (1ull << 40), uint64_t(yr - kStartYear));
+            const double chance = kStep * 0.004 * (0.2 + 3.0 * s) * (1.0 + ruler.pers[P_PIETY] / 100.0) * (universal(best) ? 1.5 : 1.0) *
+                                  (court[p] == best ? 2.0 : 1.0);
+            if (rng.uniform() >= chance) continue;
+            Event e;
+            e.year = yr;
+            e.type = EV_RULER_CONVERTS;
+            e.culture2 = p;
+            e.cell = po.ruler - 1;
+            e.culture = best;
+            e.amount = s;
+            e.cell2 = PF[p] ? PF[p] - 1 : 0;
+            const uint32_t ev = log_event(e, R[best].cause ? std::vector<CauseLink>{{R[best].cause, 0.5f}} : std::vector<CauseLink>{});
+            PF[p] = best + 1;
+            const float cost = 0.1f * (1.0f - s);
+            po.legitimacy = std::max(0.0f, po.legitimacy - cost);
+            add_legitimacy_cause(p, ev, cost);
+        }
+    }
+
+    // Where only one faith is held, in a cell and all around it, there is no one to convert anyone (most of the world).
+    std::vector<uint32_t> only(n, kNone);   // the one faith of the cell and its neighbours, if there is one
+    {
+        std::vector<uint32_t> single(n, kNone - 1);   // (kNone - 1: no people; kNone: more than one faith)
+        for (uint32_t c = 0; c < n; ++c)
+            if (fstart[c + 1] - fstart[c] == 1) single[c] = ff[fstart[c]];
+            else if (fstart[c + 1] > fstart[c]) single[c] = kNone;
+        for (uint32_t c = 0; c < n; ++c) {
+            if (single[c] >= kNone - 1) continue;
+            bool one = true;
+            for (int k = 0; k < w.neighbour_count(c) && one; ++k) {
+                const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+                one = m < 0 || single[m] == kNone - 1 || single[m] == single[c];
+            }
+            if (one) only[c] = single[c];
+        }
+        for (const Seed& sd : seeds) only[sd.cell] = kNone;
+    }
+
+    // Conversion, a share of a group at a time.
+    for (size_t g = 0; g < slots; ++g) {
+        if (G.pop[g] <= 0) continue;
+        const uint32_t c = G.cell[g], a = G.faith[g], cu = G.culture[g];
+        const uint32_t own = state_.cultures[cu].religion;
+        const uint32_t o = state_.cell_owner[c];
+        const uint32_t ruler_faith = o && o <= np && PF[o - 1] ? PF[o - 1] - 1 : kNone;
+        if (only[c] == a && (ruler_faith == kNone || ruler_faith == a) && (a == own || (R[a].flags & RF_FOUNDED) || R[a].culture == cu)) continue;
+        uint32_t best = kNone;
+        float bscore = 0;
+        auto consider = [&](uint32_t b, float presence) {
+            if (b == a || presence <= 0) return;
+            const Religion& rb = R[b];
+            if (!universal(b) && rb.culture != cu) return;   // (a faith for one people draws no one else)
+            const float appeal = 1.0f + 0.5f * std::max(0.0f, dv(rb, DO_MISSION)) + ((rb.flags & RF_FOUNDED) ? 0.3f : 0.0f) +
+                                 dv(rb, DO_SALVATION) * G.stress[g];
+            const float sc = presence * std::max(0.1f, appeal);
+            if (sc > bscore) { bscore = sc; best = b; }
+        };
+        // Presence: this cell, its neighbours, missionaries, the ruler's faith; and their own people's gods.
+        auto here_and_around = [&](uint32_t b) {
+            float pr = share(c, b);
+            for (int k = 0; k < w.neighbour_count(c); ++k) {
+                const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+                if (m >= 0) pr += 0.05f * share(uint32_t(m), b);
+            }
+            return pr;
+        };
+        for (uint32_t k = fstart[c]; k < fstart[c + 1]; ++k) consider(ff[k], here_and_around(ff[k]));
+        for (int j = 0; j < w.neighbour_count(c); ++j) {
+            const int32_t m = w.nbrs[6 * size_t(c) + size_t(j)];
+            if (m < 0) continue;
+            for (uint32_t k = fstart[m]; k < fstart[m + 1]; ++k)
+                if (share(c, ff[k]) <= 0) consider(ff[k], 0.05f * fp[k] / std::max(cpop[m], 1.0f) * (1.0f + 0.5f * std::max(0.0f, dv(R[ff[k]], DO_ASCETIC))));
+        }
+        for (auto it = std::lower_bound(seeds.begin(), seeds.end(), Seed{c, 0, 0}, [](const Seed& x, const Seed& y) { return x.cell < y.cell; });
+             it != seeds.end() && it->cell == c; ++it)
+            consider(it->faith, here_and_around(it->faith) + it->w);
+        if (ruler_faith != kNone) {
+            const Religion& rr = R[ruler_faith];
+            const float ctl = c < state_.cell_control.size() ? state_.cell_control[c] : 0.0f;
+            consider(ruler_faith, here_and_around(ruler_faith) +
+                                      0.15f * ctl * (1.0f + 0.5f * std::max(0.0f, dv(rr, DO_HIERARCHY))) * (1.0f + 0.5f * std::max(0.0f, dv(rr, DO_HOLY_WAR))));
+        }
+        if (a != own && !(R[a].flags & RF_FOUNDED) && R[a].culture != cu) consider(own, here_and_around(own) + 0.3f);   // (back to their own gods)
+        if (best == kNone) continue;
+        const Religion& ra = R[a];
+        const float resist = (ra.flags & RF_FOUNDED) ? 1.0f + std::max(0.0f, dv(ra, DO_ONE_GOD)) + 0.3f * std::max(0.0f, dv(ra, DO_HIERARCHY)) : 1.3f;
+        const bool plagued = c < state_.cell_sick_year.size() && state_.cell_sick_year[c] != kNoSickness && yr - state_.cell_sick_year[c] <= 10;
+        const float receptive = 0.4f + G.stress[g] + (plagued ? 0.8f : 0.0f);
+        const float rate = std::min(0.6f, kStep * 0.03f * bscore * receptive / resist);
+        Rng rng(state_.seed, SYS_FAITH, g, uint64_t(yr - kStartYear));
+        const float moving = rate * G.pop[g];
+        if (moving >= 0.8f * G.pop[g] || (G.pop[g] < 50.0f && rng.uniform() < rate)) {
+            G.faith[g] = best;   // (the whole group)
+            continue;
+        }
+        if (moving < 5.0f) continue;
+        float dev[kTraits];
+        std::copy_n(&G.dev[g * kTraits], kTraits, dev);
+        const uint32_t ng = new_group(c, cu, moving, G.livelihood[g], G.known[g], G.language[g], dev, uint32_t(g));
+        G.faith[ng] = best;
+        G.bond[ng] = G.bond[g];
+        G.stress[ng] = G.stress[g];
+        G.stores[ng] = G.stores[g] * moving / G.pop[g];
+        G.stores[g] -= G.stores[ng];
+        G.pop[g] -= moving;
+    }
+
+    // Followers, peoples reached, and faiths that die.
+    const bool decade = (yr - kStartYear) % 10 == 0;
+    for (Religion& r : R) {
+        r.followers = 0;
+        if (decade) r.cultures = 0;
+    }
+    std::vector<uint64_t> fc;   // faith << 32 | culture, with people (counted once a decade)
+    std::vector<float> fcp;
+    for (size_t g = 0; g < G.slots(); ++g)
+        if (G.pop[g] > 0) R[G.faith[g]].followers += G.pop[g];
+    if ((yr - kStartYear) % 10 == 0) {
+        std::vector<std::pair<uint64_t, float>> v;
+        v.reserve(G.slots());
+        for (size_t g = 0; g < G.slots(); ++g)
+            if (G.pop[g] > 0) v.push_back({uint64_t(G.faith[g]) << 32 | G.culture[g], G.pop[g]});
+        std::sort(v.begin(), v.end());
+        for (size_t i = 0; i < v.size();) {
+            size_t j = i;
+            float s = 0;
+            while (j < v.size() && v[j].first == v[i].first) s += v[j++].second;
+            fc.push_back(v[i].first);
+            fcp.push_back(s);
+            i = j;
+        }
+    }
+    for (size_t i = 0; i < fc.size(); ++i) {
+        const uint32_t f = uint32_t(fc[i] >> 32), cu = uint32_t(fc[i] & 0xFFFFFFFFu);
+        ++R[f].cultures;
+        if (!(R[f].flags & RF_FOUNDED) || fcp[i] < 1000.0f || cu == R[f].culture) continue;
+        auto& FR = state_.faith_reached;
+        auto it = std::lower_bound(FR.begin(), FR.end(), fc[i]);
+        if (it != FR.end() && *it == fc[i]) continue;
+        FR.insert(it, fc[i]);
+        uint32_t where = R[f].origin;
+        float most = 0;
+        for (size_t g = 0; g < G.slots(); ++g)
+            if (G.pop[g] > most && G.faith[g] == f && G.culture[g] == cu) { most = G.pop[g]; where = G.cell[g]; }
+        Event e;
+        e.year = yr;
+        e.type = EV_FAITH_SPREADS;
+        e.culture = f;
+        e.culture2 = cu;
+        e.cell = where;
+        log_event(e, R[f].cause ? std::vector<CauseLink>{{R[f].cause, 0.5f}} : std::vector<CauseLink>{});
+    }
+    for (uint32_t f = 0; f < R.size(); ++f) {
+        Religion& r = R[f];
+        r.peak = std::max(r.peak, r.followers);
+        if (!(r.flags & RF_FOUNDED) || (r.flags & RF_ENDED) || r.followers > 0) continue;
+        r.flags |= RF_ENDED;
+        r.ended = yr;
+        Event e;
+        e.year = yr;
+        e.type = EV_FAITH_DIES;
+        e.culture = f;
+        e.amount = r.peak;
+        log_event(e, r.cause ? std::vector<CauseLink>{{r.cause, 0.3f}} : std::vector<CauseLink>{});
+    }
+}
+
+}  // namespace sim8

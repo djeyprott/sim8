@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 24;
+constexpr uint32_t kSaveVersion = 25;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -371,12 +371,39 @@ enum Trait : int {
 const char* trait_name(int t, bool high);   // "clan and lineage" / "nuclear family"
 
 enum ReligionKind : uint16_t { RK_SPIRITS, RK_SEA, RK_RIVER, RK_EARTH, RK_SKY, RK_SUN, RK_COUNT };
-struct Religion {          // a folk religion (16 bytes): it follows its culture
+// Doctrines (faith.cpp), each from -100 to +100: what a faith teaches. A folk religion's follow its culture; a
+// founded faith's are drawn from its prophet, his people and what they had suffered.
+enum Doctrine : int {
+    DO_UNIVERSAL,   // + for all peoples; - for one people only
+    DO_ONE_GOD,     // + one god; - many gods
+    DO_MISSION,     // + seeks converts
+    DO_HIERARCHY,   // + an ordered priesthood; - congregations without priests
+    DO_HOLY_WAR,    // + war for the faith is holy; - it preaches peace
+    DO_ASCETIC,     // + monks, hermits and fasting
+    DO_SLAVERY,     // + its believers may enslave one another; - none of them may be a slave
+    DO_TRADE,       // + blesses trade and lending; - condemns them
+    DO_SALVATION,   // + salvation, judgement and the end of days
+    kDoctrines
+};
+const char* doctrine_name(int d, bool high);   // "for all peoples" / "for one people"
+enum ReligionFlags : uint8_t { RF_FOUNDED = 1, RF_ENDED = 2 };
+struct Religion {          // a folk religion that follows its culture, or a faith a prophet founded (64 bytes)
     uint32_t parent = 0;   // index + 1
-    uint32_t culture = 0;
+    uint32_t culture = 0;  // folk: its people; founded: the prophet's people
     int32_t founded = 0;
     uint16_t kind = 0, god_a = 0;   // the chief god: kind decides its domain; god_a its epithet concept
+    uint32_t founder = 0;           // figure + 1 (founded faiths)
+    uint32_t origin = 0;            // cell where it began
+    uint32_t cause = 0;             // event + 1 of its founding
+    float followers = 0, peak = 0;  // at the last count (every five years); most ever
+    int32_t ended = 0;              // year its last follower turned away (RF_ENDED)
+    uint32_t cultures = 0;          // peoples with followers (counted once a decade)
+    uint16_t name_a = 0, name_b = 0;   // founded: what its name means (concepts)
+    uint8_t flags = 0;              // RF_
+    int8_t doctrine[11] = {};       // kDoctrines used
+    uint32_t pad = 0;
 };
+static_assert(sizeof(Religion) == 64, "Religion must stay 64 bytes with no padding");
 const char* religion_kind_name(uint16_t kind);   // "the sky father"
 
 struct Settlement {         // a village or town past ~1,000 people (36 bytes, no padding)
@@ -410,6 +437,7 @@ struct Groups {
     std::vector<uint8_t> tech;
     std::vector<uint8_t> bond;           // 1 = enslaved: held by the free people of its cell (design doc: "Slavery")
     std::vector<uint32_t> tribe;         // tribe + 1 its herders belong to (tribes.cpp), 0 = none
+    std::vector<uint32_t> faith;         // the religion it follows (faith.cpp)
     std::vector<uint32_t> free;          // free slots, used last-in first-out
     size_t slots() const { return pop.size(); }
 };
@@ -497,6 +525,8 @@ struct SimState {
     std::vector<uint64_t> cell_exposed, cell_endemic, cell_infected;   // per cell: masks of diseases (epidemics.cpp)
     std::vector<uint64_t> cell_met;                   // per cell: diseases its people have ever met (no longer virgin soil)
     std::vector<int32_t> cell_sick_year;              // per cell: last year a disease raged there
+    std::vector<uint32_t> polity_faith;               // per polity: the faith of its rulers + 1 (faith.cpp)
+    std::vector<uint64_t> faith_reached;              // founded faith << 32 | culture, sorted: peoples it has reached
     std::vector<uint8_t> serf_law;                    // per polity: bit 1 serfdom abolished; bit 2 the chronicle has noted it widespread
     std::vector<float> slave_income;                  // per polity: income from enslaved labour last year
     std::vector<Company> companies;                   // mercenary companies, living and dead (mercenaries.cpp)
@@ -665,6 +695,11 @@ private:
     void feudal_year(int32_t yr);
     void serfdom_year(int32_t yr);                         // serfdom.cpp
     void epidemic_year(int32_t yr);                        // epidemics.cpp
+    void faith_year(int32_t yr);                           // faith.cpp
+    uint32_t found_faith(uint32_t prophet, uint32_t cell, uint32_t cause, float suffering_famine, float suffering_war,
+                         float suffering_plague);
+    void folk_follows(uint32_t g, uint32_t old_culture);   // a group that changes people changes its folk gods with them
+    void folk_doctrines(Religion& r, uint32_t culture);
     float serf_share(uint32_t c) const { return c < state_.cell_serf.size() ? state_.cell_serf[c] : 0.0f; }
     float custom(uint32_t p) const { return p < state_.feudal_custom.size() ? state_.feudal_custom[p] : 0.0f; }
     void end_private_war(uint32_t w, uint8_t result, int32_t yr, float cells);
