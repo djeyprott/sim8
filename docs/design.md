@@ -2153,6 +2153,63 @@ The batch checks:
 - **Conscience.** At first only faiths opposing slavery firmly (doctrine below −30) and for all peoples counted. In seed 7, where the great faiths permit enslaving believers, that left no society at all; milder opposition now counts in proportion.
 - **Raids.** Raids for captives were halved (1.5%, from hunger over 0.4): at first seed 7 had 1,300 a run.
 
+## Religion, stage 2: faith and power
+
+This stage is in faith.cpp (every five years, except the yearly bookkeeping), with hooks in polity.cpp for legitimacy, temple revenue and holy war.
+
+**State religion.**
+
+- **Share.** Each year every realm counts the share of its people who share its rulers' faith. Folk faiths of realms and priesthoods follow their people's folk religion as it changes.
+- **Legitimacy.** The legitimacy target gains 0.15 × (that share − 0.6).
+- **Priests.** Priests of the ruler's own faith uphold him as before (+0.15 × power × loyalty). Priests of another faith undermine him (−0.1 × power).
+- **Conversion.** When a ruler converts, his old faith's priesthood loses half its loyalty.
+- **Priests follow the crown in time.** Every five years:
+  - a sect of the ruler's faith at court may become the realm's priesthood (30%), and the old priests are displaced;
+  - otherwise the old priesthood may take up his faith (10% + 30% × its loyalty).
+
+**How a realm treats other faiths.** Each ruler sets a policy toward those of other faiths: tolerated, taxed or persecuted. It matters once they are 5% of his people.
+
+- **Zeal.** It sets his policy: piety/100 + 0.5 × one god + 0.3 × missions + 0.3 × holy war − 0.5 × compassion/100 − 0.3 × his people's openness, + 0.5 after a great dying in the last ten years (scapegoats), + his own temper (one normal draw, σ 0.25, fixed for his reign).
+- **Thresholds.** He persecutes above 1.2 (once he does, until zeal falls below 1.0). He taxes above 0.4 (until it falls below 0.2), or above 0 when his treasury is empty.
+- **Poll tax.** Taxed unbelievers pay 0.5 × income rate each a year, and the ruler's faith draws them 1.5× as hard.
+- **Persecution.** The ruler's faith draws them 4× as hard (forced conversion). Every five years, with chance 15%, the cell where most unbelievers live suffers a massacre (5–15% of them, 65%) or an expulsion (half of them, driven to a neighbouring cell beyond the realm, 35%). It is a cause of their stress.
+- **In the chronicle.** A change of policy is an event.
+
+**Holy war.** A founded faith whose holy-war doctrine is above 30 makes its rulers readier to attack realms of another faith: the war chance × (1 + holy war/50), and ×3 more if the target holds the faith's holy city (the cell where its prophet first preached). Such a war is declared with a holy-war event as its cause.
+
+**Temple lands.** Each cell keeps a share of its land held by the temples, and whose temples they are.
+
+- **Gifts.** Every five years, in a realm whose priesthood is of the ruler's faith, each cell gives 0.75% × (1 + piety) × (1 + half the faith's asceticism) × (1 + half its priestly hierarchy), doubled after a great dying, up to 40%.
+- **Revenue.** In the economy, temple land pays the priesthood, not the crown.
+- **Conquest.** A conqueror of another faith takes it.
+- **Seizure.** A ruler with little piety (under 20), and an empty treasury or a greedy temper, may seize it where the temples hold 10% or more: 1% a year. He gains ten years of its rents and half the priests' wealth, and his priesthood loses 60% of its loyalty.
+- **In the chronicle.** The temples first coming to hold a fifth of a realm's land is noted.
+
+**New events:** faith policy, persecution (massacre or expulsion), holy war, temple lands (a fifth held, or seized).
+
+**Inspector.** It shows the faith of a realm's rulers, how many share it, how other faiths are treated and how much land the temples hold. For a cell it shows the share of its land that belongs to which faith's temples.
+
+**Calibration (8 seeds, 9,000 years, medians).** Per run:
+
+- **Holy war:** 70 holy wars, 4 of them for a holy city.
+- **Persecution:** 93 massacres (221,000 dead) and 32 expulsions. At the end, 7% of kingdoms and states persecute.
+- **Temple lands:** the temples hold 18% of the land of kingdoms and states, and rulers seized them 82 times.
+- **Unchanged:** wars at 4,996, people under states (3.0% in 2500–2000 BCE, 4.3% in 1500–1000 BCE), slaves (1.0%) and speed (66 ms per simulated year, against 65 for the last stage's batch).
+
+The batch checks:
+
+- holy wars (10 or more) and persecutions (5 or more) in every run;
+- in the median run, temples holding 2–40% of the land and at most half of kingdoms and states persecuting.
+
+**What changed in tuning.**
+
+- **Steadier policies.** Rulers first reconsidered their policy every five years with fresh noise, flipping about 950 times a run. Zeal now carries a temper fixed for the reign, and policies have hysteresis: a change now comes about once per reign.
+- **Less persecution.** It was too common (1,400 massacres a run). The bar to persecute rose from 1.0 to 1.2, an empty treasury no longer feeds zeal (it only argues for the poll tax), and massacres and expulsions fell from 40% to 15% a step.
+- **Priests follow the crown.** At first rulers converted while their priesthoods kept the old folk religion, so no priesthood shared the ruler's faith and the temples got almost no land (under 1%). Now a sect of the ruler's faith can become the priesthood, or the old priests can convert.
+- **The fifth milestone.** It first required a jump from under 15% in one step, which never happens. It now fires the first time a realm passes 20%, or the first time again after a seizure.
+
+Save version 27.
+
 Save version 26.
 
 Save version 25.

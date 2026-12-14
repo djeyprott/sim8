@@ -59,6 +59,10 @@ const char* event_type_name(uint16_t type) {
         case EV_SLAVE_REVOLT: return "Slave revolt";
         case EV_SLAVES_FLEE: return "Slaves flee";
         case EV_ABOLITION: return "Abolition";
+        case EV_FAITH_POLICY: return "Faith policy";
+        case EV_PERSECUTION: return "Persecution";
+        case EV_HOLY_WAR: return "Holy war";
+        case EV_CHURCH_LANDS: return "Temple lands";
         case EV_SLAVE_TRADE: return "Slave trade";
         case EV_CAPTIVE_RAID: return "Raid for slaves";
         case EV_ABOLITIONISTS: return "Abolitionists";
@@ -410,6 +414,30 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_SLAVES_FLEE:
             std::snprintf(b, sizeof b, "%.0f slaves of %s run away to free land beyond its borders this year, most of them from around %s",
                           e.amount, pol(e.culture2).c_str(), at.c_str());
+            break;
+        case EV_FAITH_POLICY: {
+            static const char* how[] = {"tolerates", "taxes", "persecutes"};
+            std::snprintf(b, sizeof b, "%s, of %s, %s those of other faiths in %s (%.0f%% of his people)", fig(e.cell).c_str(),
+                          nb ? nb->faith(e.culture).c_str() : "his faith", how[std::min<int>(e.flags, 2)], pol(e.culture2).c_str(), 100.0f * e.amount);
+            break;
+        }
+        case EV_PERSECUTION:
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "%s drives out %.0f followers of %s", pol(e.culture2).c_str(), e.amount, nb ? nb->faith(e.culture).c_str() : "another faith");
+            else
+                std::snprintf(b, sizeof b, "In %s, %.0f followers of %s are massacred", pol(e.culture2).c_str(), e.amount, nb ? nb->faith(e.culture).c_str() : "another faith");
+            break;
+        case EV_HOLY_WAR:
+            std::snprintf(b, sizeof b, "%s makes holy war for %s on %s%s", pol(e.culture).c_str(), nb ? nb->faith(e.cell).c_str() : "its faith",
+                          pol(e.culture2).c_str(), e.flags & 1 ? ", to take its holy city from the unbelievers" : ", unbelievers");
+            break;
+        case EV_CHURCH_LANDS:
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "%s seizes the lands of the temples of %s in %s (%.0f%% of its land), and their wealth", fig(e.cell).c_str(),
+                              nb ? nb->faith(e.culture).c_str() : "his faith", pol(e.culture2).c_str(), 100.0f * e.amount);
+            else
+                std::snprintf(b, sizeof b, "The temples of %s now hold %.0f%% of the land of %s, given by the pious and never given back",
+                              nb ? nb->faith(e.culture).c_str() : "its faith", 100.0f * e.amount, pol(e.culture2).c_str());
             break;
         case EV_SLAVE_TRADE:
             std::snprintf(b, sizeof b, "%s buys %.0f slaves along the roads of trade, most from %s; %.0f die on the way", pol(e.culture2).c_str(),

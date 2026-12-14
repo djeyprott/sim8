@@ -332,6 +332,25 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_RELIGION, e.culture, "faith");
             add(ET_CULTURE, e.culture2, "people");
             break;
+        case EV_FAITH_POLICY:
+            add(ET_POLITY, e.culture2, "realm");
+            add(ET_FIGURE, e.cell, "ruler");
+            add(ET_RELIGION, e.culture, "faith");
+            break;
+        case EV_PERSECUTION:
+            add(ET_POLITY, e.culture2, "realm");
+            add(ET_RELIGION, e.culture, "victims' faith");
+            break;
+        case EV_HOLY_WAR:
+            add(ET_POLITY, e.culture, "attacker");
+            add(ET_POLITY, e.culture2, "attacked");
+            add(ET_RELIGION, e.cell, "faith");
+            break;
+        case EV_CHURCH_LANDS:
+            add(ET_POLITY, e.culture2, "realm");
+            add(ET_FIGURE, e.cell, "ruler");
+            add(ET_RELIGION, e.culture, "faith");
+            break;
         case EV_SLAVE_TRADE:
             add(ET_POLITY, e.culture2, "buyer");
             if (e.culture != 0xFFFFFFFFu) add(ET_POLITY, e.culture, "seller");

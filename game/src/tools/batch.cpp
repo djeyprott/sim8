@@ -113,7 +113,9 @@ int main(int argc, char** argv) {
         faiths_founded(seeds, 0), faiths_died(seeds, 0), founded_share(seeds, -1), widest_faith(seeds, 0), ruler_converts(seeds, 0),
         realms_founded_faith(seeds, -1),
         slaves_traded(seeds, 0), captive_raids(seeds, 0), captive_raids_other(seeds, 0), societies(seeds, 0), societies_banned(seeds, 0),
-        abolitions_pressed(seeds, 0);
+        abolitions_pressed(seeds, 0),
+        holy_wars(seeds, 0), holy_city_wars(seeds, 0), massacres(seeds, 0), expulsions(seeds, 0), persecuted_dead(seeds, 0), temple_share(seeds, -1),
+        temple_seized(seeds, 0), persecuting_share(seeds, -1);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -583,6 +585,34 @@ int main(int argc, char** argv) {
                             societies_banned[k] = sb;
                             abolitions_pressed[k] = ap;
                         }
+                        {   // Religion, stage 2.
+                            double hw = 0, hc = 0, ma = 0, ex = 0, dd = 0, se = 0;
+                            for (const Event& e : st.events) {
+                                if (e.type == EV_HOLY_WAR) { hw += 1; hc += e.flags & 1; }
+                                if (e.type == EV_PERSECUTION) { if (e.flags & 1) ex += 1; else { ma += 1; dd += e.amount; } }
+                                if (e.type == EV_CHURCH_LANDS && (e.flags & 1)) se += 1;
+                            }
+                            double land = 0, cells = 0, rl = 0, rp = 0;
+                            for (uint32_t c = 0; c < st.cell_church.size(); ++c) {
+                                const uint32_t o = st.cell_owner[c];
+                                if (!o || st.polities[o - 1].level < 2) continue;
+                                land += st.cell_church[c];
+                                cells += 1;
+                            }
+                            for (size_t p = 0; p < st.polities.size() && p < st.faith_policy.size(); ++p) {
+                                if ((st.polities[p].flags & PF_ENDED) || st.polities[p].level < 2) continue;
+                                rl += 1;
+                                rp += st.faith_policy[p] == FP_PERSECUTE;
+                            }
+                            holy_wars[k] = hw;
+                            holy_city_wars[k] = hc;
+                            massacres[k] = ma;
+                            expulsions[k] = ex;
+                            persecuted_dead[k] = dd;
+                            temple_share[k] = cells > 0 ? land / cells : -1;
+                            temple_seized[k] = se;
+                            persecuting_share[k] = rl > 0 ? rp / rl : -1;
+                        }
                         slave_revolts[k] = rv;
                         freed_realms[k] = fr;
                         debt_total[k] = dbt;
@@ -908,6 +938,19 @@ int main(int argc, char** argv) {
                 if (!bt.empty())
                     check(quantile(bt, 0.5) >= 0.6, "where bronze is known, most of its people have tin at hand (runs with bronze)",
                           quantile(bt, 0.5));
+            }
+        }
+        {   // Religion, stage 2.
+            std::printf("       faith and power: %.0f holy wars (%.0f for a holy city); %.0f massacres (%.0f thousand dead), %.0f expulsions; "
+                        "%.0f%% of kingdoms and states persecute at the end; temples hold %.0f%% of their land; %.0f seizures (medians)\n",
+                        quantile(holy_wars, 0.5), quantile(holy_city_wars, 0.5), quantile(massacres, 0.5), quantile(persecuted_dead, 0.5) / 1e3,
+                        quantile(expulsions, 0.5), 100 * quantile(persecuting_share, 0.5), 100 * quantile(temple_share, 0.5), quantile(temple_seized, 0.5));
+            if (years >= 9000) {
+                check(quantile(holy_wars, 0) >= 10 && quantile(massacres, 0) + quantile(expulsions, 0) >= 5,
+                      "rulers make holy war and persecute those of other faiths in every run", quantile(holy_wars, 0));
+                check(quantile(temple_share, 0.5) >= 0.02 && quantile(temple_share, 0.5) <= 0.4 && quantile(persecuting_share, 0.5) <= 0.5,
+                      "temples hold some of the land of kingdoms and states (2-40%), and at most half of them persecute, by 1000 BCE",
+                      quantile(temple_share, 0.5));
             }
         }
         {   // Slavery, stage 2.

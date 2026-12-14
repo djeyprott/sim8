@@ -185,7 +185,15 @@ enum EventType : uint16_t {
     EV_ABOLITIONISTS = 103,   // flags 0: an abolition society forms (culture2 = the realm, cell = its founder (figure), culture =
                               // the faith behind it (religion; 0xFFFFFFFF none), amount = slaves held); flags 1: the masters have it
                               // banned (cell = the ruler)
-    EV_TYPE_COUNT = 104,
+    EV_FAITH_POLICY = 104,    // a ruler changes how his realm treats those of other faiths: culture2 = the realm, cell = the
+                              // ruler (figure), flags = FaithPolicy, amount = their share of his people, culture = his faith
+    EV_PERSECUTION = 105,     // flags 0: a massacre of those of another faith; 1: they are driven out. culture2 = the realm, cell =
+                              // where (cell), culture = their faith (religion), amount = dead or driven out, cell2 = to (cell, flags 1)
+    EV_HOLY_WAR = 106,        // a ruler makes war for his faith: culture = the attacker, culture2 = the attacked (polities), cell =
+                              // his faith (religion), flags 1 = to take its holy city, cell2 = the holy city (cell)
+    EV_CHURCH_LANDS = 107,    // flags 0: the temples come to hold a fifth of a realm's land; 1: a ruler seizes their lands.
+                              // culture2 = the realm, cell = the ruler (figure), culture = the faith, amount = share, amount2 = seized
+    EV_TYPE_COUNT = 108,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

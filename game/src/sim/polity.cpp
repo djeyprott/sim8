@@ -956,6 +956,7 @@ void Simulation::economy_year(int32_t yr) {
     const size_t np = state_.polities.size();
     std::vector<float> income(np, 0.0f), slaves(np, 0.0f), prov_rev(state_.provinces.size(), 0.0f);
     std::vector<float> cell_rev(state_.fees.empty() ? 0 : w.n, 0.0f);   // (what each fee's land pays: feudal.cpp)
+    std::vector<float> church(np, 0.0f);   // what the temples' lands pay them (faith.cpp)
     for (uint32_t c = 0; c < w.n; ++c) {
         const uint32_t o = state_.cell_owner[c];
         if (!o || cell_tilled_[c] <= 0) continue;
@@ -972,11 +973,21 @@ void Simulation::economy_year(int32_t yr) {
                                       float(P.income_rate) * kSerfYield * tier
                                 : 0.0f;
         income[o - 1] += sd;
+        if (c < state_.cell_church.size() && state_.cell_church[c] > 0)
+            church[o - 1] += state_.cell_church[c] * cell_tilled_[c] * float(P.income_rate) * tier;
         if (c < state_.cell_province.size() && state_.cell_province[c])   // (what each province pays: provinces.cpp)
             prov_rev[state_.cell_province[c] - 1] += cell_tilled_[c] * float(P.income_rate) * tier + sl + sd;
         if (!cell_rev.empty()) cell_rev[c] = cell_tilled_[c] * float(P.income_rate) * tier + sl + sd;
     }
     for (uint32_t p = 0; p < np; ++p) income[p] += slaves[p];
+    // The temples' lands pay the priesthood of the realm's faith, not the crown.
+    for (Organization& og : state_.orgs)
+        if (og.kind == OK_PRIESTHOOD && og.ended == kAlive && og.polity && og.polity <= np && church[og.polity - 1] > 0 &&
+            og.polity - 1 < state_.polity_faith.size() && og.religion == state_.polity_faith[og.polity - 1]) {
+            og.wealth += church[og.polity - 1];
+            income[og.polity - 1] -= church[og.polity - 1];
+            church[og.polity - 1] = 0;
+        }
     state_.slave_income.assign(np, 0.0f);
     for (uint32_t p = 0; p < np; ++p) state_.slave_income[p] = slaves[p] * state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));
     for (uint32_t p = 0; p < np; ++p) income[p] *= state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));   // harder taxes, more taken
@@ -1085,8 +1096,13 @@ void Simulation::economy_year(int32_t yr) {
         if (po.flags & PF_NOMAD)   // the clans follow a leader who brings them plunder
             leg_target = 0.2f + 0.35f * std::clamp(po.treasury / (2.0f * income[p] + 50.0f), 0.0f, 1.0f) +
                          (ruler ? (float(ruler->talent[TL_CHARISMA]) / 255.0f - 0.15f) * 0.3f : 0.0f);
+        // Priests of the ruler's own faith uphold him; those of another undermine him (faith.cpp). A ruler of a faith
+        // few of his people share stands on little.
+        const uint32_t pfaith = p < state_.polity_faith.size() ? state_.polity_faith[p] : 0;
         for (const Organization& o : state_.orgs)
-            if (o.polity == p + 1 && o.ended == kAlive && o.kind == OK_PRIESTHOOD) leg_target += 0.15f * o.power * o.loyalty;
+            if (o.polity == p + 1 && o.ended == kAlive && o.kind == OK_PRIESTHOOD)
+                leg_target += (!pfaith || !o.religion || o.religion == pfaith) ? 0.15f * o.power * o.loyalty : -0.1f * o.power;
+        if (p < state_.realm_faith_share.size() && pfaith) leg_target += 0.15f * (state_.realm_faith_share[p] - 0.6f);
         float dl = 0.05f * (leg_target - po.legitimacy) + 0.015f * float(rng.normal());
         if (famine[p]) {
             if (ruler && ruler->pers[P_COMPASSION] > 20 && po.treasury > 0.5f * income[p]) {
@@ -1687,10 +1703,35 @@ void Simulation::wars_year(int32_t yr) {
             if (ore[d] & ~ore[a]) p *= 1.5;
             if (d < state_.toll_income.size() && a < state_.toll_income.size())
                 p *= 1.0 + 0.5 * std::clamp(double(state_.toll_income[d]) / (double(state_.toll_income[a]) + 100.0) - 1.0, 0.0, 1.0);
+            // Holy war (faith.cpp): a faith that holds war for it holy makes its rulers readier to attack those of other
+            // faiths, above all to take its holy city from unbelievers.
+            const uint32_t fa = a < state_.polity_faith.size() ? state_.polity_faith[a] : 0, fdd = d < state_.polity_faith.size() ? state_.polity_faith[d] : 0;
+            bool holy = false, for_city = false;
+            if (fa && fdd && fa != fdd && (state_.religions[fa - 1].flags & RF_FOUNDED)) {
+                const Religion& rf = state_.religions[fa - 1];
+                if (rf.doctrine[DO_HOLY_WAR] > 30) {
+                    holy = true;
+                    for_city = rf.origin < state_.cell_owner.size() && state_.cell_owner[rf.origin] == d + 1;
+                    p *= (1.0 + rf.doctrine[DO_HOLY_WAR] / 50.0) * (for_city ? 3.0 : 1.0);
+                }
+            }
             if (rng.uniform() >= p) continue;
             if (at_war[a] || at_war[d]) continue;   // one war at a time
             // War: declared now, fought month by month (war.cpp).
             std::vector<CauseLink> causes;
+            if (holy) {
+                Event e;
+                e.year = yr;
+                e.type = EV_HOLY_WAR;
+                e.culture = a;
+                e.culture2 = d;
+                e.cell = fa - 1;
+                e.flags = for_city ? 1 : 0;
+                e.cell2 = state_.religions[fa - 1].origin;
+                causes.push_back({log_event(e, state_.religions[fa - 1].cause ? std::vector<CauseLink>{{state_.religions[fa - 1].cause, 0.5f}}
+                                                                                : std::vector<CauseLink>{}),
+                                  1.0f});
+            }
             if (g && g->feud) causes.push_back({g->feud, 0.5f});
             for (const CauseLink& c : legitimacy_causes(d)) causes.push_back({c.event, 0.5f * c.weight});
             if (A.legitimacy < 0.4f)

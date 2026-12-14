@@ -79,6 +79,9 @@ struct Snapshot {
     std::vector<uint8_t> serf_law;
     std::vector<Disease> diseases;
     std::vector<uint32_t> polity_faith;
+    std::vector<float> realm_faith_share, cell_church;
+    std::vector<uint8_t> faith_policy;
+    std::vector<uint32_t> cell_church_faith;
     std::vector<uint32_t> disease_slot;
     std::vector<Figure> figures;
     std::vector<Organization> orgs;
@@ -290,6 +293,10 @@ private:
         s->map.sick_year = st.cell_sick_year;
         s->diseases = st.diseases;
         s->polity_faith = st.polity_faith;
+        s->realm_faith_share = st.realm_faith_share;
+        s->faith_policy = st.faith_policy;
+        s->cell_church = st.cell_church;
+        s->cell_church_faith = st.cell_church_faith;
         s->disease_slot = st.disease_slot;
         s->map.castle = st.cell_castle;
         s->map.fees.assign(st.cell_province.size(), 0.0f);
@@ -1455,6 +1462,10 @@ int main(int argc, char** argv) {
                     const uint64_t rg = (c < snap->map.raging.size() ? snap->map.raging[c] : 0) & ~en;
                     if (rg) ImGui::TextWrapped("Raging here this year: %s", names_of(rg).c_str());
                     if (en) ImGui::TextWrapped("Endemic here, diseases of childhood: %s", names_of(en).c_str());
+                    if (c < snap->cell_church.size() && snap->cell_church[c] >= 0.01f && snap->cell_church_faith[c] &&
+                        snap->cell_church_faith[c] - 1 < snap->religions.size())
+                        ImGui::Text("%.0f%% of this land belongs to the temples of %s", 100.0f * snap->cell_church[c],
+                                    names.faith(snap->cell_church_faith[c] - 1).c_str());
                     const int32_t sy = c < snap->map.sick_year.size() ? snap->map.sick_year[c] : kNoSickness;
                     if (sy != kNoSickness) ImGui::Text("Last great dying here: %s", format_year(sy).c_str());
                 }
@@ -1468,7 +1479,16 @@ int main(int argc, char** argv) {
                                        c == po.capital_cell ? "the capital" : ctl >= kCoreControl ? "core land" : ctl >= kProvinceControl ? "a province" : "the fringe of its reach",
                                        po.overlord ? ((po.flags & PF_CLIENT ? ", a client kingdom of " : ", paying tribute to ") + names.polity(po.overlord - 1)).c_str() : "");
                     if (pid < snap->polity_faith.size() && snap->polity_faith[pid] && snap->polity_faith[pid] - 1 < snap->religions.size())
-                        ImGui::Text("  Faith of its rulers: %s", names.faith(snap->polity_faith[pid] - 1).c_str());
+                    {
+                        const float fs = pid < snap->realm_faith_share.size() ? snap->realm_faith_share[pid] : 0.0f;
+                        const uint8_t fp = pid < snap->faith_policy.size() ? snap->faith_policy[pid] : 0;
+                        ImGui::TextWrapped("  Faith of its rulers: %s, held by %.0f%% of its people; other faiths are %s",
+                                           names.faith(snap->polity_faith[pid] - 1).c_str(), 100.0f * fs, faith_policy_name(fp));
+                        double land = 0, cells = 0;
+                        for (uint32_t k = 0; k < snap->map.owner.size() && k < snap->cell_church.size(); ++k)
+                            if (snap->map.owner[k] == pid + 1) { land += snap->cell_church[k]; cells += 1; }
+                        if (cells > 0 && land / cells >= 0.005) ImGui::Text("  The temples hold %.0f%% of its land", 100.0 * land / cells);
+                    }
                     if (po.ruler) ImGui::Text("  %s rules; legitimacy %.2f, %.0f warriors", names.figure(po.ruler - 1).c_str(),
                                               po.legitimacy, po.army);
                     // The province this cell belongs to, its holder and his tenure; and how the realm holds its provinces.

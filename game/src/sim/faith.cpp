@@ -15,6 +15,19 @@
 // another people's (absorbed, enslaved) drifts back toward its own. Faiths of one god hold their followers hardest.
 // Rulers convert too: to a faith strong in their realm or among their priests, more readily if pious (Ashoka,
 // Constantine), at a cost in legitimacy if most of their people do not share it.
+//
+// Stage 2: faith and power.
+//   - State religion: a ruler's legitimacy rests partly on how many of his people share his faith, and on his priests
+//     (polity.cpp): priests of another faith undermine him. When he converts, his old faith's priests turn against him.
+//   - Minorities: each ruler sets how his realm treats those of other faiths: tolerated, taxed (a poll tax; many convert
+//     to escape it), or persecuted (forced conversion, massacres, expulsions). Zeal comes from his piety and his faith
+//     (one god, missions, holy war), against his compassion and his people's openness; a great dying finds scapegoats.
+//   - Holy war (polity.cpp): a faith that holds war for it holy makes its rulers readier to attack those of other
+//     faiths, the more so to take its holy city, where its prophet first preached, from unbelievers.
+//   - Temple lands: pious rulers give land to the priesthood of their faith, more where it has monks and an ordered
+//     priesthood, and after a great dying. It never dies and never gives land back; its lands pay the priests, not the
+//     crown (polity.cpp). A ruler short of silver and of piety may seize them, and his priests will not forgive it. A
+//     conqueror of another faith takes them.
 #include <algorithm>
 #include <cmath>
 
@@ -29,6 +42,11 @@ constexpr uint32_t kNone = 0xFFFFFFFFu;
 float dv(const Religion& r, int d) { return float(r.doctrine[d]) / 100.0f; }
 int8_t clamp_d(double v) { return int8_t(std::clamp(v, -100.0, 100.0)); }
 }  // namespace
+
+const char* faith_policy_name(uint8_t p) {
+    static const char* k[] = {"tolerated", "taxed", "persecuted"};
+    return p < 3 ? k[p] : "?";
+}
 
 const char* doctrine_name(int d, bool high) {
     static const char* hi[kDoctrines] = {"for all peoples",  "one god",          "seeks converts",       "an ordered priesthood",
@@ -127,9 +145,40 @@ void Simulation::faith_year(int32_t yr) {
         const uint32_t f = G.faith[g], cu = G.culture[g];
         if (!(R[f].flags & RF_FOUNDED) && R[f].culture == cu && state_.cultures[cu].religion != f) G.faith[g] = state_.cultures[cu].religion;
     }
+    // So do the realms and priesthoods that hold it; and how many of each realm's people share its rulers' faith.
+    for (uint32_t p = 0; p < np; ++p) {
+        if (!PF[p]) continue;
+        const Religion& r = R[PF[p] - 1];
+        if (!(r.flags & RF_FOUNDED) && state_.cultures[r.culture].religion != PF[p] - 1) PF[p] = state_.cultures[r.culture].religion + 1;
+    }
+    for (Organization& og : state_.orgs)
+        if (og.ended == kAlive && og.religion && (og.kind == OK_PRIESTHOOD || og.kind == OK_SECT)) {
+            const Religion& r = R[og.religion - 1];
+            if (!(r.flags & RF_FOUNDED) && state_.cultures[r.culture].religion != og.religion - 1) og.religion = state_.cultures[r.culture].religion + 1;
+        }
+    {
+        auto& RS = state_.realm_faith_share;
+        RS.assign(np, 0.0f);
+        std::vector<float> all(np, 0.0f);
+        for (size_t g = 0; g < slots; ++g) {
+            if (G.pop[g] <= 0) continue;
+            const uint32_t o = state_.cell_owner[G.cell[g]];
+            if (!o || o > np) continue;
+            all[o - 1] += G.pop[g];
+            if (PF[o - 1] && G.faith[g] == PF[o - 1] - 1) RS[o - 1] += G.pop[g];
+        }
+        for (uint32_t p = 0; p < np; ++p) RS[p] = all[p] > 0 ? RS[p] / all[p] : 1.0f;
+    }
+
     // The rest moves at the pace of generations: every five years, at five years' worth.
     constexpr int kStep = 5;
     if ((yr - kStartYear) % kStep != 0) return;
+    if (state_.faith_policy.size() < np) state_.faith_policy.resize(np, FP_TOLERATE);
+    if (state_.cell_church.size() < n) {
+        state_.cell_church.resize(n, 0.0f);
+        state_.cell_church_faith.resize(n, 0);
+    }
+    auto& FP = state_.faith_policy;
 
     // Each cell's faiths and their people.
     std::vector<uint32_t> start(n + 1, 0), order;
@@ -248,7 +297,13 @@ void Simulation::faith_year(int32_t yr) {
             e.amount = s;
             e.cell2 = PF[p] ? PF[p] - 1 : 0;
             const uint32_t ev = log_event(e, R[best].cause ? std::vector<CauseLink>{{R[best].cause, 0.5f}} : std::vector<CauseLink>{});
+            const uint32_t old_faith = PF[p];
             PF[p] = best + 1;
+            for (Organization& og : state_.orgs)   // (the priests of the faith he left do not forgive it)
+                if (og.ended == kAlive && og.polity == p + 1 && og.kind == OK_PRIESTHOOD && og.religion == old_faith) {
+                    og.loyalty *= 0.5f;
+                    og.grievance = ev;
+                }
             const float cost = 0.1f * (1.0f - s);
             po.legitimacy = std::max(0.0f, po.legitimacy - cost);
             add_legitimacy_cause(p, ev, cost);
@@ -315,8 +370,10 @@ void Simulation::faith_year(int32_t yr) {
         if (ruler_faith != kNone) {
             const Religion& rr = R[ruler_faith];
             const float ctl = c < state_.cell_control.size() ? state_.cell_control[c] : 0.0f;
-            consider(ruler_faith, here_and_around(ruler_faith) +
-                                      0.15f * ctl * (1.0f + 0.5f * std::max(0.0f, dv(rr, DO_HIERARCHY))) * (1.0f + 0.5f * std::max(0.0f, dv(rr, DO_HOLY_WAR))));
+            // A poll tax on unbelievers drives many to convert; persecution forces them.
+            const float policy = FP[o - 1] == FP_PERSECUTE ? 4.0f : FP[o - 1] == FP_TAX ? 1.5f : 1.0f;
+            consider(ruler_faith, here_and_around(ruler_faith) + 0.15f * ctl * policy * (1.0f + 0.5f * std::max(0.0f, dv(rr, DO_HIERARCHY))) *
+                                                                    (1.0f + 0.5f * std::max(0.0f, dv(rr, DO_HOLY_WAR))));
         }
         if (a != own && !(R[a].flags & RF_FOUNDED) && R[a].culture != cu) consider(own, here_and_around(own) + 0.3f);   // (back to their own gods)
         if (best == kNone) continue;
@@ -341,6 +398,202 @@ void Simulation::faith_year(int32_t yr) {
         G.stores[ng] = G.stores[g] * moving / G.pop[g];
         G.stores[g] -= G.stores[ng];
         G.pop[g] -= moving;
+    }
+
+    // Faith and power, every five years: how each realm treats those of other faiths; persecution; temple lands.
+    {
+        std::vector<float> all(np, 0.0f), minority(np, 0.0f);
+        std::vector<uint32_t> worst_cell(np, kNone);
+        std::vector<float> worst(np, 0.0f), cell_min(n, 0.0f);
+        for (size_t g = 0; g < G.slots(); ++g) {
+            if (G.pop[g] <= 0) continue;
+            const uint32_t c = G.cell[g], o = state_.cell_owner[c];
+            if (!o || o > np) continue;
+            all[o - 1] += G.pop[g];
+            if (PF[o - 1] && G.faith[g] != PF[o - 1] - 1) {
+                minority[o - 1] += G.pop[g];
+                cell_min[c] += G.pop[g];
+                if (cell_min[c] > worst[o - 1]) { worst[o - 1] = cell_min[c]; worst_cell[o - 1] = c; }
+            }
+        }
+        std::vector<uint8_t> plagued(np, 0);
+        for (size_t k = state_.events.size(); k-- > 0;) {
+            const Event& e = state_.events[k];
+            if (e.year < yr - 10) break;
+            if (e.type == EV_PLAGUE_TOLL && e.culture2 < np) plagued[e.culture2] = 1;
+        }
+        // Priests follow the crown in time: a sect of the ruler's faith at court becomes his priesthood; or the old
+        // priesthood takes up his faith (the loyal sooner); or it holds to its own and stands against him.
+        std::vector<uint32_t> priests(np, kNone), other(np, kNone), sect(np, kNone);
+        for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+            const Organization& og = state_.orgs[o];
+            if (og.ended != kAlive || !og.polity || og.polity > np || !PF[og.polity - 1]) continue;
+            if (og.kind == OK_PRIESTHOOD) (og.religion == PF[og.polity - 1] ? priests : other)[og.polity - 1] = o;
+            if (og.kind == OK_SECT && og.religion == PF[og.polity - 1]) sect[og.polity - 1] = o;
+        }
+        for (uint32_t p = 0; p < np; ++p) {
+            if (priests[p] != kNone || (sect[p] == kNone && other[p] == kNone)) continue;
+            Rng rng(state_.seed, SYS_FAITH, uint64_t(p) + (5ull << 40), uint64_t(yr - kStartYear));
+            if (sect[p] != kNone && rng.uniform() < 0.3) {
+                Organization& og = state_.orgs[sect[p]];
+                og.kind = OK_PRIESTHOOD;
+                og.status = OS_SANCTIONED;
+                og.loyalty = std::max(og.loyalty, 0.7f);
+                priests[p] = sect[p];
+                if (other[p] != kNone) state_.orgs[other[p]].loyalty *= 0.5f;   // (the old priests, displaced)
+            } else if (other[p] != kNone && rng.uniform() < 0.1 + 0.3 * state_.orgs[other[p]].loyalty) {
+                state_.orgs[other[p]].religion = PF[p];
+                priests[p] = other[p];
+            }
+        }
+        for (uint32_t p = 0; p < np; ++p) {
+            Polity& po = state_.polities[p];
+            if ((po.flags & PF_ENDED) || po.level < 2 || !po.ruler || F[po.ruler - 1].died != kAlive || !PF[p]) continue;
+            const Figure& ru = F[po.ruler - 1];
+            const Religion& rf = R[PF[p] - 1];
+            const float* t = &state_.culture_traits[size_t(po.culture) * kTraits];
+            Rng rng(state_.seed, SYS_FAITH, uint64_t(p) + (2ull << 40), uint64_t(yr - kStartYear));
+            const float m = minority[p] / std::max(all[p], 1.0f);
+            // The ruler's policy toward those of other faiths: his own temper (fixed for his reign), his faith, his
+            // people's openness, a great dying to blame on someone; slow to change once set.
+            if (m >= 0.05f) {
+                const double temper = 0.25 * Rng(state_.seed, SYS_FAITH, uint64_t(po.ruler) + (4ull << 40), 0).normal();
+                const double zeal = ru.pers[P_PIETY] / 100.0 + 0.5 * dv(rf, DO_ONE_GOD) + 0.3 * dv(rf, DO_MISSION) + 0.3 * dv(rf, DO_HOLY_WAR) -
+                                    0.5 * ru.pers[P_COMPASSION] / 100.0 - 0.3 * t[T_OPENNESS] + (plagued[p] ? 0.5 : 0.0) + temper;
+                const uint8_t cur = FP[p];
+                const double up_p = cur == FP_PERSECUTE ? 1.0 : 1.2, up_t = cur >= FP_TAX ? 0.2 : 0.4;   // (hysteresis)
+                const uint8_t want = zeal > up_p ? FP_PERSECUTE : (zeal > up_t || (po.treasury < 0 && zeal > 0.0)) ? FP_TAX : FP_TOLERATE;
+                if (want != FP[p]) {
+                    FP[p] = want;
+                    Event e;
+                    e.year = yr;
+                    e.type = EV_FAITH_POLICY;
+                    e.culture2 = p;
+                    e.cell = po.ruler - 1;
+                    e.flags = want;
+                    e.amount = m;
+                    e.culture = PF[p] - 1;
+                    std::vector<CauseLink> causes;
+                    if (plagued[p] && want == FP_PERSECUTE)
+                        if (const uint32_t pe = find_event(EV_PLAGUE_TOLL, p)) causes.push_back({pe, 0.8f});
+                    log_event(e, causes);
+                }
+            }
+            if (FP[p] == FP_TAX) {
+                po.treasury += kStep * 0.5f * float(pol_.income_rate) * minority[p];   // (the poll tax)
+            } else if (m >= 0.02f && FP[p] == FP_PERSECUTE && worst_cell[p] != kNone) {
+                // A massacre, or a people driven out: where most of the unbelievers live.
+                const uint32_t c = worst_cell[p];
+                const bool drive = rng.uniform() < 0.35;
+                if (rng.uniform() < 0.15) {
+                    uint32_t to = kNone;
+                    if (drive)
+                        for (int k = 0; k < w.neighbour_count(c) && to == kNone; ++k) {
+                            const int32_t mm = w.nbrs[6 * size_t(c) + size_t(k)];
+                            if (mm >= 0 && state_.cell_owner[mm] != p + 1 && state_.land[mm] >= 0.5f && state_.ice[mm] < 0.5f) to = uint32_t(mm);
+                        }
+                    const float share = drive ? 0.5f : float(0.05 + 0.1 * rng.uniform());
+                    float hit = 0;
+                    uint32_t victims = kNone;
+                    float vmost = 0;
+                    Event e;
+                    e.year = yr;
+                    e.type = EV_PERSECUTION;
+                    e.culture2 = p;
+                    e.cell = c;
+                    e.flags = drive && to != kNone ? 1 : 0;
+                    e.cell2 = to;
+                    const uint32_t ev = log_event(e, FP[p] == FP_PERSECUTE ? std::vector<CauseLink>{{find_event(EV_FAITH_POLICY, p), 1.0f}}
+                                                                           : std::vector<CauseLink>{});
+                    for (uint32_t i = start[c]; i < start[c + 1]; ++i) {   // (the groups of that cell, as they stood)
+                        const uint32_t g = order[i];
+                        if (G.pop[g] <= 0 || G.faith[g] == PF[p] - 1 || G.cell[g] != c) continue;
+                        const float k = share * G.pop[g];
+                        if (G.pop[g] > vmost) { vmost = G.pop[g]; victims = G.faith[g]; }
+                        if (e.flags & 1) {
+                            float dev[kTraits];
+                            std::copy_n(&G.dev[size_t(g) * kTraits], kTraits, dev);
+                            const uint32_t ng = new_group(to, G.culture[g], k, G.livelihood[g], G.known[g], G.language[g], dev, g);
+                            G.faith[ng] = G.faith[g];
+                            G.bond[ng] = 0;
+                            G.stress[ng] = std::min(1.0f, G.stress[g] + 0.3f);
+                        }
+                        G.pop[g] = std::max(0.5f, G.pop[g] - k);
+                        add_stress_cause(g, ev, 0.4f);
+                        hit += k;
+                    }
+                    state_.events[ev - 1].amount = hit;
+                    state_.events[ev - 1].culture = victims == kNone ? 0 : victims;
+                }
+            }
+        }
+        // Each cell's temple lands: given by the pious, kept by the priests, taken by a conqueror of another faith.
+        std::vector<float> share_sum(np, 0.0f), cells(np, 0.0f), before(np, 0.0f);
+        for (uint32_t c = 0; c < n; ++c) {
+            const uint32_t o = state_.cell_owner[c];
+            float& ch = state_.cell_church[c];
+            if (!o || o > np || !PF[o - 1]) { ch = 0; continue; }
+            if (ch > 0 && state_.cell_church_faith[c] != PF[o - 1]) ch = 0;   // (seized by rulers of another faith)
+            before[o - 1] += ch;
+            const uint32_t p = o - 1;
+            if (priests[p] != kNone && state_.polities[p].ruler) {
+                const Religion& rf = R[PF[p] - 1];
+                const Figure& ru = F[state_.polities[p].ruler - 1];
+                ch = std::min(0.4f, ch + kStep * 0.0015f * std::max(0.0f, 1.0f + ru.pers[P_PIETY] / 100.0f) *
+                                             (1.0f + 0.5f * std::max(0.0f, dv(rf, DO_ASCETIC))) * (1.0f + 0.5f * std::max(0.0f, dv(rf, DO_HIERARCHY))) *
+                                             (plagued[p] ? 2.0f : 1.0f));
+                state_.cell_church_faith[c] = PF[p];
+            }
+            share_sum[p] += ch;
+            cells[p] += 1;
+        }
+        for (uint32_t p = 0; p < np; ++p) {
+            Polity& po = state_.polities[p];
+            if ((po.flags & PF_ENDED) || cells[p] <= 0 || !po.ruler || F[po.ruler - 1].died != kAlive) continue;
+            const float avg = share_sum[p] / cells[p], was = before[p] / cells[p];
+            const Figure& ru = F[po.ruler - 1];
+            Rng rng(state_.seed, SYS_FAITH, uint64_t(p) + (3ull << 40), uint64_t(yr - kStartYear));
+            if (avg >= 0.1f && ru.pers[P_PIETY] < 20 && (po.treasury < 0 || ru.pers[P_GREED] > 40) && rng.uniform() < kStep * 0.01) {
+                float seized = 0;
+                for (uint32_t c = 0; c < n; ++c)
+                    if (state_.cell_owner[c] == p + 1 && state_.cell_church[c] > 0) {
+                        seized += state_.cell_church[c] * cell_tilled_[c] * float(pol_.income_rate) * 10.0f;   // (ten years of their rents)
+                        state_.cell_church[c] = 0;
+                    }
+                if (priests[p] != kNone) {
+                    Organization& og = state_.orgs[priests[p]];
+                    seized += 0.5f * og.wealth;
+                    og.wealth *= 0.5f;
+                }
+                po.treasury += seized;
+                Event e;
+                e.year = yr;
+                e.type = EV_CHURCH_LANDS;
+                e.culture2 = p;
+                e.cell = po.ruler - 1;
+                e.culture = PF[p] - 1;
+                e.flags = 1;
+                e.amount = avg;
+                e.amount2 = seized;
+                const uint32_t ev = log_event(e);
+                if (priests[p] != kNone) {
+                    state_.orgs[priests[p]].loyalty *= 0.4f;
+                    state_.orgs[priests[p]].grievance = ev;
+                }
+            } else if (was < 0.2f && avg >= 0.2f && [&] {   // (the first time, or the first since a seizure)
+                           const uint32_t last = find_event(EV_CHURCH_LANDS, p);
+                           return !last || (state_.events[last - 1].flags & 1);
+                       }()) {
+                Event e;
+                e.year = yr;
+                e.type = EV_CHURCH_LANDS;
+                e.culture2 = p;
+                e.cell = po.ruler - 1;
+                e.culture = PF[p] - 1;
+                e.amount = avg;
+                log_event(e);
+            }
+        }
     }
 
     // Followers, peoples reached, and faiths that die.

@@ -524,6 +524,10 @@ uint64_t Simulation::hash() const {
     h.vec(state_.cell_met);
     h.vec(state_.polity_faith);
     h.vec(state_.faith_reached);
+    h.vec(state_.realm_faith_share);
+    h.vec(state_.faith_policy);
+    h.vec(state_.cell_church);
+    h.vec(state_.cell_church_faith);
     h.vec(state_.market_through);
     h.vec(state_.region_goods);
     h.vec(state_.region_hub);
@@ -638,6 +642,10 @@ void Simulation::save(const std::string& path) const {
     w.put("CMET", state_.cell_met);
     w.put("PFTH", state_.polity_faith);
     w.put("FRCH", state_.faith_reached);
+    w.put("RFSH", state_.realm_faith_share);
+    w.put("FPOL", state_.faith_policy);
+    w.put("CCHU", state_.cell_church);
+    w.put("CCHF", state_.cell_church_faith);
     w.put("MTHR", state_.market_through);
     w.put("RGDS", state_.region_goods);
     w.put("RHUB", state_.region_hub);
@@ -755,6 +763,10 @@ void Simulation::load(const std::string& path) {
     s.cell_met = r.get<uint64_t>("CMET");
     s.polity_faith = r.get<uint32_t>("PFTH");
     s.faith_reached = r.get<uint64_t>("FRCH");
+    s.realm_faith_share = r.get<float>("RFSH");
+    s.faith_policy = r.get<uint8_t>("FPOL");
+    s.cell_church = r.get<float>("CCHU");
+    s.cell_church_faith = r.get<uint32_t>("CCHF");
     if (r.has("MTHR")) s.market_through = r.get<float>("MTHR");
     if (r.has("RGDS")) s.region_goods = r.get<uint8_t>("RGDS");
     if (r.has("RHUB")) s.region_hub = r.get<int32_t>("RHUB");

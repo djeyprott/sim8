@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 26;
+constexpr uint32_t kSaveVersion = 27;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -387,6 +387,8 @@ enum Doctrine : int {
 };
 const char* doctrine_name(int d, bool high);   // "for all peoples" / "for one people"
 enum ReligionFlags : uint8_t { RF_FOUNDED = 1, RF_ENDED = 2 };
+enum FaithPolicy : uint8_t { FP_TOLERATE = 0, FP_TAX = 1, FP_PERSECUTE = 2 };   // a realm toward those of other faiths
+const char* faith_policy_name(uint8_t p);                                         // "tolerated"
 struct Religion {          // a folk religion that follows its culture, or a faith a prophet founded (64 bytes)
     uint32_t parent = 0;   // index + 1
     uint32_t culture = 0;  // folk: its people; founded: the prophet's people
@@ -527,6 +529,10 @@ struct SimState {
     std::vector<int32_t> cell_sick_year;              // per cell: last year a disease raged there
     std::vector<uint32_t> polity_faith;               // per polity: the faith of its rulers + 1 (faith.cpp)
     std::vector<uint64_t> faith_reached;              // founded faith << 32 | culture, sorted: peoples it has reached
+    std::vector<float> realm_faith_share;             // per polity: share of its people of its rulers' faith (faith.cpp)
+    std::vector<uint8_t> faith_policy;                // per polity: FP_ toward those of other faiths
+    std::vector<float> cell_church;                   // per cell: share of its land held by the temples
+    std::vector<uint32_t> cell_church_faith;          // per cell: whose temples (religion + 1)
     std::vector<uint8_t> serf_law;                    // per polity: bit 1 serfdom abolished; bit 2 the chronicle has noted it widespread
     std::vector<float> slave_income;                  // per polity: income from enslaved labour last year
     std::vector<Company> companies;                   // mercenary companies, living and dead (mercenaries.cpp)
