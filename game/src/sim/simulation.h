@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 25;
+constexpr uint32_t kSaveVersion = 26;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -663,6 +663,9 @@ private:
     uint32_t enslave(uint32_t cell, uint32_t from_group, float people, uint32_t cause = 0);   // the new group, or kNone
     void enslave_in(uint32_t polity, uint32_t from_group, float people, uint32_t cause);   // over the realm's heartland
     bool slavery_lawful(uint32_t p) const { return p >= state_.slave_law.size() || state_.slave_law[p] == 0; }
+    int slave_rule(uint32_t p) const;              // what a realm's faith says of enslaving believers (slavery.cpp)
+    float slave_appetite(uint32_t p) const;        // slaves its masters want, as a share of its free people
+    void slave_trade_year(int32_t yr);
     void slavery_year(int32_t yr);
     // Mercenary companies (mercenaries.cpp): formed, hired, paid, fighting, betraying, idle.
     void mercs_year(int32_t yr);                          // hiring and the idle (polity phase, before the year's fighting)

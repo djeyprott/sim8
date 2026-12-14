@@ -125,6 +125,7 @@ enum OrgKind : uint8_t {
     OK_MERCHANTS,                                      // trade: a merchant house, with trading posts abroad
     OK_MERCENARIES,                                    // a mercenary company: soldiers for hire (mercenaries.cpp)
     OK_TRIBE,                                          // a tribe of herders under its chief (tribes.cpp)
+    OK_ABOLITIONISTS,                                  // a society to end slavery (slavery.cpp)
     OK_COUNT
 };
 const char* org_kind_name(uint8_t kind);   // "ruling house"

@@ -59,6 +59,9 @@ const char* event_type_name(uint16_t type) {
         case EV_SLAVE_REVOLT: return "Slave revolt";
         case EV_SLAVES_FLEE: return "Slaves flee";
         case EV_ABOLITION: return "Abolition";
+        case EV_SLAVE_TRADE: return "Slave trade";
+        case EV_CAPTIVE_RAID: return "Raid for slaves";
+        case EV_ABOLITIONISTS: return "Abolitionists";
         case EV_SLAVERY_RESTORED: return "Slavery restored";
         case EV_MERC_HIRED: return "Mercenaries hired";
         case EV_MERC_TURNS: return "Mercenaries turn";
@@ -408,10 +411,26 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             std::snprintf(b, sizeof b, "%.0f slaves of %s run away to free land beyond its borders this year, most of them from around %s",
                           e.amount, pol(e.culture2).c_str(), at.c_str());
             break;
+        case EV_SLAVE_TRADE:
+            std::snprintf(b, sizeof b, "%s buys %.0f slaves along the roads of trade, most from %s; %.0f die on the way", pol(e.culture2).c_str(),
+                          e.amount, e.culture != 0xFFFFFFFFu ? pol(e.culture).c_str() : "lands of no realm", e.amount2);
+            break;
+        case EV_CAPTIVE_RAID:
+            std::snprintf(b, sizeof b, "%s, short of slaves, sends its warriors into %s to take captives%s", pol(e.culture).c_str(),
+                          pol(e.culture2).c_str(), e.flags & 1 ? ", unbelievers all" : "");
+            break;
+        case EV_ABOLITIONISTS:
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "The slave-owners of %s have %s ban the society against slavery", pol(e.culture2).c_str(), fig(e.cell).c_str());
+            else
+                std::snprintf(b, sizeof b, "%s founds a society against slavery in %s, where %.0f are held%s%s", fig(e.cell).c_str(), pol(e.culture2).c_str(),
+                              e.amount, nb && e.culture != 0xFFFFFFFFu ? ", in the name of " : "",
+                              nb && e.culture != 0xFFFFFFFFu ? nb->faith(e.culture).c_str() : "");
+            break;
         case EV_ABOLITION:
             if (e.amount >= 1)
-                std::snprintf(b, sizeof b, "%s abolishes slavery in %s and frees %.0f slaves", fig(e.cell).c_str(), pol(e.culture2).c_str(),
-                              e.amount);
+                std::snprintf(b, sizeof b, "%s abolishes slavery in %s and frees %.0f slaves%s", fig(e.cell).c_str(), pol(e.culture2).c_str(),
+                              e.amount, e.flags & 1 ? ", yielding to the society against slavery" : "");
             else
                 std::snprintf(b, sizeof b, "%s abolishes slavery in %s", fig(e.cell).c_str(), pol(e.culture2).c_str());
             break;

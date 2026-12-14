@@ -2096,6 +2096,65 @@ The batch checks, in every run:
 
 Founded faiths spread strongly once a universal, missionary faith gets going, and nearly every kingdom's rulers take one up. That is far earlier than in real history, which the project accepts for now. Stage 2's state religion and minorities, and stage 3's schisms, would break such a faith up along political lines.
 
+## Slavery, stage 2: faith, the slave trade, wars for captives, abolition
+
+This stage is built on stage 1's slave groups and on faiths' slavery doctrine. Most of it is in slavery.cpp; wars for captives are in polity.cpp.
+
+**Faith decides who may be enslaved.** A realm's faith is its rulers' faith. Where that faith holds that no believer may be a slave (its slavery doctrine below 0):
+
+- **Captives.** Captives of the victor's faith are ransomed home, a share −doctrine/100 of them; the rest are taken.
+- **Debt.** Hungry farmers of the realm's faith may not sell themselves.
+- **Converts.** Slaves who take up their masters' faith are freed (1 − 3 × doctrine/100) times as often.
+
+So such realms take their slaves from other faiths. Folk religions permit it.
+
+**Appetite.** Each realm's masters want slaves as a share of its free people:
+
+- 4%, + 10% × hierarchy (when positive), + 4% under a greedy ruler;
+- 2% for herders' confederations and land of no realm, which keep few and sell the rest;
+- none where slavery is abolished.
+
+**The slave trade.** Every year slaves move along each trade link (both ways, market to market):
+
+- **From:** a cell holding more slaves than its masters want, where slavery is lawful or there is no realm.
+- **To:** a cell of a kingdom or state that wants more than it has and can pay.
+- **How many:** up to 15% of the surplus and of the want, at most 2,000, taken from the cell's largest group of slaves (not of the buyer's faith where it forbids enslaving believers).
+- **Losses and price.** A tenth die on the way. The buyer pays three years of a slave's labour each (3 × income rate × slave yield), and the seller's realm gets four-fifths of that.
+- **Long chains.** Over the years slaves pass along chains of markets from raiding frontiers to rich cores.
+- **In the chronicle.** A realm that buys 300 or more in a year logs it, with the realm most came from and the dead.
+
+**Wars for captives.** A kingdom or state short of slaves (hunger = (want − held)/want, over 0.4) may raid a settled neighbour for them. The chance is 1.5% a year × hunger × (1 + greed/100 + boldness/200) × (its army against theirs, 0.2–3) × 1.5 if they are of another faith, and only another faith where its own forbids enslaving believers. It is fought as a raid, so the existing pillage takes the captives home.
+
+**Abolition.**
+
+- **Conscience.** Conscience in a realm is the share of its free people whose faith opposes slavery (doctrine below 0) and is not for one people only (universal ≥ −20), weighted by how firmly it opposes it (−doctrine/50, at most 1).
+- **A society forms.** Where slavery is lawful, slaves are 1% or more, and conscience is above 5%, an abolition society may form: 0.3% × conscience a year, doubled with the administration to read and write. It is a new organization with its founder, its faith and its seat.
+- **Growth.** It gains 3% × conscience in strength a year, and loses up to 2% as slaves grow common (twice that if banned).
+- **Banning.** A greedy ruler, with slaves over 5%, may ban it (it loses half its strength); a ruler without greed may lift the ban.
+- **The law.** The chance of abolition is the old ruler's path plus 0.4% × the society's strength × (1 + compassion), both × (1 + 2 × the faith's opposition), against the masters' weight (1 − 4 × slave share, + 0.3 × strength). The ruler's path is a compassionate, devout ruler where rank matters little, or where his faith opposes slavery strongly. An abolition the society pressed for names it as its cause. The society ends when slavery does.
+
+**New events:** the slave trade, raids for captives, an abolition society founded or banned. An abolition now says when a society pressed it. The inspector shows a realm's faith on enslaving believers and its society (strength, banned).
+
+**Calibration (8 seeds, 9,000 years, medians).** Per run:
+
+- **Trade:** 127,000 slaves bought along the roads of trade.
+- **Raids:** 698 raids for captives, 455 of them on a realm of another faith.
+- **Societies:** 7 abolition societies, none of them banned; 4 abolitions pressed by a society, out of 5 in all (2 before).
+- **Slaves:** 1.1% of the people of kingdoms and states at the end (0.9% before), with 2.2 million taken in war against 1.4 million before.
+- **Unchanged:** wars at 4,612 a run, people under states, and speed (seed 7, 6,000 years: 258 s against 251 s before).
+
+The batch checks:
+
+- at least 20,000 slaves traded and 20 raids for captives in every run;
+- an abolition society in at least one run (whether any forms depends on whether a faith that opposes slavery wins a following, which varies from run to run).
+
+**What changed in tuning.**
+
+- **Conscience.** At first only faiths opposing slavery firmly (doctrine below −30) and for all peoples counted. In seed 7, where the great faiths permit enslaving believers, that left no society at all; milder opposition now counts in proportion.
+- **Raids.** Raids for captives were halved (1.5%, from hunger over 0.4): at first seed 7 had 1,300 a run.
+
+Save version 26.
+
 Save version 25.
 
 Save version 24.

@@ -111,7 +111,9 @@ int main(int argc, char** argv) {
         diseases_born(seeds, 0), plagues_born(seeds, 0), epi_waves(seeds, 0), worst_wave(seeds, 0), epi_dead(seeds, 0), endemic_share(seeds, -1),
         plague_rulers(seeds, 0),
         faiths_founded(seeds, 0), faiths_died(seeds, 0), founded_share(seeds, -1), widest_faith(seeds, 0), ruler_converts(seeds, 0),
-        realms_founded_faith(seeds, -1);
+        realms_founded_faith(seeds, -1),
+        slaves_traded(seeds, 0), captive_raids(seeds, 0), captive_raids_other(seeds, 0), societies(seeds, 0), societies_banned(seeds, 0),
+        abolitions_pressed(seeds, 0);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -566,6 +568,21 @@ int main(int argc, char** argv) {
                             ruler_converts[k] = rc;
                             realms_founded_faith[k] = rl > 0 ? rf / rl : -1;
                         }
+                        {   // Slavery, stage 2.
+                            double trd = 0, cr = 0, cro = 0, so = 0, sb = 0, ap = 0;
+                            for (const Event& e : st.events) {
+                                if (e.type == EV_SLAVE_TRADE) trd += e.amount;
+                                if (e.type == EV_CAPTIVE_RAID) { cr += 1; cro += e.flags & 1; }
+                                if (e.type == EV_ABOLITIONISTS) { so += !(e.flags & 1); sb += e.flags & 1; }
+                                if (e.type == EV_ABOLITION && (e.flags & 1)) ap += 1;
+                            }
+                            slaves_traded[k] = trd;
+                            captive_raids[k] = cr;
+                            captive_raids_other[k] = cro;
+                            societies[k] = so;
+                            societies_banned[k] = sb;
+                            abolitions_pressed[k] = ap;
+                        }
                         slave_revolts[k] = rv;
                         freed_realms[k] = fr;
                         debt_total[k] = dbt;
@@ -893,6 +910,12 @@ int main(int argc, char** argv) {
                           quantile(bt, 0.5));
             }
         }
+        {   // Slavery, stage 2.
+            std::printf("       slave trade: %.0f thousand bought along the roads of trade; %.0f raids for captives (%.0f on another faith); "
+                        "%.0f abolition societies (%.0f banned), %.0f abolitions pressed by one (medians)\n",
+                        quantile(slaves_traded, 0.5) / 1e3, quantile(captive_raids, 0.5), quantile(captive_raids_other, 0.5), quantile(societies, 0.5),
+                        quantile(societies_banned, 0.5), quantile(abolitions_pressed, 0.5));
+        }
         {   // Slavery.
             std::printf("       slavery: %.1f%% of the people of kingdoms and states held as slaves at the end (median run); taken in war "
                         "%.0f thousand, sold for debt %.0f thousand; revolts %.0f (%.0f founding realms of the freed); abolitions %.0f; "
@@ -904,6 +927,9 @@ int main(int argc, char** argv) {
                 check(quantile(slave_share, 0.5) >= 0.005 && quantile(slave_share, 0.5) <= 0.25,
                       "slaves are a real but modest share of the people of kingdoms and states by 1000 BCE (0.5-25%)", quantile(slave_share, 0.5));
                 check(quantile(slave_revolts, 0) >= 1, "the enslaved rise in every run", quantile(slave_revolts, 0));
+                check(quantile(slaves_traded, 0) >= 20000 && quantile(captive_raids, 0) >= 20,
+                      "slaves are traded along the roads, and realms raid for captives, in every run", quantile(slaves_traded, 0));
+                check(quantile(societies, 1) >= 1, "an abolition society forms in at least one run", quantile(societies, 1));
                 check(quantile(slaves_assimilated, 0.5) >= 0.3, "most slaves come to share their masters' culture over the generations (30%+)",
                       quantile(slaves_assimilated, 0.5));
             }

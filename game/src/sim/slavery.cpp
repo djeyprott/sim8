@@ -9,6 +9,19 @@
 // away to free land beyond the border; where many are held together they rise, and are crushed, or break out, or
 // now and then take a town and found a realm of their own. A ruler moved by compassion and faith can abolish
 // slavery in his realm; a later one can bring it back.
+//
+// Stage 2 (design doc: "Slavery, stage 2"):
+//   - Faith: a faith that holds no believer may be a slave (DO_SLAVERY < 0, faith.cpp) spares its own: captives of
+//     the victor's faith are ransomed home, the hungry of the realm's faith may not sell themselves, and slaves who
+//     take up their masters' faith are freed the sooner. So slaves come from other faiths.
+//   - The slave trade: where slaves are more than masters want (the captives of raiders, of nomads, of lands with no
+//     realm), they are sold along the roads of trade, market to market, toward rich realms that want more than they
+//     have; a tenth die on the way. Buyers pay, sellers' realms are paid.
+//   - Wars for captives (polity.cpp): a realm that wants more slaves than it has sends its warriors raiding its
+//     neighbours for them, those of another faith first, and only those where its faith forbids enslaving believers.
+//   - Abolition: where many free people hold a faith that no one may be a slave of a believer and all peoples are one,
+//     and there are slaves among them, an abolition society may form. It grows, may be banned by the masters, and
+//     presses the ruler: he abolishes slavery the sooner, the stronger it is.
 #include <algorithm>
 #include <cmath>
 
@@ -40,11 +53,26 @@ uint32_t Simulation::enslave(uint32_t cell, uint32_t from, float people, uint32_
     return ng;
 }
 
+// What a realm's faith says of enslaving its own believers (+100 may, -100 none may); folk faiths permit it.
+int Simulation::slave_rule(uint32_t p) const {
+    if (p >= state_.polity_faith.size() || !state_.polity_faith[p]) return 60;
+    return state_.religions[state_.polity_faith[p] - 1].doctrine[DO_SLAVERY];
+}
+
 // Captives are shared out among the estates of the victor's heartland: the capital and the land around it that it
 // holds firmly, each taking no more than a fifth of its free people (the rest, at the capital).
 void Simulation::enslave_in(uint32_t p, uint32_t from, float people, uint32_t cause) {
     const World& w = world_;
     if (p >= state_.polities.size() || people < 1.0f) return;
+    // A faith that holds no believer may be a slave spares its own: they are ransomed home.
+    Groups& G = state_.groups;
+    const int rule = slave_rule(p);
+    if (rule < 0 && from < G.slots() && G.pop[from] > 0 && state_.polity_faith[p] && G.faith[from] == state_.polity_faith[p] - 1) {
+        const float spared = people * float(-rule) / 100.0f;
+        G.pop[from] += spared;
+        people -= spared;
+        if (people < 1.0f) return;
+    }
     const uint32_t cap = state_.polities[p].capital_cell;
     std::vector<uint32_t> cells{cap};
     for (size_t i = 0; i < cells.size() && cells.size() < 13; ++i)
@@ -73,6 +101,92 @@ void Simulation::enslave_in(uint32_t p, uint32_t from, float people, uint32_t ca
     enslave(cap, from, left, cause);
 }
 
+// How many slaves a realm's masters want, as a share of its free people: more where rank matters and the ruler is
+// greedy. Realms that forbid slavery want none; herders' confederations keep few and sell the rest.
+float Simulation::slave_appetite(uint32_t p) const {
+    if (p >= state_.polities.size()) return 0.02f;
+    const Polity& po = state_.polities[p];
+    if ((po.flags & PF_ENDED) || !slavery_lawful(p)) return 0.0f;
+    if (po.flags & PF_NOMAD) return 0.02f;
+    const float hier = state_.culture_traits[size_t(po.culture) * kTraits + T_HIERARCHY];
+    const bool greedy = po.ruler && state_.figures[po.ruler - 1].pers[P_GREED] > 30;
+    return 0.04f + 0.1f * std::max(0.0f, hier) + (greedy ? 0.04f : 0.0f);
+}
+
+// The slave trade: market to market along the roads of trade, from where there are more slaves than masters want
+// to rich realms that want more than they have. A tenth die on the way.
+void Simulation::slave_trade_year(int32_t yr) {
+    const World& w = world_;
+    Groups& G = state_.groups;
+    const size_t np = state_.polities.size();
+    auto& P = state_.polities;
+    const float price = 3.0f * float(pol_.income_rate) * kSlaveYield;   // (three years of a slave's labour)
+    std::vector<float> appetite(np + 1, 0.02f);   // [0]: no realm's land
+    for (uint32_t p = 0; p < np; ++p) appetite[p + 1] = slave_appetite(p);
+    auto owner = [&](uint32_t c) { return c < state_.cell_owner.size() ? state_.cell_owner[c] : 0u; };
+    auto sells = [&](uint32_t c) { const uint32_t o = owner(c); return !o || slavery_lawful(o - 1); };
+    auto buys = [&](uint32_t c) {
+        const uint32_t o = owner(c);
+        return o && slavery_lawful(o - 1) && !(P[o - 1].flags & (PF_NOMAD | PF_ENDED)) && P[o - 1].level >= 2 && P[o - 1].treasury > 0;
+    };
+    std::vector<float> supply(w.n, -1.0f);   // (computed when first needed)
+    auto supply_of = [&](uint32_t c) {
+        if (supply[c] < 0) supply[c] = sells(c) ? std::max(0.0f, cell_bond_[c] - appetite[owner(c)] * std::max(0.0f, cell_people_[c] - cell_bond_[c])) : 0.0f;
+        return supply[c];
+    };
+    std::vector<std::pair<uint32_t, uint32_t>> links;
+    for (const TradeLink& l : state_.trade_links) {
+        if (l.a >= state_.settlements.size() || l.b >= state_.settlements.size()) continue;
+        const uint32_t a = state_.settlements[l.a].cell, b = state_.settlements[l.b].cell;
+        if (a == b) continue;
+        links.push_back({a, b});
+        links.push_back({b, a});
+    }
+    std::sort(links.begin(), links.end());
+    links.erase(std::unique(links.begin(), links.end()), links.end());
+    std::vector<float> bought(np, 0.0f), died(np, 0.0f), from_most(np, 0.0f);
+    std::vector<uint32_t> from_realm(np, kNone);
+    std::vector<float> demand_left(w.n, -1.0f);
+    std::vector<uint32_t> top_bond(w.n, kNone);   // each cell's largest group of slaves
+    for (size_t g = 0; g < G.slots(); ++g)
+        if (G.pop[g] > 0 && G.bond[g] && (top_bond[G.cell[g]] == kNone || G.pop[g] > G.pop[top_bond[G.cell[g]]])) top_bond[G.cell[g]] = uint32_t(g);
+    for (const auto& [a, b] : links) {
+        if (!buys(b) || supply_of(a) < 50.0f) continue;
+        const uint32_t ob = owner(b) - 1;
+        if (demand_left[b] < 0) demand_left[b] = std::max(0.0f, appetite[ob + 1] * std::max(0.0f, cell_people_[b] - cell_bond_[b]) - cell_bond_[b]);
+        float m = std::min({0.15f * supply[a], 0.15f * demand_left[b], 2000.0f});
+        if (m < 20.0f || P[ob].treasury < m * price) continue;
+        // From the largest group of slaves there (not of the buyer's faith, where it forbids enslaving believers).
+        const int rule = slave_rule(ob);
+        const uint32_t bf = state_.polity_faith.size() > ob && state_.polity_faith[ob] ? state_.polity_faith[ob] - 1 : kNone;
+        const uint32_t src = top_bond[a];
+        if (src == kNone || (rule < 0 && G.faith[src] == bf)) continue;
+        m = std::min(m, 0.5f * G.pop[src]);
+        if (m < 20.0f) continue;
+        G.pop[src] -= m;
+        enslave(b, src, 0.9f * m, 0);
+        supply[a] -= m;
+        demand_left[b] -= 0.9f * m;
+        P[ob].treasury -= m * price;
+        const uint32_t oa = owner(a);
+        if (oa) P[oa - 1].treasury += 0.8f * m * price;
+        bought[ob] += 0.9f * m;
+        died[ob] += 0.1f * m;
+        if (m > from_most[ob]) { from_most[ob] = m; from_realm[ob] = oa ? oa - 1 : kNone; }
+    }
+    for (uint32_t p = 0; p < np; ++p) {
+        if (bought[p] < 300.0f) continue;
+        Event e;
+        e.year = yr;
+        e.type = EV_SLAVE_TRADE;
+        e.culture2 = p;
+        e.culture = from_realm[p];
+        e.amount = bought[p];
+        e.amount2 = died[p];
+        log_event(e);
+    }
+}
+
 void Simulation::slavery_year(int32_t yr) {
     const World& w = world_;
     const size_t np = state_.polities.size();
@@ -99,6 +213,8 @@ void Simulation::slavery_year(int32_t yr) {
         return best;
     };
 
+    slave_trade_year(yr);
+
     // Per realm: debtors this year, and runaways.
     std::vector<float> debt(np, 0.0f), debt_most(np, 0.0f), fled(np, 0.0f), fled_most(np, 0.0f);
     std::vector<uint32_t> debt_cell(np, 0), debt_cause(np, 0), fled_from(np, 0), fled_to(np, 0);
@@ -117,7 +233,10 @@ void Simulation::slavery_year(int32_t yr) {
             const uint32_t master = cell_top_[c] ? cell_top_[c] - 1 : kNone;
             // Freed by their masters, now and then a household at a time (more often where rank matters less).
             const float hier = master != kNone ? std::clamp(state_.culture_traits[size_t(G.culture[master]) * kTraits + T_HIERARCHY], -1.0f, 1.0f) : 0.0f;
-            if (rng.uniform() < 10.0 * kManumission * (1.0 - 0.5 * hier) && G.pop[g] >= 20.0f) {
+            // Slaves who have taken up a faith that holds no believer may be a slave are freed the sooner.
+            const int rule = o ? slave_rule(o - 1) : 60;
+            const bool believers = o && rule < 0 && state_.polity_faith[o - 1] && G.faith[g] == state_.polity_faith[o - 1] - 1;
+            if (rng.uniform() < 10.0 * kManumission * (1.0 - 0.5 * hier) * (believers ? 1.0 - 3.0 * rule / 100.0 : 1.0) && G.pop[g] >= 20.0f) {
                 const float freed = 0.1f * G.pop[g];
                 float dev[kTraits];
                 std::copy_n(&G.dev[g * kTraits], kTraits, dev);
@@ -166,6 +285,7 @@ void Simulation::slavery_year(int32_t yr) {
             const float sold = kDebtBondage * G.pop[g];
             const uint32_t why = G.last_famine[g] && state_.events[G.last_famine[g] - 1].year >= yr - 5 ? G.last_famine[g]
                                                                                                             : state_.climate_cause[c];
+            if (slave_rule(o - 1) < 0 && state_.polity_faith[o - 1] && G.faith[g] == state_.polity_faith[o - 1] - 1) continue;   // (not among believers)
             if (serf_share(c) >= 0.3f) {   // where lords hold the land, the hungry commend themselves to them as serfs instead
                 const float ff = std::max(1.0f, cell_tilled_[c] - cell_bond_[c]);
                 state_.cell_serf[c] = std::min(0.95f, state_.cell_serf[c] + sold / ff);
@@ -311,6 +431,39 @@ void Simulation::slavery_year(int32_t yr) {
     std::vector<float> held_by(np2, 0.0f);
     for (uint32_t c = 0; c < w.n; ++c)
         if (state_.cell_owner[c] && cell_bond_[c] > 0) held_by[state_.cell_owner[c] - 1] += cell_bond_[c];
+    // Conscience: the free people of each realm whose faith holds that no believer may be a slave and all peoples are
+    // one; and each realm's abolition society, if it has one.
+    std::vector<float> conscience(np2, 0.0f), free_pop(np2, 0.0f);
+    std::vector<uint32_t> conscience_faith(np2, kNone);
+    {
+        std::vector<std::pair<uint64_t, float>> v;   // (realm << 32 | faith, free people) of the faiths of conscience
+        for (size_t g = 0; g < G.slots(); ++g) {
+            if (G.pop[g] <= 0 || G.bond[g]) continue;
+            const uint32_t o = state_.cell_owner[G.cell[g]];
+            if (!o || o > np2) continue;
+            free_pop[o - 1] += G.pop[g];
+            const Religion& r = state_.religions[G.faith[g]];   // (the more firmly it holds it, the more they count)
+            if (r.doctrine[DO_SLAVERY] < 0 && r.doctrine[DO_UNIVERSAL] >= -20)
+                v.push_back({uint64_t(o - 1) << 32 | G.faith[g], G.pop[g] * std::min(1.0f, -float(r.doctrine[DO_SLAVERY]) / 50.0f)});
+        }
+        std::sort(v.begin(), v.end());
+        std::vector<float> best(np2, 0.0f);
+        for (size_t i = 0; i < v.size();) {
+            size_t j = i;
+            float s = 0;
+            while (j < v.size() && v[j].first == v[i].first) s += v[j++].second;
+            const uint32_t p = uint32_t(v[i].first >> 32);
+            conscience[p] += s;
+            if (s > best[p]) { best[p] = s; conscience_faith[p] = uint32_t(v[i].first & 0xFFFFFFFFu); }
+            i = j;
+        }
+        for (uint32_t p = 0; p < np2; ++p) conscience[p] /= std::max(free_pop[p], 1.0f);
+    }
+    std::vector<uint32_t> society(np2, kNone);
+    for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+        const Organization& og = state_.orgs[o];
+        if (og.kind == OK_ABOLITIONISTS && og.ended == kAlive && og.polity && og.polity <= np2) society[og.polity - 1] = o;
+    }
     for (uint32_t p = 0; p < np2; ++p) {
         Polity& po = state_.polities[p];
         if ((po.flags & (PF_ENDED | PF_NOMAD)) || !po.ruler || F[po.ruler - 1].died != kAlive || po.founded == yr) continue;
@@ -318,10 +471,62 @@ void Simulation::slavery_year(int32_t yr) {
         Rng rng(state_.seed, SYS_SLAVERY, uint64_t(p) * 3 + 2, uint64_t(yr - kStartYear));
         const float hier = state_.culture_traits[size_t(po.culture) * kTraits + T_HIERARCHY];
         const float share = held_by[p] / std::max(po.pop, 1.0f);
+        const int rule = slave_rule(p);
+        // An abolition society forms where conscience meets slavery; it grows with its faith, and the masters may
+        // have it banned.
+        if (state_.slave_law[p] == SLAW_LAWFUL && po.level >= 2 && society[p] == kNone && share >= 0.01f && conscience[p] > 0.05f &&
+            rng.uniform() < 0.003 * conscience[p] * (admin_capacity(p) >= 0.5f ? 2.0 : 1.0)) {
+            const int32_t born = yr - 30 - int32_t(rng.below(15));
+            const uint32_t f = new_figure(po.culture, p + 1, born, rng.uniform() < 0.3 ? 1 : 0, 0, 0, 0);
+            state_.figures[f].pers[P_COMPASSION] = int8_t(std::max<int>(state_.figures[f].pers[P_COMPASSION], 70));
+            Event e;
+            e.year = yr;
+            e.type = EV_ABOLITIONISTS;
+            e.culture2 = p;
+            e.cell = f;
+            e.culture = conscience_faith[p];
+            e.amount = held_by[p];
+            const uint32_t ev = log_event(e, conscience_faith[p] != kNone && state_.religions[conscience_faith[p]].cause
+                                                 ? std::vector<CauseLink>{{state_.religions[conscience_faith[p]].cause, 0.5f}}
+                                                 : std::vector<CauseLink>{});
+            const uint32_t hq = po.capital < state_.settlements.size() ? po.capital + 1 : 0;
+            society[p] = found_org(OK_ABOLITIONISTS, p + 1, po.culture, f, hq, 0, {{ev, 1.0f}});
+            state_.orgs[society[p]].religion = conscience_faith[p] != kNone ? conscience_faith[p] + 1 : 0;
+            state_.orgs[society[p]].grievance = ev;
+        }
+        float push = 0;   // the society's weight on the ruler
+        if (society[p] != kNone) {
+            Organization& og = state_.orgs[society[p]];
+            const float grow = 0.03f * conscience[p] - 0.02f * std::min(1.0f, 4.0f * share) * (og.status == OS_BANNED ? 2.0f : 1.0f);
+            og.power = std::clamp(og.power + grow, 0.0f, 1.0f);
+            og.members = og.power * conscience[p] * free_pop[p] * 0.01f;
+            if (og.status != OS_BANNED && r.pers[P_GREED] > 30 && share > 0.05f && rng.uniform() < 0.02 * (r.pers[P_GREED] - 30) / 70.0) {
+                og.status = OS_BANNED;   // (the masters have the ruler's ear)
+                og.power *= 0.5f;
+                Event e;
+                e.year = yr;
+                e.type = EV_ABOLITIONISTS;
+                e.culture2 = p;
+                e.cell = po.ruler - 1;
+                e.flags = 1;
+                log_event(e, {{og.grievance, 1.0f}});
+            } else if (og.status == OS_BANNED && r.pers[P_GREED] <= 0 && rng.uniform() < 0.05) {
+                og.status = OS_TOLERATED;
+            }
+            if (state_.slave_law[p] != SLAW_LAWFUL) {   // (its work is done)
+                og.ended = yr;
+                society[p] = kNone;
+            } else push = og.power;
+        }
         if (state_.slave_law[p] == SLAW_LAWFUL) {
-            if (po.level < 2 || r.pers[P_COMPASSION] <= 40 || r.pers[P_PIETY] <= 20 || hier >= 0.2f) continue;
-            const double chance = 0.0015 * (r.pers[P_COMPASSION] - 40) / 60.0 * std::max(0.0, 1.0 - 4.0 * share);
-            if (rng.uniform() >= chance) continue;
+            // The ruler: compassionate and devout where rank matters little, or of a faith that holds no believer may
+            // be a slave; pressed by a society.
+            const double faith_push = 1.0 + 2.0 * std::max(0, -rule) / 100.0;
+            const bool kind = r.pers[P_COMPASSION] > 40 && r.pers[P_PIETY] > 20 && (hier < 0.2f || rule < -50);
+            double chance = kind ? 0.0015 * (r.pers[P_COMPASSION] - 40) / 60.0 * faith_push : 0.0;
+            chance += 0.004 * push * (1.0 + std::max(0, int(r.pers[P_COMPASSION])) / 100.0) * faith_push;
+            chance *= std::max(0.0, 1.0 - 4.0 * share) + 0.3 * push;
+            if (po.level < 2 || rng.uniform() >= chance) continue;
             state_.slave_law[p] = SLAW_ABOLISHED;
             Event e;
             e.year = yr;
@@ -329,7 +534,10 @@ void Simulation::slavery_year(int32_t yr) {
             e.culture2 = p;
             e.cell = po.ruler - 1;
             e.amount = held_by[p];
-            const uint32_t ev = log_event(e);
+            e.flags = push > 0 ? 1 : 0;   // (pressed by an abolition society)
+            const uint32_t ev = log_event(e, society[p] != kNone ? std::vector<CauseLink>{{state_.orgs[society[p]].grievance, 1.0f}}
+                                                                 : std::vector<CauseLink>{});
+            if (society[p] != kNone) state_.orgs[society[p]].ended = yr;
             const float cost = std::min(0.15f, 0.5f * share);
             po.legitimacy = std::max(0.0f, po.legitimacy - cost);
             add_legitimacy_cause(p, ev, cost);

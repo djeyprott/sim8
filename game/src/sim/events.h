@@ -178,7 +178,14 @@ enum EventType : uint16_t {
     EV_FAITH_SPREADS = 99,    // a founded faith wins its first thousand among a people: culture = the faith, culture2 = the people
                               // (culture), cell = where (cell)
     EV_FAITH_DIES = 100,      // its last followers turn away: culture = the faith, amount = most it ever had
-    EV_TYPE_COUNT = 101,
+    EV_SLAVE_TRADE = 101,     // a realm buys slaves along the roads of trade this year: culture2 = the buyer (polity), culture =
+                              // the realm most came from (0xFFFFFFFF: lands of no realm), amount = bought, amount2 = died on the way
+    EV_CAPTIVE_RAID = 102,    // a realm raids a neighbour for slaves: culture = the raider, culture2 = the raided (polities),
+                              // amount = how short of slaves it is (0..1), flags 1 = they are of another faith
+    EV_ABOLITIONISTS = 103,   // flags 0: an abolition society forms (culture2 = the realm, cell = its founder (figure), culture =
+                              // the faith behind it (religion; 0xFFFFFFFF none), amount = slaves held); flags 1: the masters have it
+                              // banned (cell = the ruler)
+    EV_TYPE_COUNT = 104,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

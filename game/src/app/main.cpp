@@ -1531,6 +1531,19 @@ int main(int argc, char** argv) {
                         ImGui::Text("  %.0f slaves (%.0f%% of its people); their labour yielded %.0f last year", held,
                                     100.0f * held / std::max(po.pop, 1.0f), pid < snap->slave_income.size() ? snap->slave_income[pid] : 0.0f);
                     else ImGui::TextUnformatted("  Slavery is lawful; no slaves are held");
+                    {   // What its faith says of enslaving believers; its society against slavery.
+                        const uint32_t pf = pid < snap->polity_faith.size() ? snap->polity_faith[pid] : 0;
+                        if (pf && pf - 1 < snap->religions.size()) {
+                            const int rule = snap->religions[pf - 1].doctrine[DO_SLAVERY];
+                            if (rule < 0) ImGui::Text("  Its faith holds that no believer may be a slave (%d)", rule);
+                        }
+                        for (const Organization& og : snap->orgs)
+                            if (og.kind == OK_ABOLITIONISTS && og.ended == kAlive && og.polity == pid + 1) {
+                                const size_t oi = size_t(&og - snap->orgs.data());
+                                ImGui::TextWrapped("  %s presses for an end to slavery (strength %.2f%s)", names.organization(uint32_t(oi)).c_str(), og.power,
+                                                   og.status == OS_BANNED ? ", banned" : "");
+                            }
+                    }
                     {   // Serfdom in the realm.
                         double serfs = 0;
                         for (uint32_t k = 0; k < snap->map.owner.size() && k < snap->map.serf.size() && k < snap->map.farm.size(); ++k)

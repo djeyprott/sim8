@@ -251,6 +251,18 @@ uint32_t Simulation::found_org(uint8_t kind, uint32_t p1, uint32_t culture, uint
             o.agenda[AG_PIETY] = ag(100.0 * t[T_RELIGIOSITY] * 0.3);
             o.agenda[AG_INDEPENDENCE] = ag(30);
             break;
+        case OK_ABOLITIONISTS:   // named for its founder; it chooses its leaders, and lives by conscience, not wealth
+            o.name_a = f.name_a;
+            o.name_b = f.name_b;
+            o.rule = OR_ELECTED;
+            o.status = OS_TOLERATED;
+            o.members = 50;
+            o.power = 0.05f;
+            o.agenda[AG_WEALTH] = ag(-60);
+            o.agenda[AG_INFLUENCE] = ag(60);
+            o.agenda[AG_PIETY] = ag(70);
+            o.agenda[AG_INDEPENDENCE] = ag(20);
+            break;
         case OK_TRIBE:   // named for its first chief, from whose line the chiefs come
             o.name_a = f.name_a;
             o.name_b = f.name_b;
@@ -404,7 +416,7 @@ void Simulation::orgs_year(int32_t yr) {
     for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
         if (state_.orgs[o].ended != kAlive) continue;
         Organization& og0 = state_.orgs[o];
-        if (og0.kind == OK_MERCENARIES || og0.kind == OK_TRIBE) {   // (companies and tribes keep their own counsel: mercenaries.cpp, tribes.cpp) - they only choose leaders here
+        if (og0.kind == OK_MERCENARIES || og0.kind == OK_TRIBE || og0.kind == OK_ABOLITIONISTS) {   // (abolition societies: slavery.cpp)   // (companies and tribes keep their own counsel: mercenaries.cpp, tribes.cpp) - they only choose leaders here
             if (!og0.leader || !alive(F[og0.leader - 1]) || F[og0.leader - 1].org != o + 1) org_succession(o, og0.leader ? F[og0.leader - 1].death_event : 0);
             continue;
         }

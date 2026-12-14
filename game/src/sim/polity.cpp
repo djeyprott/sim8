@@ -49,7 +49,7 @@ const char* talent_name(int t) {
 }
 
 const char* org_kind_name(uint8_t kind) {
-    static const char* k[] = {"ruling house", "warrior band", "priesthood", "noble house", "sect", "governor's household", "rebel band", "scribal college", "merchant house", "mercenary company", "tribe"};
+    static const char* k[] = {"ruling house", "warrior band", "priesthood", "noble house", "sect", "governor's household", "rebel band", "scribal college", "merchant house", "mercenary company", "tribe", "abolition society"};
     return kind < OK_COUNT ? k[kind] : "?";
 }
 
@@ -1544,6 +1544,19 @@ void Simulation::wars_year(int32_t yr) {
     std::vector<uint8_t> at_war(state_.polities.size(), 0);
     for (const War& wr : state_.wars)
         if (wr.ended == kAlive) at_war[wr.side[0]] = at_war[wr.side[1]] = 1;
+    // How short of slaves each realm is (slavery.cpp): the share it wants, against the share it holds.
+    std::vector<float> hunger(state_.polities.size(), 0.0f);
+    {
+        std::vector<float> held(state_.polities.size(), 0.0f);
+        for (uint32_t c = 0; c < w.n && c < cell_bond_.size(); ++c)
+            if (state_.cell_owner[c] && cell_bond_[c] > 0) held[state_.cell_owner[c] - 1] += cell_bond_[c];
+        for (uint32_t p = 0; p < state_.polities.size(); ++p) {
+            const Polity& po = state_.polities[p];
+            if ((po.flags & (PF_ENDED | PF_NOMAD)) || po.level < 2) continue;
+            const float want = slave_appetite(p);
+            if (want > 0) hunger[p] = std::clamp((want - held[p] / std::max(po.pop, 1.0f)) / want, 0.0f, 1.0f);
+        }
+    }
     // What each realm holds worth fighting for: ore (copper, tin, iron, gold, silver) and rich trade.
     std::vector<uint8_t> ore(state_.polities.size(), 0);
     for (size_t k = 0; k + 2 < w.rsrc.size(); k += 3) {
@@ -1632,6 +1645,30 @@ void Simulation::wars_year(int32_t yr) {
                 break;
             }
             if (A.flags & PF_NOMAD) continue;   // (confederations fight one another in raids among the clans)
+            // Wars for captives: a realm short of slaves raids its neighbours for them, those of another faith first,
+            // and only those where its own faith forbids enslaving believers.
+            if (hunger[a] > 0.4f && !(D.flags & PF_NOMAD) && !at_war[a] && !at_war[d]) {
+                const uint32_t fa = a < state_.polity_faith.size() ? state_.polity_faith[a] : 0, fd = d < state_.polity_faith.size() ? state_.polity_faith[d] : 0;
+                const bool other = fa != fd;
+                if (other || slave_rule(a) >= 0) {
+                    Rng rs(state_.seed, SYS_SLAVERY, (uint64_t(a) << 32 | d) ^ (1ull << 63), uint64_t(yr - kStartYear));
+                    const double chance = 0.015 * hunger[a] * std::clamp(1.0 + ra.pers[P_GREED] / 100.0 + ra.pers[P_BOLDNESS] / 200.0, 0.3, 2.5) *
+                                          std::clamp((A.army + 1.0) / (D.army + 1.0), 0.2, 3.0) * (other ? 1.5 : 1.0);
+                    if (rs.uniform() < chance) {
+                        Event e;
+                        e.year = yr;
+                        e.type = EV_CAPTIVE_RAID;
+                        e.culture = a;
+                        e.culture2 = d;
+                        e.amount = hunger[a];
+                        e.flags = other ? 1 : 0;
+                        const uint32_t ev = log_event(e, legitimacy_causes(a));
+                        declare_war(a, d, false, {{ev, 1.0f}}, yr, WA_RAID);
+                        at_war[a] = at_war[d] = 1;
+                        break;
+                    }
+                }
+            }
             Rng rng(state_.seed, SYS_POLITY, (uint64_t(a) << 32 | d) * 3 + 1, uint64_t(yr - kStartYear));
             double p = pol_.war_rate;
             if (D.flags & PF_NOMAD) p *= 0.5;   // a punitive campaign into the grasslands

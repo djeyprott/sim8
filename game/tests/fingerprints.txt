@@ -2,4 +2,4 @@
 # CI runs each line and compares the state hash. A change that alters history on purpose must update this file
 # (run tests/check_fingerprints.sh WORLD HEADLESS --update); a mismatch on only one platform is a bug.
 # seed  years  threads  hash
-7       9000   2        f2d40f0417b93cbd
+7       9000   2        d56824d4700a9ffc
