@@ -43,6 +43,7 @@ public:
     std::string faith(uint32_t religion, int32_t year = INT32_MAX) const;   // "the Akhtuvan faith" / "the worship of Ombraf"
     std::string faith_meaning(uint32_t religion) const;                     // "holy dawn" (founded faiths)
     std::string creed(uint32_t religion, int most = 3) const;              // its strongest doctrines: "one god, holy war"
+    std::string lineage(uint32_t religion) const;                           // "a heresy of the Pipu faith" / "" for a new faith
     bool descends(uint32_t language, uint32_t ancestor) const;
     std::string polity(uint32_t p, int32_t year = INT32_MAX) const;        // "the kingdom of Tikhshon"
     std::string polity_short(uint32_t p, int32_t year = INT32_MAX) const;  // "Tikhshon"

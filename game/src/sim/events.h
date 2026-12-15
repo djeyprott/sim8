@@ -193,7 +193,9 @@ enum EventType : uint16_t {
                               // his faith (religion), flags 1 = to take its holy city, cell2 = the holy city (cell)
     EV_CHURCH_LANDS = 107,    // flags 0: the temples come to hold a fifth of a realm's land; 1: a ruler seizes their lands.
                               // culture2 = the realm, cell = the ruler (figure), culture = the faith, amount = share, amount2 = seized
-    EV_TYPE_COUNT = 108,
+    EV_FAITH_SCHISM = 108,          // a realm's church breaks with the rest of its faith: culture = the new church (religion), cell =
+                              // the faith it left (religion), culture2 = the realm (polity), amount = followers who go with it
+    EV_TYPE_COUNT = 109,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

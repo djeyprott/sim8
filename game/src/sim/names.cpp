@@ -103,6 +103,16 @@ std::string NameBook::faith_meaning(uint32_t r) const {
     return lex_.meaning(religions_[r].name_a, religions_[r].name_b);
 }
 
+std::string NameBook::lineage(uint32_t r) const {
+    if (r >= religions_.size()) return "";
+    const Religion& rl = religions_[r];
+    if (!rl.parent || !(rl.flags & (RF_HERESY | RF_SCHISM))) return "";
+    const std::string from = faith(rl.parent - 1);
+    if (rl.flags & RF_SCHISM) return "a church broken away from " + from;
+    if (rl.flags & RF_REFORM) return "a reform of " + from;
+    return "a heresy of " + from;
+}
+
 std::string NameBook::creed(uint32_t r, int most) const {
     if (r >= religions_.size()) return "?";
     const Religion& rl = religions_[r];

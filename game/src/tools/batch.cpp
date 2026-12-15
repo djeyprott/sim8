@@ -115,7 +115,8 @@ int main(int argc, char** argv) {
         slaves_traded(seeds, 0), captive_raids(seeds, 0), captive_raids_other(seeds, 0), societies(seeds, 0), societies_banned(seeds, 0),
         abolitions_pressed(seeds, 0),
         holy_wars(seeds, 0), holy_city_wars(seeds, 0), massacres(seeds, 0), expulsions(seeds, 0), persecuted_dead(seeds, 0), temple_share(seeds, -1),
-        temple_seized(seeds, 0), persecuting_share(seeds, -1);
+        temple_seized(seeds, 0), persecuting_share(seeds, -1),
+        realm_schisms(seeds, 0), people_schisms(seeds, 0), heresies(seeds, 0), reforms(seeds, 0), largest_faith_share(seeds, -1);
     std::vector<int> leader_macro(seeds, -1), first_state_macro(seeds, -1);
     // Phase 7: courts.
     std::vector<double> living_figures(seeds, 0), outlived(seeds, 0), exceptional_per_century(seeds, 0), coups(seeds, 0);
@@ -613,6 +614,24 @@ int main(int argc, char** argv) {
                             temple_seized[k] = se;
                             persecuting_share[k] = rl > 0 ? rp / rl : -1;
                         }
+                        {   // Religion, stage 3.
+                            double rs = 0, ps = 0, he = 0, re = 0, big = 0, fol = 0;
+                            for (const Event& e : st.events)
+                                if (e.type == EV_FAITH_SCHISM) { if (e.flags & 1) ps += 1; else rs += 1; }
+                            for (const Religion& r : st.religions) {
+                                if (!(r.flags & RF_FOUNDED)) continue;
+                                he += (r.flags & RF_HERESY) && !(r.flags & RF_REFORM);
+                                re += (r.flags & RF_REFORM) != 0;
+                                if (r.flags & RF_ENDED) continue;
+                                fol += r.followers;
+                                big = std::max(big, double(r.followers));
+                            }
+                            realm_schisms[k] = rs;
+                            people_schisms[k] = ps;
+                            heresies[k] = he;
+                            reforms[k] = re;
+                            largest_faith_share[k] = fol > 0 ? big / fol : -1;
+                        }
                         slave_revolts[k] = rv;
                         freed_realms[k] = fr;
                         debt_total[k] = dbt;
@@ -951,6 +970,18 @@ int main(int argc, char** argv) {
                 check(quantile(temple_share, 0.5) >= 0.02 && quantile(temple_share, 0.5) <= 0.4 && quantile(persecuting_share, 0.5) <= 0.5,
                       "temples hold some of the land of kingdoms and states (2-40%), and at most half of them persecute, by 1000 BCE",
                       quantile(temple_share, 0.5));
+            }
+        }
+        {   // Religion, stage 3.
+            std::printf("       schism and heresy: %.0f realms' churches and %.0f peoples' churches break away; %.0f heresies and %.0f reforms; "
+                        "the largest founded faith holds %.0f%% of their followers (medians)\n",
+                        quantile(realm_schisms, 0.5), quantile(people_schisms, 0.5), quantile(heresies, 0.5), quantile(reforms, 0.5),
+                        100 * quantile(largest_faith_share, 0.5));
+            if (years >= 9000) {
+                check(quantile(realm_schisms, 0) + quantile(people_schisms, 0) >= 5 && quantile(heresies, 0) + quantile(reforms, 0) >= 3,
+                      "founded faiths split into churches and breed heresies in every run", quantile(realm_schisms, 0));
+                check(quantile(largest_faith_share, 0.5) <= 0.6, "no single founded faith holds most of their followers, by 1000 BCE (median)",
+                      quantile(largest_faith_share, 0.5));
             }
         }
         {   // Slavery, stage 2.

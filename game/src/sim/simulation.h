@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 27;
+constexpr uint32_t kSaveVersion = 28;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -386,7 +386,9 @@ enum Doctrine : int {
     kDoctrines
 };
 const char* doctrine_name(int d, bool high);   // "for all peoples" / "for one people"
-enum ReligionFlags : uint8_t { RF_FOUNDED = 1, RF_ENDED = 2 };
+// RF_HERESY: a prophet's breakaway from a founded faith (parent); RF_REFORM: one against a rich priesthood;
+// RF_SCHISM: a realm's church breaking with the rest of its faith (faith.cpp, stage 3).
+enum ReligionFlags : uint8_t { RF_FOUNDED = 1, RF_ENDED = 2, RF_HERESY = 4, RF_REFORM = 8, RF_SCHISM = 16 };
 enum FaithPolicy : uint8_t { FP_TOLERATE = 0, FP_TAX = 1, FP_PERSECUTE = 2 };   // a realm toward those of other faiths
 const char* faith_policy_name(uint8_t p);                                         // "tolerated"
 struct Religion {          // a folk religion that follows its culture, or a faith a prophet founded (64 bytes)
@@ -706,7 +708,10 @@ private:
     void epidemic_year(int32_t yr);                        // epidemics.cpp
     void faith_year(int32_t yr);                           // faith.cpp
     uint32_t found_faith(uint32_t prophet, uint32_t cell, uint32_t cause, float suffering_famine, float suffering_war,
-                         float suffering_plague);
+                         float suffering_plague, uint32_t heresy_of = UINT32_MAX, float corruption = 0.0f);
+    float temple_share(uint32_t p) const;           // share of a realm's land the temples hold
+    uint32_t faith_root(uint32_t f) const;          // the faith a line of heresies and broken-away churches began from
+    bool kin_faiths(uint32_t a, uint32_t b) const { return a != b && faith_root(a) == faith_root(b); }
     void folk_follows(uint32_t g, uint32_t old_culture);   // a group that changes people changes its folk gods with them
     void folk_doctrines(Religion& r, uint32_t culture);
     float serf_share(uint32_t c) const { return c < state_.cell_serf.size() ? state_.cell_serf[c] : 0.0f; }

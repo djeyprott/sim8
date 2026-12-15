@@ -2208,6 +2208,26 @@ The batch checks:
 - **Priests follow the crown.** At first rulers converted while their priesthoods kept the old folk religion, so no priesthood shared the ruler's faith and the temples got almost no land (under 1%). Now a sect of the ruler's faith can become the priesthood, or the old priests can convert.
 - **The fifth milestone.** It first required a jump from under 15% in one step, which never happens. It now fires the first time a realm passes 20%, or the first time again after a seizure.
 
+## Religion, stage 3: schisms, heresies and reform
+
+Stage 3 breaks up the very large founded faiths along political and ethnic lines, and lets new teaching grow out of old faiths rather than only from folk belief.
+
+**Heresy.** A prophet whose own people already follow a founded faith usually (70% of the time) preaches a heresy of it rather than a wholly new faith. The heresy's doctrines start as 60% the old faith's and 40% freshly generated, so it keeps the family likeness and departs in a point or two. It records the old faith as its parent.
+
+**Reform.** Where a prophet rises in a realm whose temples hold much of the land (more than about 15%), his heresy becomes a reform: more ascetic (up to +50), against priestly hierarchy (up to -60) and against trade in holy things (up to -20), in proportion to how rich the temples are. Rich temples do not by themselves make prophets more common; an earlier version tried that and it produced too many new faiths, too much persecution and fewer people under states.
+
+**A realm's church breaks away (national churches).** Every five years, each founded faith ruled in two or more realms has a center: the realm holding its holy city, or else the one with most of its followers. Any other realm ruled in the faith, where at least 30% of its people follow it, may break away. The chance rises with the faith's age and the number of peoples it covers. It is halved in a realm with strong administration (capacity 0.6+, where writing holds doctrine fixed), tripled when at war with the center, and 1.5x under an ambitious ruler. The new church keeps the old faith's name stem, takes a new second name, shifts two doctrines at random (sigma 40) and leans toward hierarchy (+20, the king's priests). All the realm's followers, its priesthood and its temple lands go over to it.
+
+**A people's church.** Every decade, a faith spread over 60 or more peoples may lose a people of 15,000 or more believers who live outside any realm ruled in that faith. Those under kings of the faith stay with it. The chance per people rises with the faith's spread (up to 5x). This is the main thing that breaks up the giant faiths spread by missionaries among stateless peoples.
+
+**Sister churches.** Faiths descended by heresy or schism from the same root are kin. In a realm, believers of a sister church count half toward the ruler's faith share (and so toward legitimacy), and sister churches make holy war on each other only for the holy city.
+
+**The crown keeps temple lands.** When temple land is reset because its faith no longer matches the ruler's, the treasury takes ten years of its rent.
+
+**Events.** New EV\_FAITH\_SCHISM (a realm's or a people's church breaks away). EV\_FAITH\_FOUNDED now names the faith as a heresy or reform of its parent, and the inspector shows each faith's lineage. Save version 28.
+
+**Results (8 seeds, 9,000 years to 1000 BCE, medians).** 48 realms' churches and 21 peoples' churches break away; 9 heresies and 8 reforms. The largest founded faith holds 27% of founded-faith followers (63% in a test run without peoples' churches). 77 faiths founded by prophets; 31% of all people follow one; the widest reaches 226 peoples. 130 holy wars, 74 massacres, 4% of realms persecute at the end. People under states: 2.9% in 2500-2000 BCE and 5.2% in 1500-1000 BCE. About 59 ms per simulated year. All batch checks pass, including two new ones: every run has schisms and heresies, and no single founded faith holds most of their followers.
+
 Save version 27.
 
 Save version 26.

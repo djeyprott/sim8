@@ -1518,6 +1518,7 @@ void Simulation::succession(uint32_t p, uint32_t cause) {
             } else if (rng.uniform() < 0.4 && F[loser].role != FR_RULER && loser != winner) {
                 F[loser].died = yr;   // killed in the struggle (not a ruler: not logged on its own)
                 F[loser].died_day = state_.events[cw_ev - 1].day;
+                if (F[loser].born == yr) F[loser].died_day = std::max(F[loser].died_day, F[loser].born_day);   // (a babe in arms)
             }
         }
         const bool outsider = F[winner].house != state_.polities[p].house;
@@ -1709,11 +1710,11 @@ void Simulation::wars_year(int32_t yr) {
             bool holy = false, for_city = false;
             if (fa && fdd && fa != fdd && (state_.religions[fa - 1].flags & RF_FOUNDED)) {
                 const Religion& rf = state_.religions[fa - 1];
-                if (rf.doctrine[DO_HOLY_WAR] > 30) {
+                for_city = rf.origin < state_.cell_owner.size() && state_.cell_owner[rf.origin] == d + 1;
+                if (rf.doctrine[DO_HOLY_WAR] > 30 && (for_city || !kin_faiths(fa - 1, fdd - 1))) {   // (sister churches: only for the city)
                     holy = true;
-                    for_city = rf.origin < state_.cell_owner.size() && state_.cell_owner[rf.origin] == d + 1;
                     p *= (1.0 + rf.doctrine[DO_HOLY_WAR] / 50.0) * (for_city ? 3.0 : 1.0);
-                }
+                } else for_city = false;
             }
             if (rng.uniform() >= p) continue;
             if (at_war[a] || at_war[d]) continue;   // one war at a time

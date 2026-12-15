@@ -1417,8 +1417,9 @@ int main(int argc, char** argv) {
                     for (const auto& [f, pp] : fs) {
                         if (f >= snap->religions.size() || !(snap->religions[f].flags & RF_FOUNDED)) continue;
                         const Religion& rl = snap->religions[f];
-                        ImGui::TextWrapped("%s (\"%s\"): founded %s by %s; teaches %s; %.0f followers among %u peoples", names.faith(f).c_str(),
-                                           names.faith_meaning(f).c_str(), format_year(rl.founded).c_str(),
+                        const std::string lin = names.lineage(f);
+                        ImGui::TextWrapped("%s (\"%s\")%s%s: founded %s by %s; teaches %s; %.0f followers among %u peoples", names.faith(f).c_str(),
+                                           names.faith_meaning(f).c_str(), lin.empty() ? "" : ", ", lin.c_str(), format_year(rl.founded).c_str(),
                                            rl.founder ? names.figure(rl.founder - 1).c_str() : "a prophet", names.creed(f, 4).c_str(), rl.followers,
                                            rl.cultures);
                     }

@@ -332,6 +332,11 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_RELIGION, e.culture, "faith");
             add(ET_CULTURE, e.culture2, "people");
             break;
+        case EV_FAITH_SCHISM:
+            add(e.flags & 1 ? ET_CULTURE : ET_POLITY, e.culture2, e.flags & 1 ? "people" : "realm");
+            add(ET_RELIGION, e.culture, "new church");
+            add(ET_RELIGION, e.cell, "old faith");
+            break;
         case EV_FAITH_POLICY:
             add(ET_POLITY, e.culture2, "realm");
             add(ET_FIGURE, e.cell, "ruler");

@@ -1009,11 +1009,10 @@ void Simulation::prophets_year(int32_t yr) {
         const uint32_t ev = log_event(e, causes);
         const uint32_t sect = found_org(OK_SECT, p + 1, cu, f, where + 1, 0, {{ev, 1.0f}});
         // He founds a faith of his own (faith.cpp), shaped by what his people had suffered, and the first of them follow him.
+        // Where they already follow a founded faith, most such prophets preach a heresy of it (a reform, where its
+        // temples are rich in land).
         const float pp = std::max(state_.polities[p].pop, 1.0f);
         const uint32_t cell = state_.settlements[where].cell;
-        const uint32_t rel = found_faith(f, cell, ev, std::min(1.0f, 20.0f * famine[p] / pp), std::min(1.0f, 20.0f * strife[p] / pp),
-                                         std::min(1.0f, 10.0f * plague[p] / pp));
-        state_.orgs[sect].religion = rel + 1;
         Groups& G = state_.groups;
         uint32_t host = UINT32_MAX;   // (his own people's largest group there; or else the largest)
         float most = 0;
@@ -1023,6 +1022,15 @@ void Simulation::prophets_year(int32_t yr) {
                     most = G.pop[g];
                     host = uint32_t(g);
                 }
+        uint32_t heresy_of = UINT32_MAX;
+        float corruption = 0;
+        if (host != UINT32_MAX && (state_.religions[G.faith[host]].flags & RF_FOUNDED) && rng.uniform() < 0.7) {
+            heresy_of = G.faith[host];
+            corruption = temple_share(p);
+        }
+        const uint32_t rel = found_faith(f, cell, ev, std::min(1.0f, 20.0f * famine[p] / pp), std::min(1.0f, 20.0f * strife[p] / pp),
+                                         std::min(1.0f, 10.0f * plague[p] / pp), heresy_of, corruption);
+        state_.orgs[sect].religion = rel + 1;
         float first = 0;
         if (host != UINT32_MAX) {
             first = std::min(G.pop[host] * 0.5f, std::max(30.0f, 0.05f * G.pop[host]));

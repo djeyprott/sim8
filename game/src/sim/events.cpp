@@ -60,6 +60,7 @@ const char* event_type_name(uint16_t type) {
         case EV_SLAVES_FLEE: return "Slaves flee";
         case EV_ABOLITION: return "Abolition";
         case EV_FAITH_POLICY: return "Faith policy";
+        case EV_FAITH_SCHISM: return "Church schism";
         case EV_PERSECUTION: return "Persecution";
         case EV_HOLY_WAR: return "Holy war";
         case EV_CHURCH_LANDS: return "Temple lands";
@@ -415,6 +416,11 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             std::snprintf(b, sizeof b, "%.0f slaves of %s run away to free land beyond its borders this year, most of them from around %s",
                           e.amount, pol(e.culture2).c_str(), at.c_str());
             break;
+        case EV_FAITH_SCHISM:
+            std::snprintf(b, sizeof b, "The church of %s breaks with %s and becomes %s (\"%s\"), its own, teaching %s; %.0f go with it",
+                          e.flags & 1 ? ("the " + (nb ? nb->culture(e.culture2) : std::string("people"))).c_str() : pol(e.culture2).c_str(), nb ? nb->faith(e.cell).c_str() : "its faith", nb ? nb->faith(e.culture).c_str() : "a church",
+                          nb ? nb->faith_meaning(e.culture).c_str() : "", nb ? nb->creed(e.culture).c_str() : "", e.amount);
+            break;
         case EV_FAITH_POLICY: {
             static const char* how[] = {"tolerates", "taxes", "persecutes"};
             std::snprintf(b, sizeof b, "%s, of %s, %s those of other faiths in %s (%.0f%% of his people)", fig(e.cell).c_str(),
@@ -704,9 +710,11 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             break;
         }
         case EV_FAITH_FOUNDED:
-            if (nb)
-                std::snprintf(b, sizeof b, "%s founds %s (\"%s\"), teaching %s; %.0f follow him", fig(e.cell).c_str(), nb->faith(e.culture).c_str(),
-                              nb->faith_meaning(e.culture).c_str(), nb->creed(e.culture).c_str(), e.amount);
+            if (nb) {
+                const std::string lin = nb->lineage(e.culture);
+                std::snprintf(b, sizeof b, "%s founds %s (\"%s\")%s%s, teaching %s; %.0f follow him", fig(e.cell).c_str(), nb->faith(e.culture).c_str(),
+                              nb->faith_meaning(e.culture).c_str(), lin.empty() ? "" : ", ", lin.c_str(), nb->creed(e.culture).c_str(), e.amount);
+            }
             else std::snprintf(b, sizeof b, "%s founds a faith", fig(e.cell).c_str());
             break;
         case EV_RULER_CONVERTS:

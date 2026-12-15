@@ -24,6 +24,11 @@
 //     (one god, missions, holy war), against his compassion and his people's openness; a great dying finds scapegoats.
 //   - Holy war (polity.cpp): a faith that holds war for it holy makes its rulers readier to attack those of other
 //     faiths, the more so to take its holy city, where its prophet first preached, from unbelievers.
+//   - (Stage 3.) Schism: a faith ruled in several realms drifts apart; a realm far from its center (the realm that
+//     holds its holy city, or else the one with most of its followers), at odds with it, under an ambitious ruler,
+//     breaks away as a church of its own, with its teaching changed in a point or two. Faiths whose priests can write
+//     drift slower. Heresies and reforms come from prophets among the faithful (court.cpp): a rich priesthood breeds
+//     reformers; a ruler who takes up a heresy or a breakaway church keeps the old temples' lands for the crown.
 //   - Temple lands: pious rulers give land to the priesthood of their faith, more where it has monks and an ordered
 //     priesthood, and after a great dying. It never dies and never gives land back; its lands pay the priests, not the
 //     crown (polity.cpp). A ruler short of silver and of piety may seize them, and his priests will not forgive it. A
@@ -78,7 +83,24 @@ void Simulation::folk_follows(uint32_t g, uint32_t old_culture) {
     if (G.faith[g] == state_.cultures[old_culture].religion) G.faith[g] = state_.cultures[G.culture[g]].religion;
 }
 
-uint32_t Simulation::found_faith(uint32_t prophet, uint32_t cell, uint32_t cause, float famine, float war, float plague) {
+uint32_t Simulation::faith_root(uint32_t f) const {
+    const auto& R = state_.religions;
+    for (int k = 0; k < 64 && f < R.size() && (R[f].flags & (RF_HERESY | RF_SCHISM)) && R[f].parent; ++k) f = R[f].parent - 1;
+    return f;
+}
+
+float Simulation::temple_share(uint32_t p) const {
+    double land = 0, cells = 0;
+    for (uint32_t c = 0; c < state_.cell_owner.size() && c < state_.cell_church.size(); ++c)
+        if (state_.cell_owner[c] == p + 1) { land += state_.cell_church[c]; cells += 1; }
+    return cells > 0 ? float(land / cells) : 0.0f;
+}
+
+// A prophet founds a faith. Where his people already follow a founded faith, it is a heresy of it (stage 3): its
+// teaching starts from the old faith's and departs from it as his own does; against a rich priesthood holding much
+// land, a reform: poverty, monks, no hierarchy, no trade in holy things.
+uint32_t Simulation::found_faith(uint32_t prophet, uint32_t cell, uint32_t cause, float famine, float war, float plague, uint32_t heresy_of,
+                                 float corruption) {
     const Figure& pf = state_.figures[prophet];
     const uint32_t cu = pf.culture;
     const float* t = &state_.culture_traits[size_t(cu) * kTraits];
@@ -108,6 +130,20 @@ uint32_t Simulation::found_faith(uint32_t prophet, uint32_t cell, uint32_t cause
     r.doctrine[DO_SLAVERY] = clamp_d(30 - 50 * p(P_COMPASSION) - 0.3 * universal + noise());
     r.doctrine[DO_TRADE] = clamp_d(60 * t[T_TRADE] + 30 * market - 0.3 * r.doctrine[DO_ASCETIC] + noise());
     r.doctrine[DO_SALVATION] = clamp_d(20 + 80 * plague + 40 * famine + noise());
+    if (heresy_of != UINT32_MAX && heresy_of < state_.religions.size()) {
+        const Religion& old = state_.religions[heresy_of];
+        r.parent = heresy_of + 1;
+        r.flags |= RF_HERESY;
+        r.kind = old.kind;
+        for (int d = 0; d < kDoctrines; ++d) r.doctrine[d] = clamp_d(0.6 * old.doctrine[d] + 0.4 * r.doctrine[d]);
+        const double k = std::min(1.0, double(corruption) / 0.3);
+        if (k > 0.5) {
+            r.flags |= RF_REFORM;
+            r.doctrine[DO_ASCETIC] = clamp_d(r.doctrine[DO_ASCETIC] + 50 * k);
+            r.doctrine[DO_HIERARCHY] = clamp_d(r.doctrine[DO_HIERARCHY] - 60 * k);
+            r.doctrine[DO_TRADE] = clamp_d(r.doctrine[DO_TRADE] - 20 * k);
+        }
+    }
     r.god_a = r.doctrine[DO_ONE_GOD] > 40 ? uint16_t(C_GOD) : folk.god_a;
     // Its name: what it holds highest, and who it is for.
     std::vector<uint16_t> a, b;
@@ -166,6 +202,7 @@ void Simulation::faith_year(int32_t yr) {
             if (!o || o > np) continue;
             all[o - 1] += G.pop[g];
             if (PF[o - 1] && G.faith[g] == PF[o - 1] - 1) RS[o - 1] += G.pop[g];
+            else if (PF[o - 1] && kin_faiths(G.faith[g], PF[o - 1] - 1)) RS[o - 1] += 0.5f * G.pop[g];   // (sister churches)
         }
         for (uint32_t p = 0; p < np; ++p) RS[p] = all[p] > 0 ? RS[p] / all[p] : 1.0f;
     }
@@ -307,6 +344,90 @@ void Simulation::faith_year(int32_t yr) {
             const float cost = 0.1f * (1.0f - s);
             po.legitimacy = std::max(0.0f, po.legitimacy - cost);
             add_legitimacy_cause(p, ev, cost);
+        }
+    }
+
+    // A church of its own: the old faith's teaching, changed in a point or two (stage 3). by = the realm (polity), or
+    // kNone for a people's church.
+    auto new_church = [&](uint32_t f, uint32_t culture, uint32_t founder, uint32_t by, float followers, Rng& rng) {
+        Religion r = R[f];
+        r.parent = f + 1;
+        r.flags = uint8_t(RF_FOUNDED | RF_SCHISM);
+        r.culture = culture;
+        r.founded = yr;
+        r.founder = founder;
+        r.followers = r.peak = 0;
+        r.cultures = 0;
+        r.ended = 0;
+        for (int k = 0; k < 2; ++k) {
+            const int d = int(rng.below(kDoctrines));
+            r.doctrine[d] = clamp_d(r.doctrine[d] + 40.0 * rng.normal());
+        }
+        if (by != kNone) r.doctrine[DO_HIERARCHY] = clamp_d(r.doctrine[DO_HIERARCHY] + 20);   // (the king's priests)
+        static const uint16_t kinds[] = {C_HOUSE, C_HEARTH, C_GATE, C_KIN, C_PEOPLE, C_HEART};
+        do r.name_b = kinds[rng.below(6)]; while (r.name_b == R[f].name_b);
+        const uint32_t nf = uint32_t(R.size());
+        Event e;
+        e.year = yr;
+        e.type = EV_FAITH_SCHISM;
+        e.culture = nf;
+        e.cell = f;
+        e.culture2 = by == kNone ? culture : by;
+        e.flags = by == kNone ? 1 : 0;
+        e.amount = followers;
+        r.cause = 0;
+        const uint32_t why = R[f].cause;
+        R.push_back(r);
+        R[nf].cause = log_event(e, why ? std::vector<CauseLink>{{why, 0.3f}} : std::vector<CauseLink>{});
+        return nf;
+    };
+
+    // Schism: a realm's church breaks with the rest of its faith.
+    {
+        std::vector<float> held(np, 0.0f);   // each realm's followers of its rulers' faith
+        for (size_t g = 0; g < G.slots(); ++g) {
+            if (G.pop[g] <= 0) continue;
+            const uint32_t o = state_.cell_owner[G.cell[g]];
+            if (o && o <= np && PF[o - 1] && G.faith[g] == PF[o - 1] - 1) held[o - 1] += G.pop[g];
+        }
+        std::vector<std::vector<uint32_t>> ruled(R.size());
+        for (uint32_t p = 0; p < np; ++p) {
+            const Polity& po = state_.polities[p];
+            if ((po.flags & PF_ENDED) || po.level < 2 || !PF[p] || !po.ruler || F[po.ruler - 1].died != kAlive) continue;
+            if (R[PF[p] - 1].flags & RF_FOUNDED) ruled[PF[p] - 1].push_back(p);
+        }
+        const size_t nr = R.size();
+        for (uint32_t f = 0; f < nr; ++f) {
+            if (ruled[f].size() < 2) continue;
+            const uint32_t origin = R[f].origin;
+            uint32_t center = kNone;
+            for (uint32_t p : ruled[f])
+                if (origin < state_.cell_owner.size() && state_.cell_owner[origin] == p + 1) center = p;
+            if (center == kNone)
+                for (uint32_t p : ruled[f])
+                    if (center == kNone || held[p] > held[center]) center = p;
+            const double age = std::min(2.0, (yr - R[f].founded) / 800.0);
+            const double spread = 1.0 + std::min(3.0, R[f].cultures / 30.0);
+            for (uint32_t p : ruled[f]) {
+                if (p == center || held[p] < 2000.0f || (p < state_.realm_faith_share.size() && state_.realm_faith_share[p] < 0.3f)) continue;
+                const Polity& po = state_.polities[p];
+                bool rival = false;
+                for (const War& wr : state_.wars)
+                    if (wr.ended == kAlive && ((wr.side[0] == p && wr.side[1] == center) || (wr.side[1] == p && wr.side[0] == center))) rival = true;
+                Rng rng(state_.seed, SYS_FAITH, uint64_t(p) + (6ull << 40), uint64_t(yr - kStartYear));
+                const double chance = kStep * 0.0015 * age * spread * (admin_capacity(p) >= 0.6f ? 0.5 : 1.0) * (rival ? 3.0 : 1.0) *
+                                      (F[po.ruler - 1].pers[P_AMBITION] > 30 ? 1.5 : 1.0);
+                if (rng.uniform() >= chance) continue;
+                const uint32_t nf = new_church(f, po.culture, po.ruler, p, held[p], rng);
+                for (size_t g = 0; g < G.slots(); ++g)
+                    if (G.pop[g] > 0 && G.faith[g] == f && state_.cell_owner[G.cell[g]] == p + 1) G.faith[g] = nf;
+                PF[p] = nf + 1;
+                for (Organization& og : state_.orgs)
+                    if (og.ended == kAlive && og.polity == p + 1 && og.religion == f + 1) og.religion = nf + 1;
+                for (uint32_t c = 0; c < n && c < state_.cell_church_faith.size(); ++c)
+                    if (state_.cell_owner[c] == p + 1 && state_.cell_church_faith[c] == f + 1) state_.cell_church_faith[c] = nf + 1;
+                break;   // (one at a time)
+            }
         }
     }
 
@@ -533,7 +654,10 @@ void Simulation::faith_year(int32_t yr) {
             const uint32_t o = state_.cell_owner[c];
             float& ch = state_.cell_church[c];
             if (!o || o > np || !PF[o - 1]) { ch = 0; continue; }
-            if (ch > 0 && state_.cell_church_faith[c] != PF[o - 1]) ch = 0;   // (seized by rulers of another faith)
+            if (ch > 0 && state_.cell_church_faith[c] != PF[o - 1]) {   // (seized by rulers of another faith, for the crown)
+                state_.polities[o - 1].treasury += ch * cell_tilled_[c] * float(pol_.income_rate) * 10.0f;
+                ch = 0;
+            }
             before[o - 1] += ch;
             const uint32_t p = o - 1;
             if (priests[p] != kNone && state_.polities[p].ruler) {
@@ -640,6 +764,45 @@ void Simulation::faith_year(int32_t yr) {
         e.culture2 = cu;
         e.cell = where;
         log_event(e, R[f].cause ? std::vector<CauseLink>{{R[f].cause, 0.5f}} : std::vector<CauseLink>{});
+    }
+    // A people's church: a faith spread over very many peoples drifts apart where no king of the faith holds it
+    // together; a great people far from its center keeps the faith its own way (stage 3).
+    if (!fc.empty()) {
+        std::vector<uint64_t> kept;   // faith << 32 | culture of realms ruled in the faith
+        for (uint32_t p = 0; p < np; ++p) {
+            const Polity& po = state_.polities[p];
+            if (!(po.flags & PF_ENDED) && po.level >= 2 && PF[p]) kept.push_back(uint64_t(PF[p] - 1) << 32 | po.culture);
+        }
+        std::sort(kept.begin(), kept.end());
+        const size_t nfc = fc.size();
+        for (size_t i = 0; i < nfc; ++i) {
+            const uint32_t f = uint32_t(fc[i] >> 32), cu = uint32_t(fc[i] & 0xFFFFFFFFu);
+            const Religion& r = R[f];
+            if (!(r.flags & RF_FOUNDED) || r.cultures < 60 || fcp[i] < 15000.0f || cu == r.culture) continue;
+            if (std::binary_search(kept.begin(), kept.end(), fc[i])) continue;
+            Rng rng(state_.seed, SYS_FAITH, uint64_t(cu) + (7ull << 40), uint64_t(yr - kStartYear));
+            if (rng.uniform() >= 0.0008 * std::min(5.0, r.cultures / 60.0)) continue;
+            // (Those living under kings of the faith stay with it.)
+            auto free_of_kings = [&](size_t g) {
+                const uint32_t o = state_.cell_owner[G.cell[g]];
+                return !(o && o <= np && PF[o - 1] == f + 1);
+            };
+            float loose = 0;
+            for (size_t g = 0; g < G.slots(); ++g)
+                if (G.pop[g] > 0 && G.faith[g] == f && G.culture[g] == cu && free_of_kings(g)) loose += G.pop[g];
+            if (loose < 15000.0f) continue;
+            const uint32_t nf = new_church(f, cu, 0, kNone, loose, rng);
+            float moved = 0;
+            for (size_t g = 0; g < G.slots(); ++g)
+                if (G.pop[g] > 0 && G.faith[g] == f && G.culture[g] == cu && free_of_kings(g)) {
+                    G.faith[g] = nf;
+                    moved += G.pop[g];
+                }
+            R[nf].followers = moved;
+            R[f].followers -= moved;
+            R[nf].cultures = 1;
+            R[f].cultures = R[f].cultures > 0 ? R[f].cultures - 1 : 0;
+        }
     }
     for (uint32_t f = 0; f < R.size(); ++f) {
         Religion& r = R[f];
