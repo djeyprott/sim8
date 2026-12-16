@@ -56,7 +56,7 @@ const char* org_kind_name(uint8_t kind) {
 namespace {
 
 constexpr float kLevelReach[4] = {0.0f, 0.45f, 0.8f, 1.3f};
-constexpr float kLevelPop[4] = {0.0f, 0.0f, 25000.0f, 100000.0f};   // people needed to rise to this level
+constexpr float kLevelPop[4] = {0.0f, 0.0f, 15000.0f, 60000.0f};     // people needed to rise to this level
 
 bool alive(const Figure& f) { return f.died == kAlive; }
 int age(const Figure& f, int32_t yr) { return yr - f.born; }
@@ -1124,7 +1124,7 @@ void Simulation::economy_year(int32_t yr) {
             tradition >= pol_.kingdom_tradition && rng.uniform() < 0.05)
             po.level = 2;
         else if (po.level == 2 && po.pop >= kLevelPop[3] && age_years >= 50 && po.legitimacy >= 0.55f &&
-                 tradition >= pol_.state_tradition && (circ >= 0.45f || po.pop >= 250000) && rng.uniform() < 0.03)
+                 tradition >= pol_.state_tradition && (circ >= 0.45f || po.pop >= 150000) && rng.uniform() < 0.03)
             po.level = 3;
         else if (po.level > 1 && (po.pop < 0.35f * kLevelPop[po.level] || (po.legitimacy < 0.15f && rng.uniform() < 0.1)))
             po.level = uint8_t(po.level - 1);
@@ -1895,7 +1895,7 @@ void Simulation::formation_year(int32_t yr) {
         if ((yr - kStartYear) % 50 == 0 || state_.circumscription[s] < 0) state_.circumscription[s] = measure_circumscription(s);
         const float dens = cell_people_[st.cell] / w.area[st.cell];
         const float need = float(P.chiefdom_density);
-        if (dens < need || st.pop < 1500 || !cell_top_[st.cell]) continue;
+        if (dens < need || st.pop < float(P.chiefdom_town) || !cell_top_[st.cell]) continue;
         const uint32_t g = cell_top_[st.cell] - 1;
         const uint32_t cu = state_.groups.culture[g];
         const float circ = state_.circumscription[s];

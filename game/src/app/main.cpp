@@ -79,7 +79,7 @@ struct Snapshot {
     std::vector<uint8_t> serf_law;
     std::vector<Disease> diseases;
     std::vector<uint32_t> polity_faith;
-    std::vector<float> realm_faith_share, cell_church;
+    std::vector<float> realm_faith_share, cell_church, cell_fields;
     std::vector<uint8_t> faith_policy;
     std::vector<uint32_t> cell_church_faith;
     std::vector<uint32_t> disease_slot;
@@ -296,6 +296,7 @@ private:
         s->realm_faith_share = st.realm_faith_share;
         s->faith_policy = st.faith_policy;
         s->cell_church = st.cell_church;
+        s->cell_fields = st.cell_fields;
         s->cell_church_faith = st.cell_church_faith;
         s->disease_slot = st.disease_slot;
         s->map.castle = st.cell_castle;
@@ -1463,6 +1464,10 @@ int main(int argc, char** argv) {
                     const uint64_t rg = (c < snap->map.raging.size() ? snap->map.raging[c] : 0) & ~en;
                     if (rg) ImGui::TextWrapped("Raging here this year: %s", names_of(rg).c_str());
                     if (en) ImGui::TextWrapped("Endemic here, diseases of childhood: %s", names_of(en).c_str());
+                    if (c < snap->cell_fields.size() && snap->cell_fields[c] >= 0.01f) {
+                        const float fl = snap->cell_fields[c];
+                        ImGui::Text("Fields: %s (%.0f%% worked up)", fl < 0.2f ? "newly cleared" : fl < 0.5f ? "being improved" : fl < 0.8f ? "long worked" : "intensively worked", 100.0f * fl);
+                    }
                     if (c < snap->cell_church.size() && snap->cell_church[c] >= 0.01f && snap->cell_church_faith[c] &&
                         snap->cell_church_faith[c] - 1 < snap->religions.size())
                         ImGui::Text("%.0f%% of this land belongs to the temples of %s", 100.0f * snap->cell_church[c],

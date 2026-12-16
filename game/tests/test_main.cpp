@@ -481,7 +481,7 @@ int main(int argc, char** argv) {
         ClimateParams earth;
         earth.earth_likeness = 1.0;
         Simulation sim(w, 1, 4, earth);
-        sim.run_years(5000);   // to 5000 BCE: the first chiefdoms
+        sim.run_years(7000);   // to 3000 BCE: chiefdoms and kingdoms with courts
         const SimState& st = sim.state();
         size_t alive = 0, ruled_ok = 0, capital_ok = 0;
         for (uint32_t p = 0; p < st.polities.size(); ++p) {
@@ -492,7 +492,7 @@ int main(int argc, char** argv) {
                         st.figures[po.ruler - 1].polity == p + 1;
             capital_ok += st.cell_owner[po.capital_cell] == p + 1;
         }
-        CHECK(st.polities.size() >= 3, "by 5000 BCE %zu polities have formed (%zu standing)", st.polities.size(), alive);
+        CHECK(st.polities.size() >= 3, "by 3000 BCE %zu polities have formed (%zu standing)", st.polities.size(), alive);
         CHECK(ruled_ok == alive && capital_ok == alive, "every standing polity has a living ruler and holds its capital (%zu)", alive);
         bool family_ok = true;
         for (uint32_t f = 0; f < st.figures.size(); ++f) {

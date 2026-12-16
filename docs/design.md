@@ -2228,6 +2228,38 @@ Stage 3 breaks up the very large founded faiths along political and ethnic lines
 
 **Results (8 seeds, 9,000 years to 1000 BCE, medians).** 48 realms' churches and 21 peoples' churches break away; 9 heresies and 8 reforms. The largest founded faith holds 27% of founded-faith followers (63% in a test run without peoples' churches). 77 faiths founded by prophets; 31% of all people follow one; the widest reaches 226 peoples. 130 holy wars, 74 massacres, 4% of realms persecute at the end. People under states: 2.9% in 2500-2000 BCE and 5.2% in 1500-1000 BCE. About 59 ms per simulated year. All batch checks pass, including two new ones: every run has schisms and heresies, and no single founded faith holds most of their followers.
 
+## Population curve: fields improve over generations
+
+The world now grows slowly through the early Neolithic and faster later, instead of filling up by 4000 BCE and then stalling. Before this change the simulation had 37 million people in 4000 BCE (real estimates: about 7 to 15 million) and only 1.5 times as many by 1000 BCE. It now has about 17 million in 4000 BCE and 46 million in 1000 BCE.
+
+**Why it was wrong.** A people’s farmland gave its full yield the moment they began to farm, and the plough and irrigation reached most farmers within a few centuries, so the land filled early. Real yields rose over millennia as land was worked up: cleared of stumps and stones, manured, fallow shortened, ditched and canalled (Boserup’s intensification).
+
+**Fields.** Each cell has a field level from 0 (newly cleared) to 1 (long and intensively worked). Farm capacity is multiplied by 0.22 + 1.38 × level, so new fields yield 22% and the best-worked land 160% of the old figure. Each year a farmed cell improves by 0.00075 × muster × pressure × (0.03 + level) × (1 - level):
+
+- **Pressure** is how fully the farmers use the land: people improve land when they need more from it.
+- **(0.03 + level)** makes improvement slow at first and faster once begun, as working methods spread from field to field and village to village.
+- **Muster** is 1 among free villages, 2 under a chief, 4 under a kingdom and 8 under a state, which raise labour for canals and dykes. It is 1.5 times higher near a market town.
+- **Abandoned fields** go back to bush at 0.3% a year.
+
+The inspector shows a cell’s fields (newly cleared, being improved, long worked, intensively worked).
+
+**States re-tuned.** With fewer people early, the thresholds for rising up the ladder were scaled down to match: a chiefdom needs 0.6 people per km² (was 1.0) and a town of 900 (was 1,500); a kingdom needs 15,000 people (was 25,000) and a state 60,000 (was 100,000). A state now needs 2,000 years of tradition at its capital (was 3,500). Save version 29.
+
+**Results (8 seeds, medians).**
+
+|  | Before | After | History (approximate) |
+| --- | --- | --- | --- |
+| World, 4000 BCE | 37 M | 17 M | 7-15 M |
+| Europe, 4000 BCE | 7.1 M | 2.5 M | 2-4 M |
+| World, 1000 BCE | 55 M | 46 M | about 50 M |
+| Growth 4000-1000 BCE | 1.5x | 2.7x | 3-5x |
+| Five states by | 2900 BCE | 2850 BCE | about 2700 BCE |
+| Under states, 1000 BCE | 6% | 11% (21-34% ruled, with chiefdoms) | 25-40% |
+| Worst single epidemic | 9.2 M dead | 4.6 M dead | regional |
+| Simulation speed | 59 ms/yr | 48 ms/yr |  |
+
+Two checks about rare events (holy war and persecution; mercenaries turning on unpaid employers) now ask for them in at least three runs of four rather than every run: with fewer early states, one run in eight can lack them.
+
 Save version 27.
 
 Save version 26.

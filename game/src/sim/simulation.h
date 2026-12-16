@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 28;
+constexpr uint32_t kSaveVersion = 29;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -77,14 +77,15 @@ struct PolityParams {
     double feud_threshold = 8.0;      // grudge at which a feud begins (it ends below a quarter of this)
     double grudge_decay = 0.9;        // per year
     double formation_rate = 0.006;    // per settlement per decade, at full conditions
-    double chiefdom_density = 1.0;    // people per km2 around a settlement before a chiefdom can form there
+    double chiefdom_density = 0.6;    // people per km2 around a settlement before a chiefdom can form there
+    double chiefdom_town = 900;       // ...and people in the settlement itself
     double income_rate = 0.03;        // person-years of food taken per farmer or herder per year (in the core)
     double tribute_share = 0.3;       // of a tributary's income
     double war_rate = 0.01;          // per neighbouring pair per year, before modifiers (a war is a campaign)
     double breakaway_rate = 0.004;    // per governor per year, before modifiers
     double coup_rate = 0.02;          // per organization per year, before modifiers
     double kingdom_tradition = 250;   // years of rule at the capital before a kingdom can form
-    double state_tradition = 3500;    // ... and a state (kingdoms add two a year, chiefdoms one)
+    double state_tradition = 2000;    // ... and a state (kingdoms add two a year, chiefdoms one)
     double tradition_decay = 0.9995;  // per year where no one rules firmly (half-life ~1,400 years)
     double confederation_rate = 0.0006;   // per herders' frontier cell per year, at full conditions
     double raid_war_rate = 0.25;          // a confederation's raid on a settled neighbour, per year, before modifiers
@@ -107,6 +108,16 @@ struct PopulationParams {
     double start_fill = 0.6;             // share of capacity filled at 10,000 BCE
     // Farming and herding (design doc: "Livelihoods", "Domestication and the spread of farming")
     double farm_max_growth = 0.010;      // settled farmers have children closer together, but disease holds them back
+    // Fields improve with generations of work (Boserup's intensification): cleared of stumps and stones, manured,
+    // fallow shortened, ditched and canalled. New fields yield a fraction of what long-worked land does; farmers
+    // pressing on their land improve it slowly, faster where a kingdom or state musters labour for canals and
+    // dykes; abandoned fields go back to bush over centuries.
+    double field_start = 0.22;           // yield of new fields, relative to long-worked land
+    double field_full = 1.6;             // ...and of the best-worked land
+    double field_rate = 7.5e-4;          // per year, at full pressure, without a state (times field_seed + level)
+    double field_seed = 0.03;            // how readily improvement starts on new fields
+    double field_state = 8.0;            // how much faster under a state (half that under a kingdom, 2 under a chief)
+    double field_decay = 0.003;          // per year, of land no one farms
     double herd_max_growth = 0.008;
     double farm_store_years = 0.5;       // granaries
     double herd_store_years = 0.25;      // herds are food on the hoof
@@ -534,6 +545,7 @@ struct SimState {
     std::vector<float> realm_faith_share;             // per polity: share of its people of its rulers' faith (faith.cpp)
     std::vector<uint8_t> faith_policy;                // per polity: FP_ toward those of other faiths
     std::vector<float> cell_church;                   // per cell: share of its land held by the temples
+    std::vector<float> cell_fields;                   // per cell: how far its fields are improved (0 new .. 1 long worked)
     std::vector<uint32_t> cell_church_faith;          // per cell: whose temples (religion + 1)
     std::vector<uint8_t> serf_law;                    // per polity: bit 1 serfdom abolished; bit 2 the chronicle has noted it widespread
     std::vector<float> slave_income;                  // per polity: income from enslaved labour last year

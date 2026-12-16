@@ -89,6 +89,7 @@ float Simulation::cell_capacity(uint32_t c, bool* aquatic) const {
 void Simulation::compute_capacity() {
     const uint32_t n = world_.n;
     state_.capacity.resize(n);
+    if (state_.cell_fields.size() != n) state_.cell_fields.assign(n, 0.0f);
     cell_aquatic_.resize(n);
     jobs_.parallel_for(n, kCellChunk, [&](size_t b, size_t e, size_t) {
         for (size_t c = b; c < e; ++c) {
@@ -450,7 +451,8 @@ void Simulation::population_year() {
             const float T = state_.temp[c], R = state_.precip[c], L = state_.land[c], I = state_.ice[c];
             int crop = -1, animal = -1;
             // What the group knows (ploughs, irrigation, terraces) raises what the land yields.
-            const float fc = farm_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &crop) * (1.0f + group_mod(uint32_t(g), TE_FARM));
+            const float fields = float(P.field_start) + float(P.field_full - P.field_start) * state_.cell_fields[c];
+            const float fc = farm_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &crop) * (1.0f + group_mod(uint32_t(g), TE_FARM)) * fields;
             const float hc = herd_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &animal) * (1.0f + group_mod(uint32_t(g), TE_HERD));
             const float wild = state_.capacity[c];
             farm_cap_[g] = fc;
@@ -595,6 +597,21 @@ void Simulation::population_year() {
         } else if (G.livelihood[g] != LV_HERDING || herd_cap_[g] <= 0) {
             cell_pfor_[c] += p;
         }
+    }
+    // Fields improve under the pressure of the farmers working them, faster under kings who muster labour.
+    for (uint32_t c = 0; c < n; ++c) {
+        float& fl = state_.cell_fields[c];
+        if (cell_pfarm_[c] <= 0) {
+            fl *= 1.0f - float(P.field_decay);
+            continue;
+        }
+        const uint32_t o = c < state_.cell_owner.size() ? state_.cell_owner[c] : 0;
+        const int level = o ? state_.polities[o - 1].level : 0;
+        float muster = level >= 3 ? float(P.field_state) : level >= 2 ? 0.5f * float(P.field_state) : level >= 1 ? 2.0f : 1.0f;
+        if (c < state_.cell_market.size() && state_.cell_market[c] >= 0) muster *= 1.5f;   // (a market to sell to)
+        const float pressure = std::min(cell_u_[c], 1.0f);
+        // (Slow at first, then faster: methods that work spread from field to field and village to village.)
+        fl = std::min(1.0f, fl + float(P.field_rate) * muster * pressure * (float(P.field_seed) + fl) * (1.0f - fl));
     }
     auto pasture_left = [&](uint32_t c) { return 1.0f - 0.8f * std::min(cell_u_[c], 1.0f); };
     for (size_t g = 0; g < slots; ++g) {
