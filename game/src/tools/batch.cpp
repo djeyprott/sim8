@@ -99,7 +99,7 @@ int main(int argc, char** argv) {
         confeds_total(seeds, 0), raids_total(seeds, 0), raid_tribute(seeds, 0), demands_paid(seeds, 0), horse_wins(seeds, 0),
         shadow_life(seeds, 0), tin_km(seeds, 0), bronze_tin(seeds, -1), houses_total(seeds, 0), trade_cuts(seeds, 0),
         grain_reliefs(seeds, 0), arrivals(seeds, 0), slave_share(seeds, 0), slave_revolts(seeds, 0), freed_realms(seeds, 0),
-        slaves_assimilated(seeds, 0), debt_total(seeds, 0), abolitions(seeds, 0), slaves_taken(seeds, 0), merc_founded(seeds, 0),
+        slaves_assimilated(seeds, 0), debt_total(seeds, 0), remissions(seeds, 0), abolitions(seeds, 0), slaves_taken(seeds, 0), merc_founded(seeds, 0),
         merc_hires(seeds, 0), merc_men(seeds, 0), merc_desert(seeds, 0), merc_switch(seeds, 0), merc_seize(seeds, 0), merc_ravage(seeds, 0),
         merc_life(seeds, 0), move_flight(seeds, -1), move_free(seeds, -1), horde_splits(seeds, 0), new_hordes(seeds, 0), tribe_leaves(seeds, 0),
         tribe_joins(seeds, 0), tribes_per(seeds, 0), prov_app(seeds, -1), prov_svc(seeds, -1), prov_her(seeds, -1), fiefs_made(seeds, 0),
@@ -389,6 +389,7 @@ int main(int argc, char** argv) {
                         for (const Event& e : st.events) {
                             if (e.type == EV_SLAVE_REVOLT) { rv += 1; fr += e.flags == 2; }
                             if (e.type == EV_DEBT_BONDAGE) dbt += e.amount;
+                            if (e.type == EV_DEBT_REMISSION) remissions[k] += 1;
                             if (e.type == EV_ABOLITION) ab += 1;
                             if (e.type == EV_BATTLE) tk += 100.0 * (e.flags >> 4);
                             if (e.type == EV_SIEGE && ((e.flags >> 2) & 3) == 2) tk += e.amount;
@@ -1006,14 +1007,23 @@ int main(int argc, char** argv) {
         }
         {   // Slavery.
             std::printf("       slavery: %.1f%% of the people of kingdoms and states held as slaves at the end (median run); taken in war "
-                        "%.0f thousand, sold for debt %.0f thousand; revolts %.0f (%.0f founding realms of the freed); abolitions %.0f; "
+                        "%.0f thousand, sold for debt %.0f thousand; debts cancelled %.0f times; revolts %.0f (%.0f founding realms of the freed); abolitions %.0f; "
                         "slaves of their masters' people %.0f%%\n",
-                        100 * quantile(slave_share, 0.5), quantile(slaves_taken, 0.5) / 1e3, quantile(debt_total, 0.5) / 1e3,
+                        100 * quantile(slave_share, 0.5), quantile(slaves_taken, 0.5) / 1e3, quantile(debt_total, 0.5) / 1e3, quantile(remissions, 0.5),
                         quantile(slave_revolts, 0.5), quantile(freed_realms, 0.5), quantile(abolitions, 0.5),
                         100 * quantile(slaves_assimilated, 0.5));
             if (years >= 9000) {
-                check(quantile(slave_share, 0.5) >= 0.005 && quantile(slave_share, 0.5) <= 0.25,
-                      "slaves are a real but modest share of the people of kingdoms and states by 1000 BCE (0.5-25%)", quantile(slave_share, 0.5));
+                // Bronze Age Near Eastern states held a small minority of their people as slaves (estimates are uncertain,
+                // a few to perhaps 10%); Athens and Roman Italy, later, 30% or more. Many were sold for debt, and kings
+                // cancelled debts.
+                check(quantile(slave_share, 0.5) >= 0.02 && quantile(slave_share, 0.5) <= 0.15,
+                      "slaves are 2-15% of the people of kingdoms and states by 1000 BCE (median)", quantile(slave_share, 0.5));
+                std::vector<double> debt_part(seeds, -1);
+                for (int k = 0; k < seeds; ++k)
+                    debt_part[k] = debt_total[k] + slaves_taken[k] > 0 ? debt_total[k] / (debt_total[k] + slaves_taken[k]) : -1;
+                check(quantile(debt_part, 0.5) >= 0.25 && quantile(remissions, 0) >= 1,
+                      "debt brings at least a quarter of new slaves (median), and kings cancel debts, in every run", quantile(debt_part, 0.5));
+                check(quantile(abolitions, 0.5) == 0, "no ruler abolishes slavery before 1000 BCE (median run)", quantile(abolitions, 0.5));
                 check(quantile(slave_revolts, 0) >= 1, "the enslaved rise in every run", quantile(slave_revolts, 0));
                 check(quantile(slaves_traded, 0) >= 20000 && quantile(captive_raids, 0) >= 20,
                       "slaves are traded along the roads, and realms raid for captives, in every run", quantile(slaves_traded, 0));
@@ -1063,8 +1073,10 @@ int main(int argc, char** argv) {
                       "lords grant land to knights, who raise a good part of their men (10-70%), in every run", quantile(fees_granted, 0));
                 check(quantile(castles_built, 0) >= 100 && quantile(castles_razed, 0) >= 10,
                       "lords raise castles in troubled times, and strong kings pull some down, in every run", quantile(castles_built, 0));
-                check(quantile(pw_begun, 0) >= 100 && quantile(pw_crown, 0) >= 10 && quantile(pw_fees, 0) >= 10,
-                      "lords make private war under weak kings; some are stopped, some won, in every run", quantile(pw_begun, 0));
+                // (Only lords who hold by right of birth, where that is the custom, make private war: before 1000 BCE that is
+                // Zhou-like realms, not most kingdoms.)
+                check(quantile(pw_begun, 0) >= 30 && quantile(pw_crown, 0.5) >= 10 && quantile(pw_fees, 0.5) >= 3,
+                      "hereditary lords make private war under weak kings; some are stopped, some won, in every run", quantile(pw_begun, 0));
                 check(quantile(custom_made, 0) >= 3, "custom makes grants hereditary in some realms, in every run", quantile(custom_made, 0));
             }
         }

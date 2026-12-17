@@ -2291,6 +2291,35 @@ People under states rose because founded faiths no longer split realms against t
 
 **Checks changed.** The batch now checks that prophets preach in every run, and that founded faiths are new and small at 1000 BCE (under 5% of people, but begun in some run). It also checks that holy war and massacre for faith stay rare before 1000 BCE. The checks that required founded faiths in every run (spread, holy war, schisms, heresies, abolition societies, the largest faith’s share) moved to the unit test above.
 
+## Debt bondage, debt remission, and lords who hold by birth
+
+Slavery now comes as much from debt as from war, kings cancel debts, and private castles and private war belong to hereditary lords. Before this change, almost every slave was a war captive (2.9 million against 8,000 sold for debt), two realms per run abolished slavery before 1000 BCE, and castles and private wars were common in Bronze Age kingdoms.
+
+**Debt bondage.** Besides famine sales, farmers in a kingdom or state who crowd their land (cells using more than 80% of their farmland) fall behind on what they owe temples, lords and lenders. They sell themselves and their children into slavery at up to 0.08% a year, at full crowding. This was the commonest road into slavery in Mesopotamia and the Levant. Debt slaves are marked apart from captives (Groups::bond = kBondDebt) and are never merged with them. Where lords hold the land (serfs 30% or more), the indebted become serfs instead, as before. Chronic debt is told once a generation, as an event. Each cell’s crowding is now kept in the saved state, so a loaded game continues identically. Save version 30.
+
+**Debts cancelled.** About once in 125 years per realm, a king cancels debts and frees about 60% of those held for debt in his realm (some debts were exempt, and creditors evaded the edicts). This follows the Babylonian andurārum and mīšarum edicts and the Hebrew jubilee. The chance is higher for a compassionate king and for one whose legitimacy is low, and he gains 0.05 legitimacy. Foreign captives stay in chains. New event EV\_DEBT\_REMISSION.
+
+**Abolition needs a founded faith.** A compassionate ruler can abolish slavery outright only if his realm’s faith is a founded faith; before the Axial Age rulers cancelled debts but never questioned slavery itself. Abolition societies were already tied to founded faiths.
+
+**Castles and private war need hereditary lords.** A lord fortifies a seat of his own only if his house holds the province by right of birth and his realm’s custom of heredity is at least 0.3; knights fortify their fees only where custom is at least 0.5. Private war is likewise only between hereditary lords where custom is at least 0.3: Zhou China’s lords or Europe’s barons, not a king’s appointed or rewarded servants. Land grants for service (knights’ fees) are unchanged, since they are ancient: Hittite and Kassite grants, Egyptian soldier-settlers, Zhou fiefs.
+
+**Results (8 seeds, medians at 1000 BCE).**
+
+|  | Before | After |
+| --- | --- | --- |
+| Slaves, share of people of kingdoms and states | 1.9% | 2.9% |
+| New slaves taken in war / sold for debt | 2.96 M / 0.01 M | 2.88 M / 4.14 M |
+| Debts cancelled, per run | none | 536 |
+| Abolitions of slavery | 2 | 0 |
+| Castles built (of stone) | 972 (305) | 386 (126) |
+| Private wars | 550 | 213 |
+| Knights’ fees granted | 9,193 | 9,600 |
+| People under states | 15.8% | 12.8% |
+
+People under states fell, probably because farmers sold into slavery no longer count among the free people who make a realm’s strength (not yet confirmed). I tried a higher debt rate (0.12% a year): debt sales rose to 5.7 million, but slaves stayed at 2.9%, because revolts, flight and settlement as serfs carry the extra back out, and people under states fell to 10.6%.
+
+**Checks.** Slaves are 2-15% of the people of kingdoms and states at 1000 BCE (estimates for Bronze Age Near Eastern states are uncertain; Athens and Roman Italy, later, held 30% or more). Debt brings at least a quarter of new slaves, and kings cancel debts in every run. No ruler abolishes slavery before 1000 BCE in the median run. Hereditary lords make private war in every run (at least 30, was 100).
+
 Save version 27.
 
 Save version 26.

@@ -36,7 +36,7 @@ constexpr uint32_t kNone = 0xFFFFFFFFu;
 }  // namespace
 
 // The masters of a cell are its largest free group: the enslaved work their fields and herds and learn their crops.
-uint32_t Simulation::enslave(uint32_t cell, uint32_t from, float people, uint32_t cause) {
+uint32_t Simulation::enslave(uint32_t cell, uint32_t from, float people, uint32_t cause, uint8_t kind) {
     Groups& G = state_.groups;
     if (people < 1.0f || from >= G.slots() || cell >= world_.n || G.pop[from] < 0) return kNone;
     const uint32_t host = cell < cell_top_.size() && cell_top_[cell] && G.pop[cell_top_[cell] - 1] > 0 ? cell_top_[cell] - 1 : kNone;
@@ -46,7 +46,7 @@ uint32_t Simulation::enslave(uint32_t cell, uint32_t from, float people, uint32_
     float dev[kTraits];
     std::copy_n(&G.dev[size_t(from) * kTraits], kTraits, dev);
     const uint32_t ng = new_group(cell, culture, people, lv, known, language, dev, from);
-    G.bond[ng] = 1;
+    G.bond[ng] = kind;
     G.tribe[ng] = host != kNone ? G.tribe[host] : 0;   // (they belong with their masters' tribe, if any)
     G.stress[ng] = 0.5f;   // they arrive in chains, with nothing
     if (cause) add_stress_cause(ng, cause, 0.5f);
@@ -216,7 +216,7 @@ void Simulation::slavery_year(int32_t yr) {
     slave_trade_year(yr);
 
     // Per realm: debtors this year, and runaways.
-    std::vector<float> debt(np, 0.0f), debt_most(np, 0.0f), fled(np, 0.0f), fled_most(np, 0.0f);
+    std::vector<float> debt(np, 0.0f), debt_famine(np, 0.0f), debt_most(np, 0.0f), fled(np, 0.0f), fled_most(np, 0.0f);
     std::vector<uint32_t> debt_cell(np, 0), debt_cause(np, 0), fled_from(np, 0), fled_to(np, 0);
 
     for (size_t g = 0; g < slots; ++g) {
@@ -279,10 +279,14 @@ void Simulation::slavery_year(int32_t yr) {
             }
             continue;
         }
-        // Debt: farming families that hunger has left with nothing sell themselves to richer ones.
-        if (o && slavery_lawful(o - 1) && !nomad(o - 1) && G.livelihood[g] == LV_FARMING && G.stress[g] > 0.5f &&
-            G.stores[g] <= 0.02f * G.pop[g] && G.pop[g] >= 50.0f) {
-            const float sold = kDebtBondage * G.pop[g];
+        // Debt: farming families that hunger has left with nothing sell themselves to richer ones; and, in kingdoms
+        // and states, where farmers crowd their land, the poorest fall behind on what they owe temples, lords and
+        // lenders, year after year, and are sold for it (the commonest road into slavery in Mesopotamia and the Levant).
+        const bool starving = G.stress[g] > 0.5f && G.stores[g] <= 0.02f * G.pop[g];
+        const float crowd = c < state_.cell_crowd.size() ? std::clamp((state_.cell_crowd[c] - 0.8f) / 0.2f, 0.0f, 1.0f) : 0.0f;
+        const bool creditors = o && state_.polities[o - 1].level >= 2 && crowd > 0;
+        if (o && slavery_lawful(o - 1) && !nomad(o - 1) && G.livelihood[g] == LV_FARMING && (starving || creditors) && G.pop[g] >= 50.0f) {
+            const float sold = (starving ? kDebtBondage : kDebtCreep * crowd) * G.pop[g];
             const uint32_t why = G.last_famine[g] && state_.events[G.last_famine[g] - 1].year >= yr - 5 ? G.last_famine[g]
                                                                                                             : state_.climate_cause[c];
             if (slave_rule(o - 1) < 0 && state_.polity_faith[o - 1] && G.faith[g] == state_.polity_faith[o - 1] - 1) continue;   // (not among believers)
@@ -292,8 +296,9 @@ void Simulation::slavery_year(int32_t yr) {
                 continue;
             }
             G.pop[g] -= sold;
-            enslave(c, uint32_t(g), sold, why);
+            enslave(c, uint32_t(g), sold, why, kBondDebt);
             debt[o - 1] += sold;
+            if (starving) debt_famine[o - 1] += sold;
             if (sold > debt_most[o - 1]) {
                 debt_most[o - 1] = sold;
                 debt_cell[o - 1] = c;
@@ -302,14 +307,18 @@ void Simulation::slavery_year(int32_t yr) {
         }
     }
     for (uint32_t p = 0; p < np; ++p) {
-        if (debt[p] >= 300.0f) {
+        // (Famine's sales, when they come, at once; debt's slow toll, when it mounts up.)
+        // (The slow toll is told once a generation, as about 25 years of this year's.)
+        const bool famine_sales = debt_famine[p] >= 300.0f;
+        if (famine_sales || (yr % 25 == 0 && 25.0f * debt[p] >= 300.0f)) {
             Event e;
             e.year = yr;
             e.type = EV_DEBT_BONDAGE;
             e.culture2 = p;
             e.cell = debt_cell[p];
-            e.amount = debt[p];
-            log_event(e, {{debt_cause[p], 1.0f}});
+            e.amount = famine_sales ? debt[p] : 25.0f * debt[p];
+            e.flags = famine_sales ? 0 : 1;
+            log_event(e, e.flags ? std::vector<CauseLink>{} : std::vector<CauseLink>{{debt_cause[p], 1.0f}});
         }
         if (fled[p] >= 300.0f) {
             Event e;
@@ -464,10 +473,43 @@ void Simulation::slavery_year(int32_t yr) {
         const Organization& og = state_.orgs[o];
         if (og.kind == OK_ABOLITIONISTS && og.ended == kAlive && og.polity && og.polity <= np2) society[og.polity - 1] = o;
     }
+    // Those held in each realm for debt.
+    std::vector<float> own_bond(np2, 0.0f);
+    for (size_t g = 0; g < G.slots(); ++g) {
+        if (G.pop[g] <= 0 || G.bond[g] != kBondDebt) continue;
+        const uint32_t o = state_.cell_owner[G.cell[g]];
+        if (o && o <= np2) own_bond[o - 1] += G.pop[g];
+    }
     for (uint32_t p = 0; p < np2; ++p) {
         Polity& po = state_.polities[p];
         if ((po.flags & (PF_ENDED | PF_NOMAD)) || !po.ruler || F[po.ruler - 1].died != kAlive || po.founded == yr) continue;
         const Figure& r = F[po.ruler - 1];
+        // Debts cancelled: now and then (often at the start of a reign) a king cancels his people's debts and frees
+        // those of them sold for debt, to win their hearts and keep the farmers who fill his armies and pay his taxes
+        // (the Babylonian andurārum and mīšarum, the Hebrew jubilee). Foreign captives stay in chains.
+        if (state_.slave_law[p] == SLAW_LAWFUL && po.level >= 2 && own_bond[p] >= 200.0f &&
+            Rng(state_.seed, SYS_SLAVERY, uint64_t(p) * 3 + 2 + (1ull << 40), uint64_t(yr - kStartYear)).uniform() <
+                0.008 * (1.0 + std::max(0, int(r.pers[P_COMPASSION])) / 100.0) * (po.legitimacy < 0.5f ? 1.5 : 1.0)) {
+            Event e;
+            e.year = yr;
+            e.type = EV_DEBT_REMISSION;
+            e.culture2 = p;
+            e.cell = po.ruler - 1;
+            e.amount = own_bond[p];
+            // (Not all: some debts were exempt, and creditors hid their bondsmen or bought them back.)
+            float freed = 0;
+            for (size_t g = 0; g < G.slots(); ++g)
+                if (G.pop[g] > 0 && G.bond[g] == kBondDebt && state_.cell_owner[G.cell[g]] == p + 1 &&
+                    Rng(state_.seed, SYS_SLAVERY, uint64_t(g) * 4 + 3 + (1ull << 41), uint64_t(yr - kStartYear)).uniform() < 0.6) {
+                    G.bond[g] = 0;
+                    freed += G.pop[g];
+                }
+            if (freed < 1.0f) continue;
+            e.amount = freed;
+            const uint32_t ev = log_event(e);
+            po.legitimacy = std::min(1.0f, po.legitimacy + 0.05f);
+            add_legitimacy_cause(p, ev, 0.05f);
+        }
         Rng rng(state_.seed, SYS_SLAVERY, uint64_t(p) * 3 + 2, uint64_t(yr - kStartYear));
         const float hier = state_.culture_traits[size_t(po.culture) * kTraits + T_HIERARCHY];
         const float share = held_by[p] / std::max(po.pop, 1.0f);
@@ -522,7 +564,10 @@ void Simulation::slavery_year(int32_t yr) {
             // The ruler: compassionate and devout where rank matters little, or of a faith that holds no believer may
             // be a slave; pressed by a society.
             const double faith_push = 1.0 + 2.0 * std::max(0, -rule) / 100.0;
-            const bool kind = r.pers[P_COMPASSION] > 40 && r.pers[P_PIETY] > 20 && (hier < 0.2f || rule < -50);
+            // (Outright abolition needs a founded faith's conscience: before the Axial Age, rulers cancelled debts but
+            // never questioned slavery itself.)
+            const bool founded = state_.polity_faith[p] && (state_.religions[state_.polity_faith[p] - 1].flags & RF_FOUNDED);
+            const bool kind = founded && r.pers[P_COMPASSION] > 40 && r.pers[P_PIETY] > 20 && (hier < 0.2f || rule < -50);
             double chance = kind ? 0.0015 * (r.pers[P_COMPASSION] - 40) / 60.0 * faith_push : 0.0;
             chance += 0.004 * push * (1.0 + std::max(0, int(r.pers[P_COMPASSION])) / 100.0) * faith_push;
             chance *= std::max(0.0, 1.0 - 4.0 * share) + 0.3 * push;

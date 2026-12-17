@@ -56,6 +56,7 @@ const char* event_type_name(uint16_t type) {
         case EV_GRAIN_RELIEF: return "Grain relief";
         case EV_CHIEF_MARKET: return "Chief market";
         case EV_DEBT_BONDAGE: return "Debt bondage";
+        case EV_DEBT_REMISSION: return "Debts cancelled";
         case EV_SLAVE_REVOLT: return "Slave revolt";
         case EV_SLAVES_FLEE: return "Slaves flee";
         case EV_ABOLITION: return "Abolition";
@@ -395,8 +396,16 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             break;
         }
         case EV_DEBT_BONDAGE:
-            std::snprintf(b, sizeof b, "Famine drives %.0f farmers of %s to sell themselves and their children into slavery to pay "
-                          "their debts, most around %s", e.amount, pol(e.culture2).c_str(), at.c_str());
+            if (e.flags & 1)
+                std::snprintf(b, sizeof b, "Over a generation, some %.0f farmers of %s, too many on too little land, sell themselves "
+                              "and their children into slavery for debts they cannot pay, most around %s", e.amount, pol(e.culture2).c_str(), at.c_str());
+            else
+                std::snprintf(b, sizeof b, "Famine drives %.0f farmers of %s to sell themselves and their children into slavery to pay "
+                              "their debts, most around %s", e.amount, pol(e.culture2).c_str(), at.c_str());
+            break;
+        case EV_DEBT_REMISSION:
+            std::snprintf(b, sizeof b, "%s cancels the debts of the people of %s and frees %.0f of them sold into slavery for debt",
+                          fig(e.cell).c_str(), pol(e.culture2).c_str(), e.amount);
             break;
         case EV_SLAVE_REVOLT: {
             char head[240];

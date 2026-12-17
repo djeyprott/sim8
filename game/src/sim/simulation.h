@@ -26,14 +26,18 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 29;
+constexpr uint32_t kSaveVersion = 30;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
 constexpr float kSerfYield = 0.6f;          // what a serf's labour on the demesne yields his lord, beyond a free farmer's dues
 constexpr float kManumission = 0.003f;      // share of the enslaved freed each year by custom (more where masters are kind)
 constexpr float kConquestSlaves = 0.04f;    // share of a conquered realm's people its conqueror carries off (3x at its capital)
+constexpr uint8_t kBondCaptive = 1;         // Groups::bond: slaves by capture, purchase or birth
+constexpr uint8_t kBondDebt = 2;            // ...sold (or born) into slavery for debt: a king's edict can free them
 constexpr float kDebtBondage = 0.01f;       // share of a hungry farming group (no stores left) that sells itself into bondage
+constexpr float kDebtCreep = 0.0008f;       // ...and each year of farmers crowded on their land in a kingdom or state, in debt
+                                            // to temples, lords and lenders (at full crowding)
 
 struct ClimateParams {
     // How strongly the global climate is pulled toward Earth's real path after 10,000 BCE:
@@ -454,7 +458,7 @@ struct Groups {
     std::vector<float> stress_amt;       // 3 per group
     // Common knowledge (Phase 8): kMaxCommonTech bytes of proficiency per group (0 = unknown, 255 = mastered).
     std::vector<uint8_t> tech;
-    std::vector<uint8_t> bond;           // 1 = enslaved: held by the free people of its cell (design doc: "Slavery")
+    std::vector<uint8_t> bond;           // enslaved (kBondCaptive or kBondDebt): held by the free people of its cell (design doc: "Slavery")
     std::vector<uint32_t> tribe;         // tribe + 1 its herders belong to (tribes.cpp), 0 = none
     std::vector<uint32_t> faith;         // the religion it follows (faith.cpp)
     std::vector<uint32_t> free;          // free slots, used last-in first-out
@@ -550,6 +554,7 @@ struct SimState {
     std::vector<uint8_t> faith_policy;                // per polity: FP_ toward those of other faiths
     std::vector<float> cell_church;                   // per cell: share of its land held by the temples
     std::vector<float> cell_fields;                   // per cell: how far its fields are improved (0 new .. 1 long worked)
+    std::vector<float> cell_crowd;                    // per cell: share of its farmland in use, as of the last year (debt: slavery.cpp)
     std::vector<uint32_t> cell_church_faith;          // per cell: whose temples (religion + 1)
     std::vector<uint8_t> serf_law;                    // per polity: bit 1 serfdom abolished; bit 2 the chronicle has noted it widespread
     std::vector<float> slave_income;                  // per polity: income from enslaved labour last year
@@ -685,7 +690,8 @@ private:
     void teach(uint32_t learner_group, uint32_t teacher_group, float strength);
     // Slavery (slavery.cpp): captives and debtors become enslaved groups; their lives, freedom, flight and revolts.
     // (cause: the event that enslaved them, remembered as their grievance)
-    uint32_t enslave(uint32_t cell, uint32_t from_group, float people, uint32_t cause = 0);   // the new group, or kNone
+    uint32_t enslave(uint32_t cell, uint32_t from_group, float people, uint32_t cause = 0,
+                     uint8_t kind = kBondCaptive);   // the new group, or kNone
     void enslave_in(uint32_t polity, uint32_t from_group, float people, uint32_t cause);   // over the realm's heartland
     bool slavery_lawful(uint32_t p) const { return p >= state_.slave_law.size() || state_.slave_law[p] == 0; }
     int slave_rule(uint32_t p) const;              // what a realm's faith says of enslaving believers (slavery.cpp)

@@ -598,6 +598,7 @@ void Simulation::population_year() {
             cell_pfor_[c] += p;
         }
     }
+    state_.cell_crowd = cell_u_;
     // Fields improve under the pressure of the farmers working them, faster under kings who muster labour.
     for (uint32_t c = 0; c < n; ++c) {
         float& fl = state_.cell_fields[c];

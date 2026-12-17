@@ -126,6 +126,7 @@ int participants(const Event& e, Participant* out, int max) {
             break;
         case EV_DEBT_BONDAGE:
         case EV_SLAVES_FLEE:
+        case EV_DEBT_REMISSION:
             add(ET_POLITY, e.culture2, "realm");
             break;
         case EV_SLAVE_REVOLT:

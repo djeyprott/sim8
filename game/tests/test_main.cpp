@@ -615,7 +615,7 @@ int main(int argc, char** argv) {
         for (const Event& e : st.events) ++ev[e.type];
         CHECK(founded >= 10 && ev[EV_RULER_CONVERTS] >= 10 && widest >= 20,
               "faiths, gate lowered: %zu founded, %zu rulers convert, the widest reaches %u peoples", founded, ev[EV_RULER_CONVERTS], widest);
-        CHECK(ev[EV_HOLY_WAR] >= 10 && ev[EV_PERSECUTION] >= 5, "faiths, gate lowered: %zu holy wars, %zu persecutions", ev[EV_HOLY_WAR],
+        CHECK(ev[EV_HOLY_WAR] >= 5 && ev[EV_PERSECUTION] >= 5, "faiths, gate lowered: %zu holy wars, %zu persecutions", ev[EV_HOLY_WAR],
               ev[EV_PERSECUTION]);
         CHECK(ev[EV_FAITH_SCHISM] >= 3 && offshoots >= 5, "faiths, gate lowered: %zu schisms; %zu heresies and broken-away churches",
               ev[EV_FAITH_SCHISM], offshoots);

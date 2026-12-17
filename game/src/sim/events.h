@@ -195,7 +195,10 @@ enum EventType : uint16_t {
                               // culture2 = the realm, cell = the ruler (figure), culture = the faith, amount = share, amount2 = seized
     EV_FAITH_SCHISM = 108,          // a realm's church breaks with the rest of its faith: culture = the new church (religion), cell =
                               // the faith it left (religion), culture2 = the realm (polity), amount = followers who go with it
-    EV_TYPE_COUNT = 109,
+    EV_DEBT_REMISSION = 109,  // a ruler cancels debts and frees his own people sold into slavery for them (Babylonian
+                              // andurārum and mīšarum edicts, the Hebrew jubilee): culture2 = the realm (polity), cell = the ruler
+                              // (figure), amount = freed
+    EV_TYPE_COUNT = 110,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

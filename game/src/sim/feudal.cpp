@@ -30,6 +30,10 @@ namespace {
 constexpr uint32_t kNone = 0xFFFFFFFFu;
 }  // namespace
 
+// Castles and private war need lords who hold by right of birth, where custom has made that the law of the land.
+constexpr float kCastleCustom = 0.3f;        // a lord's castle at his seat, and private war
+constexpr float kKnightCastleCustom = 0.5f;  // knights' castles on their fees
+
 void Simulation::end_private_war(uint32_t wi, uint8_t result, int32_t yr, float cells) {
     PrivateWar& pw = state_.private_wars[wi];
     pw.ended = yr;
@@ -205,7 +209,9 @@ void Simulation::feudal_year(int32_t yr) {
         Province& pr = PR[k];
         const uint32_t sc = S[pr.town].cell;
         const uint8_t lv = state_.cell_castle[sc];
-        if (pr.tenure != TEN_APPOINTED && th > 0 && lv < (masons[sc] ? 2 : 1)) {
+        // (Only a lord whose house holds by right of birth, in a realm where that is the custom, fortifies a seat of
+        // his own; a royal servant holds the king's citadel, not a castle.)
+        if (pr.tenure == TEN_HEREDITARY && cu >= kCastleCustom && th > 0 && lv < (masons[sc] ? 2 : 1)) {
             const float cost = (lv == 0 ? 1.0f : 2.5f) * std::max(pr.revenue, 10.0f);
             if (pr.purse >= cost && rng.uniform() < 0.12 * th) {
                 pr.purse -= cost;
@@ -250,6 +256,7 @@ void Simulation::feudal_year(int32_t yr) {
         const float th = threat(pr);
         if (th <= 0) continue;
         Rng rng(state_.seed, SYS_FEUDAL, uint64_t(f) * 8 + 6, uint64_t(yr - kStartYear));
+        if (custom(pr.polity - 1) < kKnightCastleCustom) continue;   // (knights fortify only where fiefs are their own)
         if (rng.uniform() < 0.01 * th * (0.5 + custom(pr.polity - 1))) ++state_.cell_castle[fe.cell];
     }
     // Castles in no one's land fall into ruin.
@@ -425,7 +432,11 @@ void Simulation::feudal_year(int32_t yr) {
         const uint32_t ka = uint32_t(pr2 >> 32), kb = uint32_t(pr2 & 0xFFFFFFFFu);
         const Province& A = PR[ka];
         const Province& B = PR[kb];
-        if (A.polity != B.polity || !eligible(A.polity) || A.war || B.war || A.tenure == TEN_APPOINTED || B.tenure == TEN_APPOINTED) continue;
+        // (Private war is between lords who hold by right of birth, in a realm where that is the custom: Zhou China's
+        // lords, Europe's barons; a king's appointed or rewarded servants do not fight each other.)
+        if (A.polity != B.polity || !eligible(A.polity) || A.war || B.war || A.tenure != TEN_HEREDITARY || B.tenure != TEN_HEREDITARY ||
+            custom(A.polity - 1) < kCastleCustom)
+            continue;
         if (!A.holder || !B.holder || F[A.holder - 1].died != kAlive || F[B.holder - 1].died != kAlive) continue;
         const uint32_t p = A.polity - 1;
         const Polity& po = state_.polities[p];
