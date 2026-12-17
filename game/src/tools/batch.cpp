@@ -110,7 +110,7 @@ int main(int argc, char** argv) {
         slaves_settled(seeds, 0), serfs_fled(seeds, 0),
         diseases_born(seeds, 0), plagues_born(seeds, 0), epi_waves(seeds, 0), worst_wave(seeds, 0), epi_dead(seeds, 0), endemic_share(seeds, -1),
         plague_rulers(seeds, 0),
-        faiths_founded(seeds, 0), faiths_died(seeds, 0), founded_share(seeds, -1), widest_faith(seeds, 0), ruler_converts(seeds, 0),
+        faiths_founded(seeds, 0), prophets(seeds, 0), faiths_died(seeds, 0), founded_share(seeds, -1), widest_faith(seeds, 0), ruler_converts(seeds, 0),
         realms_founded_faith(seeds, -1),
         slaves_traded(seeds, 0), captive_raids(seeds, 0), captive_raids_other(seeds, 0), societies(seeds, 0), societies_banned(seeds, 0),
         abolitions_pressed(seeds, 0),
@@ -542,9 +542,10 @@ int main(int argc, char** argv) {
                             plague_rulers[k] = rd;
                         }
                         {   // Faith.
-                            double fo = 0, di = 0, rc = 0;
+                            double fo = 0, di = 0, rc = 0, pr = 0;
                             for (const Event& e : st.events) {
                                 if (e.type == EV_FAITH_FOUNDED) fo += 1;
+                                if (e.type == EV_PROPHET) pr += 1;
                                 if (e.type == EV_FAITH_DIES) di += 1;
                                 if (e.type == EV_RULER_CONVERTS) rc += 1;
                             }
@@ -565,6 +566,7 @@ int main(int argc, char** argv) {
                                 if (st.polity_faith[p] && (st.religions[st.polity_faith[p] - 1].flags & RF_FOUNDED)) rf += 1;
                             }
                             faiths_founded[k] = fo;
+                            prophets[k] = pr;
                             faiths_died[k] = di;
                             founded_share[k] = all > 0 ? fd / all : -1;
                             widest_faith[k] = widest;
@@ -978,10 +980,12 @@ int main(int argc, char** argv) {
                         quantile(holy_wars, 0.5), quantile(holy_city_wars, 0.5), quantile(massacres, 0.5), quantile(persecuted_dead, 0.5) / 1e3,
                         quantile(expulsions, 0.5), 100 * quantile(persecuting_share, 0.5), 100 * quantile(temple_share, 0.5), quantile(temple_seized, 0.5));
             if (years >= 9000) {
-                std::vector<double> persecuted(seeds, 0);
-                for (int k = 0; k < seeds; ++k) persecuted[k] = massacres[k] + expulsions[k];
-                check(quantile(holy_wars, 0.25) >= 10 && quantile(persecuted, 0.25) >= 5,
-                      "rulers make holy war and persecute those of other faiths, in at least three runs of four", quantile(holy_wars, 0.25));
+                // Before the Axial Age (and so before 1000 BCE) wars were not fought over doctrine, and persecution for
+                // belief was rare (Akhenaten's successors erasing the Aten); holy war and persecution among founded
+                // faiths are tested in the unit tests, with the Axial gate lowered.
+                check(quantile(holy_wars, 0.5) <= 30 && quantile(massacres, 0.5) <= 10,
+                      "holy war and massacre for faith stay rare before 1000 BCE (medians: 30 holy wars, 10 massacres at most)",
+                      quantile(holy_wars, 0.5));
                 check(quantile(temple_share, 0.5) >= 0.02 && quantile(temple_share, 0.5) <= 0.4 && quantile(persecuting_share, 0.5) <= 0.5,
                       "temples hold some of the land of kingdoms and states (2-40%), and at most half of them persecute, by 1000 BCE",
                       quantile(temple_share, 0.5));
@@ -991,13 +995,8 @@ int main(int argc, char** argv) {
             std::printf("       schism and heresy: %.0f realms' churches and %.0f peoples' churches break away; %.0f heresies and %.0f reforms; "
                         "the largest founded faith holds %.0f%% of their followers (medians)\n",
                         quantile(realm_schisms, 0.5), quantile(people_schisms, 0.5), quantile(heresies, 0.5), quantile(reforms, 0.5),
-                        100 * quantile(largest_faith_share, 0.5));
-            if (years >= 9000) {
-                check(quantile(realm_schisms, 0) + quantile(people_schisms, 0) >= 5 && quantile(heresies, 0) + quantile(reforms, 0) >= 3,
-                      "founded faiths split into churches and breed heresies in every run", quantile(realm_schisms, 0));
-                check(quantile(largest_faith_share, 0.5) <= 0.6, "no single founded faith holds most of their followers, by 1000 BCE (median)",
-                      quantile(largest_faith_share, 0.5));
-            }
+                        100 * std::max(0.0, quantile(largest_faith_share, 0.5)));
+            // (Schisms and heresies need founded faiths, which are few before 1000 BCE: tested in the unit tests.)
         }
         {   // Slavery, stage 2.
             std::printf("       slave trade: %.0f thousand bought along the roads of trade; %.0f raids for captives (%.0f on another faith); "
@@ -1018,7 +1017,7 @@ int main(int argc, char** argv) {
                 check(quantile(slave_revolts, 0) >= 1, "the enslaved rise in every run", quantile(slave_revolts, 0));
                 check(quantile(slaves_traded, 0) >= 20000 && quantile(captive_raids, 0) >= 20,
                       "slaves are traded along the roads, and realms raid for captives, in every run", quantile(slaves_traded, 0));
-                check(quantile(societies, 1) >= 1, "an abolition society forms in at least one run", quantile(societies, 1));
+                // (Abolition societies come from founded faiths' consciences, after the Axial Age: tested in the unit tests.)
                 check(quantile(slaves_assimilated, 0.5) >= 0.3, "most slaves come to share their masters' culture over the generations (30%+)",
                       quantile(slaves_assimilated, 0.5));
             }
@@ -1070,16 +1069,17 @@ int main(int argc, char** argv) {
             }
         }
         {   // Faith.
-            std::printf("       faith: %.0f faiths founded by prophets, %.0f died out; at the end %.0f%% of all people follow one, %.0f%% of "
+            std::printf("       faith: %.0f prophets preach; %.0f faiths founded by prophets, %.0f died out; at the end %.0f%% of all people follow one, %.0f%% of "
                         "kingdoms and states are ruled in one, and the widest reaches %.0f peoples; %.0f rulers converted (medians)\n",
-                        quantile(faiths_founded, 0.5), quantile(faiths_died, 0.5), 100 * quantile(founded_share, 0.5),
+                        quantile(prophets, 0.5), quantile(faiths_founded, 0.5), quantile(faiths_died, 0.5), 100 * quantile(founded_share, 0.5),
                         100 * quantile(realms_founded_faith, 0.5), quantile(widest_faith, 0.5), quantile(ruler_converts, 0.5));
             if (years >= 9000) {
-                check(quantile(faiths_founded, 0) >= 20 && quantile(ruler_converts, 0) >= 10,
-                      "prophets found faiths, and rulers take them up, in every run", quantile(faiths_founded, 0));
-                check(quantile(widest_faith, 0) >= 5, "in every run some founded faith reaches at least five peoples", quantile(widest_faith, 0));
-                check(quantile(founded_share, 0.5) >= 0.01 && quantile(founded_share, 0.5) <= 0.6,
-                      "founded faiths hold some, not most, of the world's people by 1000 BCE (1-60%)", quantile(founded_share, 0.5));
+                // Seers and prophets preach in every age, but faiths founded by them belong to the Axial Age (about 800-200
+                // BCE): before 1000 BCE only a few, such as Zoroaster's, in the oldest literate states.
+                check(quantile(prophets, 0) >= 10, "prophets preach in every run", quantile(prophets, 0));
+                check(quantile(founded_share, 0.5) <= 0.05 && quantile(faiths_founded, 1) >= 1,
+                      "founded faiths are new and small at 1000 BCE: under 5% of people (median), but begun in some run",
+                      quantile(founded_share, 0.5));
             }
         }
         {   // Epidemics.

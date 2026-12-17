@@ -1028,6 +1028,17 @@ void Simulation::prophets_year(int32_t yr) {
             heresy_of = G.faith[host];
             corruption = temple_share(p);
         }
+        // A new faith of his own needs an Axial-Age society: a great literate state at the heart of an old
+        // civilization, ruled from the same seat for some two thousand years and more, with priests and scribes to
+        // write down and carry a teaching beyond its first followers. Before that a seer preaches within the old
+        // gods' worship; his following dies with him or melts back into it (as Akhenaten's Aten cult did).
+        const bool axial = po.level >= pol_.axial_level && po.pop >= float(pol_.axial_pop) &&
+                           (!pol_.axial_literate || culture_literate(po.culture)) &&
+                           state_.rule_years[po.capital_cell] >= float(pol_.axial_tradition);
+        if (heresy_of == UINT32_MAX && !axial) {
+            if (host != UINT32_MAX) state_.orgs[sect].religion = G.faith[host] + 1;
+            continue;
+        }
         const uint32_t rel = found_faith(f, cell, ev, std::min(1.0f, 20.0f * famine[p] / pp), std::min(1.0f, 20.0f * strife[p] / pp),
                                          std::min(1.0f, 10.0f * plague[p] / pp), heresy_of, corruption);
         state_.orgs[sect].religion = rel + 1;

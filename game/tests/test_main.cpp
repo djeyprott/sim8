@@ -590,6 +590,38 @@ int main(int argc, char** argv) {
         std::remove(pp.c_str());
     }
 
+    // Faiths founded by prophets, with the Axial-Age gate lowered to any kingdom (as in later eras): they spread,
+    // rulers take them up and make holy war, persecute, split into churches and breed heresies.
+    {
+        ClimateParams earth;
+        earth.earth_likeness = 1.0;
+        Simulation sim(w, 7, 4, earth);
+        PolityParams pp = sim.polity_params();
+        pp.axial_pop = 0;
+        pp.axial_tradition = 0;
+        pp.axial_level = 2;
+        pp.axial_literate = false;
+        sim.set_polity_params(pp);
+        sim.run_years(7000);   // to 3000 BCE
+        const SimState& st = sim.state();
+        size_t founded = 0, offshoots = 0, ev[EV_TYPE_COUNT] = {};
+        uint32_t widest = 0;
+        for (const Religion& r : st.religions)
+            if (r.flags & RF_FOUNDED) {
+                ++founded;
+                offshoots += (r.flags & (RF_HERESY | RF_SCHISM)) != 0;
+                widest = std::max<uint32_t>(widest, r.cultures);
+            }
+        for (const Event& e : st.events) ++ev[e.type];
+        CHECK(founded >= 10 && ev[EV_RULER_CONVERTS] >= 10 && widest >= 20,
+              "faiths, gate lowered: %zu founded, %zu rulers convert, the widest reaches %u peoples", founded, ev[EV_RULER_CONVERTS], widest);
+        CHECK(ev[EV_HOLY_WAR] >= 10 && ev[EV_PERSECUTION] >= 5, "faiths, gate lowered: %zu holy wars, %zu persecutions", ev[EV_HOLY_WAR],
+              ev[EV_PERSECUTION]);
+        CHECK(ev[EV_FAITH_SCHISM] >= 3 && offshoots >= 5, "faiths, gate lowered: %zu schisms; %zu heresies and broken-away churches",
+              ev[EV_FAITH_SCHISM], offshoots);
+        CHECK(ev[EV_ABOLITIONISTS] >= 1, "faiths, gate lowered: %zu abolition societies", ev[EV_ABOLITIONISTS]);
+    }
+
     std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;
 }

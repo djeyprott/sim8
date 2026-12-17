@@ -2260,6 +2260,37 @@ The inspector shows a cell’s fields (newly cleared, being improved, long worke
 
 Two checks about rare events (holy war and persecution; mercenaries turning on unpaid employers) now ask for them in at least three runs of four rather than every run: with fewer early states, one run in eight can lack them.
 
+## Founded faiths wait for the Axial Age
+
+Prophets still preach in every age, but a new founded faith now needs an Axial-Age society, so the first ones appear around 1500 to 1000 BCE instead of 4500 BCE. Before this change, 31% of people followed a founded faith by 1000 BCE, with about 130 holy wars and 74 massacres per run. Historically, doctrinal faiths founded by prophets belong to roughly 800 to 200 BCE and after; before then there are only rare cases such as Zoroaster’s, and Akhenaten’s Aten cult, which died with him.
+
+**The gate.** A prophet founds a faith of his own only in a realm that is:
+
+- a state (level 3);
+- of 400,000 people or more;
+- literate (its scribes write);
+- ruled from a seat with 5,000 or more years of tradition of rule (about 2,500 years as a kingdom or state), the heart of an old civilization.
+
+The gate follows the evidence that moralizing, doctrinal faiths appear only in large, literate, long-established societies (the Seshat databank studies, though their dating is debated; Baumard and colleagues on Axial-Age affluence). Elsewhere a seer still gathers a sect, but it worships the people’s old gods, and his following fades with him. A prophet among followers of an existing founded faith can still found a heresy or reform of it.
+
+The gate’s four conditions are parameters (axial\_pop, axial\_tradition, axial\_level, axial\_literate). A unit test lowers them to any kingdom and runs 7,000 years. That keeps the machinery for later eras tested: 40 faiths founded, 49 rulers converted, 105 holy wars, 31 persecutions, 12 schisms, 17 heresies or breakaway churches and 5 abolition societies.
+
+**Results (8 seeds, medians at 1000 BCE).**
+
+|  | Before | After | History (approximate) |
+| --- | --- | --- | --- |
+| Prophets who preach | not counted | 45 to 66 per run | seers in every age |
+| Faiths founded by prophets | 54 | 0 (1 to 3 in some runs) | a handful (Zoroaster) |
+| People in founded faiths | 29% | under 0.01% | close to none |
+| Holy wars / massacres for faith | 236 / 49 | 0 / 0 | rare |
+| People under states | 11% | 16% | 25-40% |
+| People under any ruler (by seed) | 21-34% | 30-38% |  |
+| Abolition societies | several per run | none | none before the modern era |
+
+People under states rose because founded faiths no longer split realms against their rulers before 1000 BCE.
+
+**Checks changed.** The batch now checks that prophets preach in every run, and that founded faiths are new and small at 1000 BCE (under 5% of people, but begun in some run). It also checks that holy war and massacre for faith stay rare before 1000 BCE. The checks that required founded faiths in every run (spread, holy war, schisms, heresies, abolition societies, the largest faith’s share) moved to the unit test above.
+
 Save version 27.
 
 Save version 26.

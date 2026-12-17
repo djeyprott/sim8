@@ -86,6 +86,10 @@ struct PolityParams {
     double coup_rate = 0.02;          // per organization per year, before modifiers
     double kingdom_tradition = 250;   // years of rule at the capital before a kingdom can form
     double state_tradition = 2000;    // ... and a state (kingdoms add two a year, chiefdoms one)
+    double axial_pop = 400000;        // people a literate state needs before a prophet can found a new faith there
+    double axial_tradition = 5000;    // ...and tradition of rule at its capital (about 2,500 years as a kingdom or state)
+    int axial_level = 3;              // ...and its level (a state)
+    bool axial_literate = true;       // ...and writing
     double tradition_decay = 0.9995;  // per year where no one rules firmly (half-life ~1,400 years)
     double confederation_rate = 0.0006;   // per herders' frontier cell per year, at full conditions
     double raid_war_rate = 0.25;          // a confederation's raid on a settled neighbour, per year, before modifiers
@@ -607,6 +611,7 @@ public:
     const SpeciesTable& species() const { return species_; }
     const FarmParams& farm_params() const { return farm_; }
     const PolityParams& polity_params() const { return pol_; }
+    void set_polity_params(const PolityParams& p) { pol_ = p; }   // (tests and experiments; before running)
     // Children of a figure (by either parent), oldest first.
     std::vector<uint32_t> children_of(uint32_t f) const;
     // What one figure thinks of another (-100..100; 0 when they have no feelings either way).
