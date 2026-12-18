@@ -165,7 +165,7 @@ needs copper
 when producers copper tin
 invent ruled
 boost town 3
-rate 3e-8
+rate 1e-7
 minpop 2000
 effect war 0.25
 effect raid 0.1

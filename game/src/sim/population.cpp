@@ -112,8 +112,19 @@ const char* livelihood_name(uint8_t lv) {
 
 namespace {
 // What two groups know when they become one: the better of each.
-inline void merge_tech(uint8_t* __restrict dst, const uint8_t* __restrict src) {
-    for (int k = 0; k < kMaxCommonTech; ++k) dst[k] = dst[k] > src[k] ? dst[k] : src[k];
+// Two groups become one: each craft's skill is shared out by their numbers (a handful of newcomers who know a craft
+// do not make a whole people masters of it; below a learner's grasp it is not passed on at all, and the people must
+// learn it from teachers around them, technology.cpp). wd, ws: the people of each.
+constexpr uint8_t kMergeGrasp = 50;   // skill a merged group must reach in a craft it lacked to hold it at all (as a learner)
+inline void merge_tech(uint8_t* __restrict dst, const uint8_t* __restrict src, float wd, float ws) {
+    const float sum = wd + ws;
+    if (!(sum > 0)) return;
+    const float fs = ws / sum;
+    for (int k = 0; k < kMaxCommonTech; ++k) {
+        if (src[k] <= dst[k]) continue;
+        const float v = float(dst[k]) + fs * float(src[k] - dst[k]);
+        if (v >= float(kMergeGrasp) || dst[k]) dst[k] = uint8_t(v + 0.5f);
+    }
 }
 }  // namespace
 
@@ -928,7 +939,7 @@ void Simulation::population_year() {
         if (mv.kind == 2) {          // absorbed into the farmers of the same cell
             G.pop[mv.to] += mv.amount;
             G.known[mv.to] |= known;
-            merge_tech(&G.tech[size_t(mv.to) * kMaxCommonTech], &G.tech[size_t(mv.group) * kMaxCommonTech]);
+            merge_tech(&G.tech[size_t(mv.to) * kMaxCommonTech], &G.tech[size_t(mv.group) * kMaxCommonTech], G.pop[mv.to] - mv.amount, mv.amount);
             return;
         }
         if (mv.kind == 0) {
@@ -939,7 +950,7 @@ void Simulation::population_year() {
                 if (G.culture[i] == culture && G.livelihood[i] == lv) {
                     G.pop[i] += mv.amount;
                     if (lv == LV_FARMING || lv == LV_HERDING) G.known[i] |= known;   // farmers bring their crops
-                    merge_tech(&G.tech[size_t(i) * kMaxCommonTech], &G.tech[size_t(mv.group) * kMaxCommonTech]);
+                    merge_tech(&G.tech[size_t(i) * kMaxCommonTech], &G.tech[size_t(mv.group) * kMaxCommonTech], G.pop[i] - mv.amount, mv.amount);
                     return;
                 }
                 if (largest == kNone || G.pop[i] > G.pop[largest]) largest = i;
@@ -966,7 +977,7 @@ void Simulation::population_year() {
                 if (G.pop[i] > 0 && G.culture[i] == culture && G.livelihood[i] == lv && !G.bond[i]) {
                     G.pop[i] += mv.amount;
                     G.known[i] |= known;
-                    merge_tech(&G.tech[size_t(i) * kMaxCommonTech], &G.tech[size_t(mv.group) * kMaxCommonTech]);
+                    merge_tech(&G.tech[size_t(i) * kMaxCommonTech], &G.tech[size_t(mv.group) * kMaxCommonTech], G.pop[i] - mv.amount, mv.amount);
                     return;
                 }
             float dev[kTraits];
@@ -1024,9 +1035,9 @@ void Simulation::population_year() {
                 for (int k = 0; k < 3; ++k)
                     add_stress_cause(keep, G.stress_ev[size_t(drop) * 3 + k], G.stress_amt[size_t(drop) * 3 + k]);
                 if (G.pop[drop] > G.pop[keep]) G.tribe[keep] = G.tribe[drop];
+                merge_tech(&G.tech[size_t(keep) * kMaxCommonTech], &G.tech[size_t(drop) * kMaxCommonTech], G.pop[keep], G.pop[drop]);
                 G.pop[keep] += G.pop[drop];
                 G.known[keep] |= G.known[drop];
-                merge_tech(&G.tech[size_t(keep) * kMaxCommonTech], &G.tech[size_t(drop) * kMaxCommonTech]);
                 G.pop[drop] = 0;   // freed below
             }
         }

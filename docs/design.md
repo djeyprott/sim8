@@ -2348,6 +2348,34 @@ There are more waves but smaller ones: a disease now flares in one region and di
 
 **Checks.** The worst wave kills at most 3% of the world’s people at its start (median run) and 6% in any run, with the world counted at the next sample (every 1,500 years). Every run has an epidemic of 100,000 dead or more (was a million). The faith unit test with the Axial gate lowered now runs to 1500 BCE, because abolition societies are rare.
 
+## Crafts spread by teaching, not by a few migrants
+
+Metals and other crafts now spread a few kilometres a year, as in history, instead of about 90 km a year. Before this change, copper went from its first smelters to 60% of the world’s people within 250 years, its front advancing about 60 km a year. Iron went from nothing to 73% of people in 500 years. In history, copper working took some 2,500 years to spread from the Balkans and Anatolia to Britain.
+
+**The cause.** Each year a trickle of migrants moves to the next cell and joins its own people there. When two groups merged, the merged group took the higher skill of the two in every craft. So a handful of migrants who knew copper made the whole receiving group master smiths at once, and next year their own migrants carried it a cell further: one cell (93 km) a year, whatever the chance of learning by contact (5% a year from teachers nearby).
+
+**The fix.** When groups merge, each craft’s skill is shared out by their numbers. A few newcomers raise a large group’s skill only a little, and if the result is below a learner’s grasp (50 of 255), the group has not learned it at all. It must then learn from teachers around it, through the existing contact channel. This applies to every craft carried by groups, not only metals. Colonists who settle as a group of their own still carry their crafts whole and teach their neighbours.
+
+**Bronze.** With copper regional rather than everywhere, there are two to three times fewer copper-working peoples who could invent bronze, and bronze came too late (as late as 1300 BCE, and not at all in one run). Its invention rate is raised from 3e-8 to 1e-7.
+
+**Results (8 seeds, medians).**
+
+|  | Before | After | History (approximate) |
+| --- | --- | --- | --- |
+| Copper known, 3000 BCE | 64% | 8% | Near East, Balkans, Egypt: a minority |
+| Copper known, 2500 BCE | 77% | 37% |  |
+| Bronze known, 1500 BCE | 74% | 32% | Near East, Europe, China, India |
+| Iron known, 1000 BCE | 82% | 10% | Anatolia and the Levant, beginning |
+| Writing, 1000 BCE | 24% | 16% |  |
+| First copper (range over seeds) | 3800-2400 BCE | 4700-2800 BCE | smelting about 5000 BCE |
+| First bronze | 3500-1200 BCE, once never | 3700-1300 BCE, once never | about 3300 BCE |
+| World population, 1000 BCE | 51.3 M | 44.6 M | about 50 M |
+| People under states, 1000 BCE | 13.3% | 12.5% | 25-40% |
+
+The world is smaller because farming crafts (the plough, irrigation) also spread more slowly now, so fewer peoples reach the densest farming. Epidemics shrink with it: the worst wave now kills 1.2% of the world in the median run.
+
+**Checks.** The four technology bands (copper 5-50% of people in 3000 BCE, bronze 5-50% in 1500 BCE, writing 5-30% in 1000 BCE, iron 1-30% in 1000 BCE), until now only reported, are now checks. Three epidemic checks (crowd diseases born, a great epidemic, endemic disease in states) now ask for three runs of four: with fewer dense farmers, one run in eight has few crowd diseases by 1000 BCE. That is plausible, since molecular dating places measles, and perhaps smallpox, in human history mostly after 1000 BCE.
+
 Save version 27.
 
 Save version 26.

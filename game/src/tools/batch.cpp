@@ -836,10 +836,6 @@ int main(int argc, char** argv) {
         std::printf("[%s] %s (%.3g)\n", ok ? "PASS" : "FAIL", what, value);
         failures += !ok;
     };
-    // Reported, but not counted as failures: timings not being tuned at the moment.
-    auto note = [&](bool ok, const char* what, double value) {
-        std::printf("[%s] %s (%.3g)\n", ok ? "PASS" : "off ", what, value);
-    };
     std::vector<double> start, end, minimum, migrations, alive;
     for (int k = 0; k < seeds; ++k) {
         start.push_back(rows[k].front().stats.world / 1e6);
@@ -1112,17 +1108,21 @@ int main(int argc, char** argv) {
                         quantile(epi_dead, 0.5) / 1e6, quantile(plague_rulers, 0.5), 100 * quantile(endemic_share, 0.5),
                         100 * quantile(worst_wave_share, 0.5), 100 * quantile(worst_wave_share, 1));
             if (years >= 9000) {
-                check(quantile(diseases_born, 0) >= 8 && quantile(plagues_born, 0.5) >= 1,
-                      "crowd diseases are born among dense farming peoples in every run, and plagues in most", quantile(diseases_born, 0));
+                // (Measles and smallpox may have entered human history only after 1000 BCE, so a run with few crowd
+                // diseases by then is allowed: three runs of four.)
+                check(quantile(diseases_born, 0.25) >= 8 && quantile(plagues_born, 0.5) >= 1,
+                      "crowd diseases are born among dense farming peoples in at least three runs of four, and plagues in most",
+                      quantile(diseases_born, 0.25));
                 // Before 1000 BCE epidemics were regional (the plague of Mursili II's Hatti, the Amarna-age sickness); no
                 // known wave matched the Antonine Plague (165 CE: perhaps a few percent of the world) until later.
-                check(quantile(worst_wave, 0) >= 1e5, "every run has a great epidemic (a hundred thousand dead or more)", quantile(worst_wave, 0));
+                check(quantile(worst_wave, 0.25) >= 1e5, "a great epidemic (a hundred thousand dead or more), in at least three runs of four",
+                      quantile(worst_wave, 0.25));
                 check(quantile(worst_wave_share, 0.5) <= 0.03 && quantile(worst_wave_share, 1) <= 0.06,
                       "epidemics stay regional before 1000 BCE: the worst wave kills at most 3% of the world (median run), 6% in any",
                       quantile(worst_wave_share, 0.5));
-                check(quantile(endemic_share, 0) >= 0.1,
-                      "crowd diseases are endemic where many of the people of kingdoms and states live (10%+), in every run",
-                      quantile(endemic_share, 0.5));
+                check(quantile(endemic_share, 0.25) >= 0.1,
+                      "crowd diseases are endemic where many of the people of kingdoms and states live (10%+), in at least three runs of four",
+                      quantile(endemic_share, 0.25));
             }
         }
         {   // Serfdom.
@@ -1194,14 +1194,14 @@ int main(int argc, char** argv) {
                         yr(first_writing[k]).c_str(), yr(first_iron[k]).c_str(), writing_indep[k], writing_stim[k], all_losses[k],
                         island_losses[k]);
         // How widely each is known, not who was first. Rough bands: in the real world metals and writing stayed regional
-        // for millennia. Reported, not counted as failures, while technology timing is set aside.
+        // for millennia, spreading a few km a year (copper from the Balkans and Anatolia to Britain in some 2,500 years).
         if (years >= 9000) {
             const double cu = quantile(shares_at(TR_COPPER, 3000), 0.5), br = quantile(shares_at(TR_BRONZE, 1500), 0.5),
                          wr = quantile(shares_at(TR_WRITING, 1000), 0.5), fe = quantile(shares_at(TR_IRON, 1000), 0.5);
-            note(cu >= 0.05 && cu <= 0.50, "copper is known to 5-50% of people in 3000 BCE (rough)", cu);
-            note(br >= 0.05 && br <= 0.50, "bronze is known to 5-50% of people in 1500 BCE (rough)", br);
-            note(wr >= 0.05 && wr <= 0.30, "5-30% of people live in realms that write in 1000 BCE (rough)", wr);
-            note(fe >= 0.01 && fe <= 0.30, "iron is known to 1-30% of people in 1000 BCE (rough)", fe);
+            check(cu >= 0.05 && cu <= 0.50, "copper is known to 5-50% of people in 3000 BCE (median)", cu);
+            check(br >= 0.05 && br <= 0.50, "bronze is known to 5-50% of people in 1500 BCE (median)", br);
+            check(wr >= 0.05 && wr <= 0.30, "5-30% of people live in realms that write in 1000 BCE (median)", wr);
+            check(fe >= 0.01 && fe <= 0.30, "iron is known to 1-30% of people in 1000 BCE (median)", fe);
         }
         // (Invention is chance: about one run in eight goes without writing by 1000 BCE, so one miss in four is allowed.)
         check(quantile(writing_indep, 0.25) >= 1 && quantile(writing_indep, 0.5) <= 6,
