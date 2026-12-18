@@ -504,11 +504,12 @@ void Simulation::slavery_year(int32_t yr) {
                     G.bond[g] = 0;
                     freed += G.pop[g];
                 }
-            if (freed < 1.0f) continue;
-            e.amount = freed;
-            const uint32_t ev = log_event(e);
-            po.legitimacy = std::min(1.0f, po.legitimacy + 0.05f);
-            add_legitimacy_cause(p, ev, 0.05f);
+            if (freed >= 1.0f) {
+                e.amount = freed;
+                const uint32_t ev = log_event(e);
+                po.legitimacy = std::min(1.0f, po.legitimacy + 0.05f);
+                add_legitimacy_cause(p, ev, 0.05f);
+            }
         }
         Rng rng(state_.seed, SYS_SLAVERY, uint64_t(p) * 3 + 2, uint64_t(yr - kStartYear));
         const float hier = state_.culture_traits[size_t(po.culture) * kTraits + T_HIERARCHY];

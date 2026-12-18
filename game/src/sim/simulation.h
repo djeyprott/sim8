@@ -89,7 +89,8 @@ struct PolityParams {
     double breakaway_rate = 0.004;    // per governor per year, before modifiers
     double coup_rate = 0.02;          // per organization per year, before modifiers
     double kingdom_tradition = 250;   // years of rule at the capital before a kingdom can form
-    double state_tradition = 2000;    // ... and a state (kingdoms add two a year, chiefdoms one)
+    double state_tradition = 1000;    // ... and a state, where its scribes write (kingdoms add two a year, chiefdoms one)
+    double state_tradition_unlettered = 2000;   // ... and a state without writing
     double axial_pop = 400000;        // people a literate state needs before a prophet can found a new faith there
     double axial_tradition = 5000;    // ...and tradition of rule at its capital (about 2,500 years as a kingdom or state)
     int axial_level = 3;              // ...and its level (a state)

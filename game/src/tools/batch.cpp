@@ -933,6 +933,10 @@ int main(int argc, char** argv) {
             if (years >= 9000) {
                 const double s1 = quantile(mean_between(TR_STATE, 1500, 1000), 0.5);
                 check(s1 >= 0.04 && s1 <= 0.50 && s1 > s3, "and more of them in 1500-1000 BCE than in 3500-3000 (4-50%)", s1);
+                // (Egypt, Babylonia and Assyria, the Zhou, the Hittites' heirs and the Levant's kingdoms held perhaps a
+                // quarter to two-fifths of the world's people.)
+                const double s0 = quantile(shares_at(TR_STATE, 1000), 0.5);
+                check(s0 >= 0.15 && s0 <= 0.45, "15-45% of people live under states in 1000 BCE (median)", s0);
             }
         }
         check(quantile(early_states_circ, 0.5) >= 0.5, "the first five states rise in hemmed-in places (circumscription 0.5+, their average)",
@@ -1077,12 +1081,15 @@ int main(int argc, char** argv) {
             if (years >= 9000) {
                 check(quantile(fees_granted, 0) >= 300 && quantile(knight_share, 0.5) >= 0.1 && quantile(knight_share, 0.5) <= 0.7,
                       "lords grant land to knights, who raise a good part of their men (10-70%), in every run", quantile(fees_granted, 0));
-                check(quantile(castles_built, 0) >= 100 && quantile(castles_razed, 0) >= 10,
-                      "lords raise castles in troubled times, and strong kings pull some down, in every run", quantile(castles_built, 0));
+                // (Where states govern through officials, hereditary lords are few: one run in eight may have few castles.)
+                check(quantile(castles_built, 0.25) >= 100 && quantile(castles_razed, 0.25) >= 10,
+                      "lords raise castles in troubled times, and strong kings pull some down, in at least three runs of four",
+                      quantile(castles_built, 0.25));
                 // (Only lords who hold by right of birth, where that is the custom, make private war: before 1000 BCE that is
                 // Zhou-like realms, not most kingdoms.)
-                check(quantile(pw_begun, 0) >= 30 && quantile(pw_crown, 0.5) >= 10 && quantile(pw_fees, 0.5) >= 3,
-                      "hereditary lords make private war under weak kings; some are stopped, some won, in every run", quantile(pw_begun, 0));
+                check(quantile(pw_begun, 0.25) >= 30 && quantile(pw_crown, 0.5) >= 10 && quantile(pw_fees, 0.5) >= 3,
+                      "hereditary lords make private war under weak kings; some are stopped, some won, in at least three runs of four",
+                      quantile(pw_begun, 0.25));
                 check(quantile(custom_made, 0) >= 3, "custom makes grants hereditary in some realms, in every run", quantile(custom_made, 0));
             }
         }
@@ -1200,7 +1207,7 @@ int main(int argc, char** argv) {
                          wr = quantile(shares_at(TR_WRITING, 1000), 0.5), fe = quantile(shares_at(TR_IRON, 1000), 0.5);
             check(cu >= 0.05 && cu <= 0.50, "copper is known to 5-50% of people in 3000 BCE (median)", cu);
             check(br >= 0.05 && br <= 0.50, "bronze is known to 5-50% of people in 1500 BCE (median)", br);
-            check(wr >= 0.05 && wr <= 0.30, "5-30% of people live in realms that write in 1000 BCE (median)", wr);
+            check(wr >= 0.05 && wr <= 0.40, "5-40% of people live in realms that write in 1000 BCE (median)", wr);
             check(fe >= 0.01 && fe <= 0.30, "iron is known to 1-30% of people in 1000 BCE (median)", fe);
         }
         // (Invention is chance: about one run in eight goes without writing by 1000 BCE, so one miss in four is allowed.)

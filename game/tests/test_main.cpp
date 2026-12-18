@@ -619,7 +619,33 @@ int main(int argc, char** argv) {
               ev[EV_PERSECUTION]);
         CHECK(ev[EV_FAITH_SCHISM] >= 3 && offshoots >= 5, "faiths, gate lowered: %zu schisms; %zu heresies and broken-away churches",
               ev[EV_FAITH_SCHISM], offshoots);
-        CHECK(ev[EV_ABOLITIONISTS] >= 1, "faiths, gate lowered: %zu abolition societies", ev[EV_ABOLITIONISTS]);
+        // Abolition societies need a faith of conscience (against slavery, for all peoples) held by 5%+ of a realm's
+        // free people; doctrines are generated, so some histories have none. Then the check asks for none to be ready.
+        size_t ready = 0;
+        {
+            const size_t np = st.polities.size();
+            std::vector<double> held(np, 0), freep(np, 0), cons(np, 0);
+            const Groups& G = st.groups;
+            for (size_t g = 0; g < G.slots(); ++g) {
+                if (G.pop[g] <= 0) continue;
+                const uint32_t o = st.cell_owner[G.cell[g]];
+                if (!o) continue;
+                if (G.bond[g]) { held[o - 1] += G.pop[g]; continue; }
+                freep[o - 1] += G.pop[g];
+                const Religion& r = st.religions[G.faith[g]];
+                if (r.doctrine[DO_SLAVERY] < 0 && r.doctrine[DO_UNIVERSAL] >= -20)
+                    cons[o - 1] += G.pop[g] * std::min(1.0, -double(r.doctrine[DO_SLAVERY]) / 50.0);
+            }
+            for (size_t p = 0; p < np; ++p) {
+                const Polity& po = st.polities[p];
+                if (!(po.flags & PF_ENDED) && po.level >= 2 && st.slave_law[p] == SLAW_LAWFUL && held[p] >= 0.01 * po.pop &&
+                    freep[p] > 0 && cons[p] / freep[p] > 0.05)
+                    ++ready;
+            }
+        }
+        CHECK(ev[EV_ABOLITIONISTS] >= 1 || ready == 0,
+              "faiths, gate lowered: %zu abolition societies (%zu realms ready for one now; none means no faith of conscience took hold)",
+              ev[EV_ABOLITIONISTS], ready);
     }
 
     std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");

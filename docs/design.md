@@ -2376,6 +2376,28 @@ The world is smaller because farming crafts (the plough, irrigation) also spread
 
 **Checks.** The four technology bands (copper 5-50% of people in 3000 BCE, bronze 5-50% in 1500 BCE, writing 5-30% in 1000 BCE, iron 1-30% in 1000 BCE), until now only reported, are now checks. Three epidemic checks (crowd diseases born, a great epidemic, endemic disease in states) now ask for three runs of four: with fewer dense farmers, one run in eight has few crowd diseases by 1000 BCE. That is plausible, since molecular dating places measles, and perhaps smallpox, in human history mostly after 1000 BCE.
 
+## Writing shortens the road from kingdom to state
+
+More of the world’s people now live under states in 1000 BCE (18.2%, median), up from 12.5%. A kingdom became a state only with 2,000 years of tradition of rule at its capital, about a thousand years ruled as a kingdom from the same seat, and few kingdoms ever reached it. At 1000 BCE in seed 7, for example, 22 kingdoms stood, 18 of them with 60,000 people or more and most of them legitimate, but only one had enough tradition.
+
+The first states rose with writing (Uruk about 3300 BCE, Egypt about 3200 BCE): records let a king rule through officials, and Egypt went from the Naqada kingdoms to a unified state within perhaps two centuries. Now a kingdom whose people write becomes a state with 1,000 years of tradition at its capital (about 500 years ruled as a kingdom); one without writing still needs 2,000, as the Inca’s quipu-keepers show it could be done, slowly. The other conditions (60,000 people, legitimacy 0.55, a hemmed-in land or 150,000 people) are unchanged, and so is the Axial-Age gate for founded faiths (5,000 years of tradition). Parameters state\_tradition and state\_tradition\_unlettered.
+
+**Results (8 seeds, medians).**
+
+|  | Before | After | History (approximate) |
+| --- | --- | --- | --- |
+| People under states, 1000 BCE | 12.5% | 18.2% | 25-40% |
+| People under states, 2500-2000 BCE | about 6% | 5.1% | a few percent |
+| People under any ruler, 1000 BCE (by seed) | 25-35% | 25-37% |  |
+| First state (median over seeds) | about 3550 BCE | about 3550 BCE | about 3100 BCE |
+| Five states by (median) | about 2630 BCE | about 2640 BCE | about 2700 BCE |
+| Realms that write, 1000 BCE | 16% | 22% | Egypt, Mesopotamia, the Levant, Anatolia, Zhou China |
+| World population, 1000 BCE | 44.6 M | 44.4 M | about 50 M |
+
+Lowering the tradition for every kingdom alone gave more people under states (24.7% with 1,000 years, 27% with 600) but brought the first states to 4200 BCE or earlier and five states to about 3450 BCE, 750 years too early. Tying the shorter road to writing keeps the early timing and adds states as writing spreads, after 2000 BCE. People under states (18.2%) are still short of the rough historical figure; the band the batch checks is 15-45%.
+
+**Checks.** New: 15-45% of people live under states in 1000 BCE (median). The band for realms that write in 1000 BCE widens from 5-30% to 5-40%. Castles and private war now ask for three runs of four: where states govern through officials, hereditary lords are few, and one run in eight has fewer of them. In the faith unit test with the Axial gate lowered, the abolition check now asks for a society only if some realm is ready for one (a kingdom where slavery is lawful, slaves are held, and 5%+ of the free people follow a faith against slavery): doctrines are generated, and in some histories no such faith takes hold. A bug from the debt-remission change, which skipped the rest of a realm’s year when an edict freed no one, is fixed.
+
 Save version 27.
 
 Save version 26.

@@ -1123,8 +1123,11 @@ void Simulation::economy_year(int32_t yr) {
         if (po.level == 1 && po.pop >= kLevelPop[2] && age_years >= 25 && po.legitimacy >= 0.45f &&
             tradition >= pol_.kingdom_tradition && rng.uniform() < 0.05)
             po.level = 2;
+        // (A kingdom whose scribes keep records rules through officials within some centuries, as Uruk and Egypt did
+        // when writing came; one without writing takes far longer, as the Inca's quipu-keepers show it could.)
         else if (po.level == 2 && po.pop >= kLevelPop[3] && age_years >= 50 && po.legitimacy >= 0.55f &&
-                 tradition >= pol_.state_tradition && (circ >= 0.45f || po.pop >= 150000) && rng.uniform() < 0.03)
+                 tradition >= (culture_literate(po.culture) ? pol_.state_tradition : pol_.state_tradition_unlettered) &&
+                 (circ >= 0.45f || po.pop >= 150000) && rng.uniform() < 0.03)
             po.level = 3;
         else if (po.level > 1 && (po.pop < 0.35f * kLevelPop[po.level] || (po.legitimacy < 0.15f && rng.uniform() < 0.1)))
             po.level = uint8_t(po.level - 1);
