@@ -20,6 +20,7 @@
 #include <bit>
 #include <cmath>
 
+#include "core/dmath.h"
 #include "core/rng.h"
 #include "sim/disease_names.h"
 #include "sim/farming.h"
@@ -29,6 +30,10 @@ namespace sim8 {
 
 namespace {
 constexpr uint32_t kNone = 0xFFFFFFFFu;
+constexpr double kContactPeople = 30000.0;   // people in a stricken cell for it to pass a sickness on at the full rate
+constexpr double kContactNear = 5000.0;      // ...to a neighbour of at least this many
+constexpr float kBusyRoad = 7500.0f;         // trade on a road (a year's value) that carries a sickness at the full rate
+constexpr double kPlagueFade = 80.0;         // years over which a plague's pandemic fades (to 1/e)
 }  // namespace
 
 void Simulation::epidemic_year(int32_t yr) {
@@ -126,18 +131,28 @@ void Simulation::epidemic_year(int32_t yr) {
         for (uint32_t k = 0; k < D.size(); ++k) {
             Disease& d = D[k];
             if (!d.plague || d.gone || d.wave) continue;
-            if (rng.uniform() < 0.01) IN[d.origin] |= 1ull << d.slot;
+            // (Rarely: pandemics came centuries apart, when the rodents' plague found its way into towns and trade.)
+            if (rng.uniform() < 0.002) IN[d.origin] |= 1ull << d.slot;
         }
     }
 
-    // Trade links between cells (both ways), and where each war's armies marched last year.
-    std::vector<std::pair<uint32_t, uint32_t>> trade;
+    // Trade links between cells (both ways), with how much passes along them: a disease travels with traders and their
+    // goods, so a busy road carries it far more surely than a track a few pedlars walk.
+    struct Road {
+        uint32_t from, to;
+        float traffic;   // 0..1
+        bool operator<(const Road& o) const {   // (a total order: two roads may join the same cells)
+            return from != o.from ? from < o.from : to != o.to ? to < o.to : traffic < o.traffic;
+        }
+    };
+    std::vector<Road> trade;
     for (const TradeLink& l : state_.trade_links) {
         if (l.a >= state_.settlements.size() || l.b >= state_.settlements.size()) continue;
         const uint32_t a = state_.settlements[l.a].cell, b = state_.settlements[l.b].cell;
         if (a == b) continue;
-        trade.push_back({a, b});
-        trade.push_back({b, a});
+        const float traffic = std::min(1.0f, l.flow / kBusyRoad);
+        trade.push_back({a, b, traffic});
+        trade.push_back({b, a, traffic});
     }
     std::sort(trade.begin(), trade.end());
     std::vector<uint64_t> next(n, 0);
@@ -182,14 +197,18 @@ void Simulation::epidemic_year(int32_t yr) {
                 EX[c] |= bit;
                 MET[c] |= bit;
                 if (r >= 0.05f) state_.cell_sick_year[c] = yr;   // (a great dying: remembered by the survivors, and their lords)
-                // On to the neighbours, along the roads of trade, and with the armies.
-                const double reach = d.spread * std::min(1.0, pop / 5000.0) * (d.plague ? 0.3 : 1.0);
+                // On to the neighbours, along the roads of trade, and with the armies. Contact needs people on both
+                // sides: thinly settled lands pass a sickness on slowly, and it may burn out among them. A plague's
+                // pandemic fades within a century or two, as the rats and fleas that carry it into towns die back.
+                const double fade = d.plague && d.wave ? dm::exp(-double(yr - OB[d.wave - 1].started) / kPlagueFade) : 1.0;
+                const double reach = d.spread * std::min(1.0, pop / kContactPeople) * (d.plague ? 0.3 : 1.0) * fade;
                 for (int k = 0; k < w.neighbour_count(c); ++k) {
                     const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
-                    if (m >= 0 && rng.uniform() < reach) catches(uint32_t(m), bit);
+                    if (m >= 0 && rng.uniform() < reach * std::min(1.0, cell_people_[size_t(m)] / kContactNear)) catches(uint32_t(m), bit);
                 }
-                for (auto it = std::lower_bound(trade.begin(), trade.end(), std::make_pair(c, 0u)); it != trade.end() && it->first == c; ++it)
-                    if (rng.uniform() < (d.plague ? 0.7 : 0.4) * d.spread * 2.0) catches(it->second, bit);
+                const Road key{c, 0, -1.0f};
+                for (auto it = std::lower_bound(trade.begin(), trade.end(), key); it != trade.end() && it->from == c; ++it)
+                    if (rng.uniform() < (d.plague ? 0.7 : 0.4) * d.spread * 2.0 * it->traffic * fade) catches(it->to, bit);
             } else {
                 // Endemic: a disease of childhood, which kills a few and protects the rest, and spills over into the
                 // peoples around who have no immunity.
@@ -197,7 +216,8 @@ void Simulation::epidemic_year(int32_t yr) {
                 const double reach = 0.3 * d.spread * std::min(1.0, pop / 20000.0);
                 for (int k = 0; k < w.neighbour_count(c); ++k) {
                     const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
-                    if (m >= 0 && !(EN[m] & bit) && rng.uniform() < reach) catches(uint32_t(m), bit);
+                    if (m >= 0 && !(EN[m] & bit) && rng.uniform() < reach * std::min(1.0, cell_people_[size_t(m)] / kContactNear))
+                        catches(uint32_t(m), bit);
                 }
             }
             // Endemic where the people here and around are many enough to keep it alive; when they are too few, it

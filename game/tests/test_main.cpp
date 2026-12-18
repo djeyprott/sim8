@@ -602,7 +602,7 @@ int main(int argc, char** argv) {
         pp.axial_level = 2;
         pp.axial_literate = false;
         sim.set_polity_params(pp);
-        sim.run_years(7000);   // to 3000 BCE
+        sim.run_years(8500);   // to 1500 BCE (abolition societies are rare)
         const SimState& st = sim.state();
         size_t founded = 0, offshoots = 0, ev[EV_TYPE_COUNT] = {};
         uint32_t widest = 0;

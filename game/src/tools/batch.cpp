@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
         castles_razed(seeds, 0), custom_made(seeds, 0), fees_granted(seeds, 0), knight_share(seeds, -1),
         serf_share(seeds, -1), serf_realms(seeds, 0), peasant_revolts(seeds, 0), peasant_won(seeds, 0), serfs_freed(seeds, 0),
         slaves_settled(seeds, 0), serfs_fled(seeds, 0),
-        diseases_born(seeds, 0), plagues_born(seeds, 0), epi_waves(seeds, 0), worst_wave(seeds, 0), epi_dead(seeds, 0), endemic_share(seeds, -1),
+        diseases_born(seeds, 0), plagues_born(seeds, 0), epi_waves(seeds, 0), worst_wave(seeds, 0), worst_wave_share(seeds, 0), epi_dead(seeds, 0), endemic_share(seeds, -1),
         plague_rulers(seeds, 0),
         faiths_founded(seeds, 0), prophets(seeds, 0), faiths_died(seeds, 0), founded_share(seeds, -1), widest_faith(seeds, 0), ruler_converts(seeds, 0),
         realms_founded_faith(seeds, -1),
@@ -523,6 +523,16 @@ int main(int argc, char** argv) {
                             }
                             double dead = 0;
                             for (const Disease& d : st.diseases) dead += d.dead;
+                            // The worst wave as a share of the world's people when it began (the next row's count).
+                            double ws = 0;
+                            for (const Outbreak& o : st.outbreaks) {
+                                double world = 0;
+                                for (const Row& r : rows[k])
+                                    if (r.year >= o.started) { world = r.stats.world; break; }
+                                if (world <= 0 && !rows[k].empty()) world = rows[k].back().stats.world;
+                                if (world > 0) ws = std::max(ws, double(o.dead) / world);
+                            }
+                            worst_wave_share[k] = ws;
                             const Groups& GG = st.groups;
                             std::vector<double> cp(st.cell_owner.size(), 0.0);
                             for (size_t g = 0; g < GG.slots(); ++g)
@@ -1097,13 +1107,19 @@ int main(int argc, char** argv) {
         {   // Epidemics.
             std::printf("       epidemics: %.0f diseases born (%.0f plagues); %.0f waves; the worst killed %.0f thousand; %.0f million died of "
                         "them in all; %.0f rulers died of them; at the end, %.0f%% of the people of kingdoms and states live where some "
-                        "disease is endemic (medians)\n",
+                        "disease is endemic (medians); the worst wave killed %.1f%% of the world (median run; %.1f%% in the worst run)\n",
                         quantile(diseases_born, 0.5), quantile(plagues_born, 0.5), quantile(epi_waves, 0.5), quantile(worst_wave, 0.5) / 1e3,
-                        quantile(epi_dead, 0.5) / 1e6, quantile(plague_rulers, 0.5), 100 * quantile(endemic_share, 0.5));
+                        quantile(epi_dead, 0.5) / 1e6, quantile(plague_rulers, 0.5), 100 * quantile(endemic_share, 0.5),
+                        100 * quantile(worst_wave_share, 0.5), 100 * quantile(worst_wave_share, 1));
             if (years >= 9000) {
                 check(quantile(diseases_born, 0) >= 8 && quantile(plagues_born, 0.5) >= 1,
                       "crowd diseases are born among dense farming peoples in every run, and plagues in most", quantile(diseases_born, 0));
-                check(quantile(worst_wave, 0) >= 1e6, "every run has at least one great epidemic (a million dead or more)", quantile(worst_wave, 0));
+                // Before 1000 BCE epidemics were regional (the plague of Mursili II's Hatti, the Amarna-age sickness); no
+                // known wave matched the Antonine Plague (165 CE: perhaps a few percent of the world) until later.
+                check(quantile(worst_wave, 0) >= 1e5, "every run has a great epidemic (a hundred thousand dead or more)", quantile(worst_wave, 0));
+                check(quantile(worst_wave_share, 0.5) <= 0.03 && quantile(worst_wave_share, 1) <= 0.06,
+                      "epidemics stay regional before 1000 BCE: the worst wave kills at most 3% of the world (median run), 6% in any",
+                      quantile(worst_wave_share, 0.5));
                 check(quantile(endemic_share, 0) >= 0.1,
                       "crowd diseases are endemic where many of the people of kingdoms and states live (10%+), in every run",
                       quantile(endemic_share, 0.5));

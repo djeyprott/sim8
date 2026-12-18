@@ -2320,6 +2320,34 @@ People under states fell, probably because farmers sold into slavery no longer c
 
 **Checks.** Slaves are 2-15% of the people of kingdoms and states at 1000 BCE (estimates for Bronze Age Near Eastern states are uncertain; Athens and Roman Italy, later, held 30% or more). Debt brings at least a quarter of new slaves, and kings cancel debts in every run. No ruler abolishes slavery before 1000 BCE in the median run. Hereditary lords make private war in every run (at least 30, was 100).
 
+## Epidemics stay regional until networks grow
+
+Epidemics now spread only where people are dense enough, and along roads busy enough, to carry them. Plague pandemics burn out within a century or two. Before this change, the worst wave in a median run killed 4.4 million people (roughly a tenth of the world), and a steppe plague in seed 7 never ended: its wave stayed open for 1,987 years and killed 90 million. No known epidemic before the Antonine Plague (165 CE) reached that scale. Bronze Age plagues, such as the one in Mursili II’s Hatti, struck single kingdoms.
+
+**Contact needs people on both sides.** A stricken cell passes a disease to a neighbour at the full rate only when it has 30,000 people or more (was 5,000) and the neighbour 5,000 or more; below that the chance falls in proportion. Endemic spillover follows the same rule for the neighbour. In thinly settled lands a sickness passes on slowly and may burn out.
+
+**Roads carry disease in proportion to their traffic.** A trade road carries a disease at the full rate only when a year’s trade on it is worth 7,500 or more, about the busiest 1% of roads at 1000 BCE; a typical road (about 400) carries it at about a twentieth of that.
+
+**Plague pandemics fade.** Within a wave, a plague’s onward spread falls by a factor of e every 80 years, as the rats and fleas that carry it into towns die back, like the Justinianic and Black Death pandemics. A plague breaks out of its rodent homeland again at 0.2% a year (was 1%), so pandemics come centuries apart.
+
+**Results (8 seeds, medians at 1000 BCE).**
+
+|  | Before | After |
+| --- | --- | --- |
+| Worst wave, share of the world | not measured (roughly a tenth) | 2.3% (3.9% in the worst run) |
+| Worst wave, dead | 4.4 M | 1.1 M |
+| Died of epidemics, whole run | 61 M | 9 M |
+| Waves per run | 190 | 308 |
+| People of kingdoms and states where a disease is endemic | 97% | 72% |
+| Rulers who died of disease | 26 | 6 |
+| World population | 47.6 M | 51.3 M |
+| People under states | 12.8% | 13.3% |
+| Slaves, share of people of kingdoms and states | 2.9% | 3.9% |
+
+There are more waves but smaller ones: a disease now flares in one region and dies down there instead of sweeping a continent.
+
+**Checks.** The worst wave kills at most 3% of the world’s people at its start (median run) and 6% in any run, with the world counted at the next sample (every 1,500 years). Every run has an epidemic of 100,000 dead or more (was a million). The faith unit test with the Axial gate lowered now runs to 1500 BCE, because abolition societies are rare.
+
 Save version 27.
 
 Save version 26.
