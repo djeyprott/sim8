@@ -1,7 +1,9 @@
 // sim8_batch: run many seeds and check them against the calibration targets.
 //
 //   sim8_batch --world world_f77.s8w [--seeds 16] [--first-seed 1] [--years 6000]
-//              [--every 500] [--jobs N] [--csv out.csv] [--climate-strength 1.0] [--earth-like 0.5]
+//              [--every 500] [--jobs N] [--csv out.csv] [--climate-strength 1.0] [--earth-like 0.5] [--extend 1000]
+// --extend: after the checks' run (and all its end-of-run measures), go on that many years more and measure a second set
+// of targets there (with --years 9000, at 1 CE).
 //
 // Each seed runs single-threaded; seeds run side by side on --jobs threads.
 // Prints the spread of world population across seeds at each checkpoint and a
@@ -50,7 +52,7 @@ double quantile(std::vector<double> v, double q) {
 
 int main(int argc, char** argv) {
     std::string world_path, csv_path;
-    int seeds = 16, years = 6000, every = 500;
+    int seeds = 16, years = 6000, every = 500, extend = 0;
     uint64_t first_seed = 1;
     int jobs = std::max(1, int(std::thread::hardware_concurrency()));
     ClimateParams climate;
@@ -61,13 +63,14 @@ int main(int argc, char** argv) {
         else if (arg("--first-seed")) first_seed = std::strtoull(argv[++i], nullptr, 10);
         else if (arg("--years")) years = std::atoi(argv[++i]);
         else if (arg("--every")) every = std::max(1, std::atoi(argv[++i]));
+        else if (arg("--extend")) extend = std::max(0, std::atoi(argv[++i]));
         else if (arg("--jobs")) jobs = std::max(1, std::atoi(argv[++i]));
         else if (arg("--csv")) csv_path = argv[++i];
         else if (arg("--climate-strength")) climate.strength = std::atof(argv[++i]);
         else if (arg("--earth-like")) climate.earth_likeness = std::atof(argv[++i]);
         else {
             std::fprintf(stderr, "usage: sim8_batch --world FILE [--seeds N] [--first-seed S] [--years N] "
-                                 "[--every N] [--jobs N] [--csv FILE] [--climate-strength X] [--earth-like 0..1]\n");
+                                 "[--every N] [--jobs N] [--csv FILE] [--climate-strength X] [--earth-like 0..1] [--extend N]\n");
             return 2;
         }
     }
@@ -94,6 +97,14 @@ int main(int argc, char** argv) {
     std::vector<double> first_state(seeds, 1e9), first_state_circ(seeds, -1), states_fallen(seeds, 0), violent(seeds, 0),
         reign(seeds, 0), crises(seeds, 0), ruled_share(seeds, 0), largest_lat(seeds, 0), largest_lon(seeds, 0);
     // Phase 9: war and empire.
+    // Measured at the end of --extend (1 CE with the usual run).
+    struct Late {
+        int64_t year = 0;
+        double world = 0, cont[CT_COUNT] = {}, ruled = 0, states = 0, writes = 0, iron = 0, largest_area = 0, largest_pop = 0;
+        double founded_share = 0, faiths_founded = 0, ruled_founded = 0, widest = 0, holy_wars = 0, persecutions = 0,
+               schisms = 0, abolitions = 0, societies = 0, slave_share = 0, worst_wave_share = 0;
+    };
+    std::vector<Late> late(seeds);
     std::vector<double> largest_area(seeds, 0), state_life(seeds, 0), war_months(seeds, 0), conquest_share(seeds, 0),
         fights_per_war(seeds, 0), wars_total(seeds, 0), risings_total(seeds, 0), throne_taken(seeds, 0), rebels_free(seeds, 0),
         confeds_total(seeds, 0), raids_total(seeds, 0), raid_tribute(seeds, 0), demands_paid(seeds, 0), horse_wins(seeds, 0),
@@ -739,6 +750,63 @@ int main(int argc, char** argv) {
             }
             ms_per_year[k] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() /
                              std::max(1, years);
+            if (extend > 0) {   // On past the checks' end, sampling the trends as before, then a second set of measures.
+                for (int y = years; y < years + extend;) {
+                    const int step = std::min(100 - y % 100, years + extend - y);
+                    sim.run_years(step);
+                    y += step;
+                    if (y % 100 == 0 || y == years + extend) sample();
+                }
+                const SimState& st = sim.state();
+                Late& L = late[k];
+                L.year = sim.year();
+                const PopStats ps = population_stats(sim);
+                L.world = ps.world;
+                for (int c = 0; c < CT_COUNT; ++c) L.cont[c] = ps.by_continent[c];
+                const Sample& last = trends[k].back();
+                L.states = last.share[TR_STATE];
+                L.writes = last.share[TR_WRITING];
+                L.iron = last.share[TR_IRON];
+                double in_states = 0, held = 0, all = 0, fd = 0;
+                const Groups& GG = st.groups;
+                for (size_t g = 0; g < GG.slots(); ++g) {
+                    if (GG.pop[g] <= 0) continue;
+                    all += GG.pop[g];
+                    if (st.religions[GG.faith[g]].flags & RF_FOUNDED) fd += GG.pop[g];
+                    const uint32_t o = st.cell_owner[GG.cell[g]];
+                    if (o && st.polities[o - 1].level >= 2) {
+                        in_states += GG.pop[g];
+                        if (GG.bond[g]) held += GG.pop[g];
+                    }
+                }
+                L.slave_share = in_states > 0 ? held / in_states : 0;
+                L.founded_share = all > 0 ? fd / all : 0;
+                double rl = 0, rf = 0;
+                for (size_t p = 0; p < st.polities.size(); ++p) {
+                    const Polity& po = st.polities[p];
+                    if (po.flags & PF_ENDED) continue;
+                    L.ruled += po.pop;
+                    L.largest_area = std::max(L.largest_area, double(po.area));
+                    L.largest_pop = std::max(L.largest_pop, double(po.pop));
+                    if (po.level < 2) continue;
+                    rl += 1;
+                    if (p < st.polity_faith.size() && st.polity_faith[p] && (st.religions[st.polity_faith[p] - 1].flags & RF_FOUNDED)) rf += 1;
+                }
+                L.ruled /= std::max(1.0, L.world);
+                L.ruled_founded = rl > 0 ? rf / rl : 0;
+                for (const Religion& r : st.religions)
+                    if ((r.flags & RF_FOUNDED) && !(r.flags & RF_ENDED)) L.widest = std::max(L.widest, double(r.cultures));
+                for (const Event& e : st.events) {
+                    L.faiths_founded += e.type == EV_FAITH_FOUNDED;
+                    L.holy_wars += e.type == EV_HOLY_WAR;
+                    L.persecutions += e.type == EV_PERSECUTION;
+                    L.schisms += e.type == EV_FAITH_SCHISM;
+                    L.abolitions += e.type == EV_ABOLITION;
+                    L.societies += e.type == EV_ABOLITIONISTS;
+                }
+                for (const Outbreak& o : st.outbreaks)
+                    if (o.started > 1 - 1000) L.worst_wave_share = std::max(L.worst_wave_share, double(o.dead) / std::max(1.0, L.world));
+            }
             std::lock_guard<std::mutex> l(print_mu);
             std::printf("  seed %llu done (%d/%d), %.2f ms/year, hash %016llx\n",
                         (unsigned long long)(first_seed + k), ++done, seeds, ms_per_year[k],
@@ -1221,6 +1289,42 @@ int main(int argc, char** argv) {
     std::vector<uint64_t> h = hashes;
     std::sort(h.begin(), h.end());
     check(std::unique(h.begin(), h.end()) == h.end(), "every seed gives a different history", double(seeds));
+    if (extend > 0) {   // The second set of measures, at the end of --extend.
+        auto q = [&](auto get) {
+            std::vector<double> v;
+            for (int k = 0; k < seeds; ++k) v.push_back(get(late[k]));
+            return v;
+        };
+        std::printf("\n       at %s (medians of runs; min-max):\n", format_year(late[0].year).c_str());
+        auto line = [&](const char* what, std::vector<double> v, double scale, const char* unit) {
+            std::printf("         %-52s %10.2f %-5s (%.2f-%.2f)\n", what, quantile(v, 0.5) * scale, unit, quantile(v, 0) * scale,
+                        quantile(v, 1) * scale);
+        };
+        line("world population", q([](const Late& L) { return L.world; }), 1e-6, "M");
+        for (int c = 0; c < CT_COUNT; ++c) {
+            char what[64];
+            std::snprintf(what, sizeof what, "  %s", continent_name(c));
+            line(what, q([c](const Late& L) { return L.cont[c]; }), 1e-6, "M");
+        }
+        line("people under states", q([](const Late& L) { return L.states; }), 100, "%");
+        line("people under any ruler", q([](const Late& L) { return L.ruled; }), 100, "%");
+        line("people in realms that write", q([](const Late& L) { return L.writes; }), 100, "%");
+        line("people who know iron", q([](const Late& L) { return L.iron; }), 100, "%");
+        line("largest realm", q([](const Late& L) { return L.largest_area; }), 1e-6, "M km2");
+        line("largest realm's people", q([](const Late& L) { return L.largest_pop; }), 1e-6, "M");
+        line("faiths founded by prophets, all told", q([](const Late& L) { return L.faiths_founded; }), 1, "");
+        line("people in founded faiths", q([](const Late& L) { return L.founded_share; }), 100, "%");
+        line("kingdoms and states ruled in a founded faith", q([](const Late& L) { return L.ruled_founded; }), 100, "%");
+        line("widest founded faith (peoples)", q([](const Late& L) { return L.widest; }), 1, "");
+        line("holy wars, all told", q([](const Late& L) { return L.holy_wars; }), 1, "");
+        line("persecutions, all told", q([](const Late& L) { return L.persecutions; }), 1, "");
+        line("church schisms, all told", q([](const Late& L) { return L.schisms; }), 1, "");
+        line("abolition societies, all told", q([](const Late& L) { return L.societies; }), 1, "");
+        line("abolitions, all told", q([](const Late& L) { return L.abolitions; }), 1, "");
+        line("slaves, share of people of kingdoms and states", q([](const Late& L) { return L.slave_share; }), 100, "%");
+        line("worst epidemic wave since 1000 BCE (share of world)", q([](const Late& L) { return L.worst_wave_share; }), 100, "%");
+    }
+
     std::printf("\n%s: %d target%s failed; median %.2f ms per simulated year (one thread per seed)\n",
                 failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s", quantile(ms_per_year, 0.5));
     return failures ? 1 : 0;
