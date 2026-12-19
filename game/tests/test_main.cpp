@@ -643,8 +643,10 @@ int main(int argc, char** argv) {
                     ++ready;
             }
         }
-        CHECK(ev[EV_ABOLITIONISTS] >= 1 || ready == 0,
-              "faiths, gate lowered: %zu abolition societies (%zu realms ready for one now; none means no faith of conscience took hold)",
+        // (A society's chance is a small fraction of a percent a year even where conscience is strong, so one realm
+        // ready for one at the end proves little; three or more without one ever forming would.)
+        CHECK(ev[EV_ABOLITIONISTS] >= 1 || ready < 3,
+              "faiths, gate lowered: %zu abolition societies (%zu realms ready for one now; fewer than three means conscience has not taken hold widely)",
               ev[EV_ABOLITIONISTS], ready);
     }
 

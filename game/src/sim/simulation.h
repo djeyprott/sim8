@@ -91,8 +91,13 @@ struct PolityParams {
     double kingdom_tradition = 250;   // years of rule at the capital before a kingdom can form
     double state_tradition = 1000;    // ... and a state, where its scribes write (kingdoms add two a year, chiefdoms one)
     double state_tradition_unlettered = 2000;   // ... and a state without writing
+    double seat_rule = 0.35;          // how strongly a province's seat rules the land around it (polity.cpp: territory)
+    double seat_rule_admin = 0.2;     // ...and more, up to this, as the realm's officials can run its governors
+    double garrison_rule = 0.3;       // a town held but not yet a province
+    double seat_rule_km = 3000;       // ...all of it halved this far from the capital
+    double kingdom_seat_rule = 0.6;   // ...and a kingdom's towns (without a state's officials) this much as strongly
     double axial_pop = 400000;        // people a literate state needs before a prophet can found a new faith there
-    double axial_tradition = 5000;    // ...and tradition of rule at its capital (about 2,500 years as a kingdom or state)
+    double axial_tradition = 3500;    // ...and tradition of rule at its capital (about 1,750 years as a kingdom or state)
     int axial_level = 3;              // ...and its level (a state)
     bool axial_literate = true;       // ...and writing
     double tradition_decay = 0.9995;  // per year where no one rules firmly (half-life ~1,400 years)

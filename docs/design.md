@@ -2398,6 +2398,36 @@ Lowering the tradition for every kingdom alone gave more people under states (24
 
 **Checks.** New: 15-45% of people live under states in 1000 BCE (median). The band for realms that write in 1000 BCE widens from 5-30% to 5-40%. Castles and private war now ask for three runs of four: where states govern through officials, hereditary lords are few, and one run in eight has fewer of them. In the faith unit test with the Axial gate lowered, the abolition check now asks for a society only if some realm is ready for one (a kingdom where slavery is lawful, slaves are held, and 5%+ of the free people follow a faith against slavery): doctrines are generated, and in some histories no such faith takes hold. A bug from the debt-remission change, which skipped the rest of a realm’s year when an edict freed no one, is fixed.
 
+## Provincial towns hold their own country
+
+**Why.** At 1 CE the largest realms were all 0.5–1.0 million km² (real: Han and Rome about 5–6 million, Parthia about 3), and their farthest land lay only 500–1,000 km from the capital. A realm’s rule ran out from its capital alone, to 1.9 times its reach, so a state could never hold land beyond that circle, and a town taken in war was dropped at the next territory pass, before it could become a province.
+
+**What.** In the territory pass (polity.cpp), every town a kingdom or state held until today, its conquests of the year included, now rules the country around it as a claim of its own, beside the capital’s. Its strength:
+
+- a province’s seat: `seat_rule` 0.35 + `seat_rule_admin` 0.2 × the realm’s officials (admin capacity, at most 1), times 1 for an appointed governor, 0.85 for a grant for service, 0.7 for a holding by birth;
+- a town held but not yet a province: `garrison_rule` 0.3;
+- all of it divided by 1 + distance from the capital / `seat_rule_km` (3,000 km), and times `kingdom_seat_rule` 0.6 in a kingdom (a state’s officials hold towns better than a king’s men).
+
+The claim falls off around the town with the cost of the way, as the capital’s does, and the strongest claim on a cell still wins, so a neighbour’s heartland overrides a weak town. A town’s rule is always below heartland control (0.55), so provincial towns are the ones that break away, distant and weakly held ones most. What a realm conquers it now keeps until it loses it, to a rising, a breakaway, or a stronger neighbour. Chiefdoms and confederations are unchanged.
+
+**Tried first.** Seats that only relayed the capital’s control onward, each relay weaker than the last, barely helped (largest realm 1.2–1.8M km²): two relays exhausted it, and conquered towns still fell outside.
+
+**Effects.** Realms now border each other rather than empty land, so wars between them end in conquest more often, and kingdoms fall sooner (median life of fallen kingdoms and states about 65 years, was about 100). Capitals therefore keep their tradition less long, so the Axial gate’s tradition was lowered from 5,000 to 3,500 (about 1,750 years as a kingdom or state). Copper’s invention rate went from 2.5e-8 to 4e-8 (copper had slipped to under 1% of people in 3000 BCE; it is still later than the real \~5000 BCE).
+
+**Results (8 seeds).** All 82 checks pass at 1000 BCE.
+
+|  | before | now |
+| --- | --- | --- |
+| largest realm at 1 CE | 0.98M km² | 2.0M km² (1.5–2.8M) |
+| its people | 1.9M | 3.1M |
+| under states at 1000 BCE | 18% | 17% |
+| under states at 1 CE | 28.5% | 29% |
+| under any ruler at 1 CE | 44% | 62% |
+| world at 1 CE | 56M | 58M |
+| people in founded faiths at 1 CE | 0.2% | 0.2% (0–36%) |
+
+Realms are still smaller than Han or Rome. What remains to lift them: roads that carry rule farther, sea lanes, and a world population that is still far below history’s (58M against 170–300M at 1 CE).
+
 Save version 27.
 
 Save version 26.

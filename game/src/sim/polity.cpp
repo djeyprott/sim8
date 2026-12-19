@@ -847,6 +847,7 @@ void Simulation::polity_year_core() {
 void Simulation::territory_year() {
     const World& w = world_;
     const uint32_t n = w.n;
+    const std::vector<uint32_t> was = state_.cell_owner;   // (who held what until today, conquests included)
     std::fill(state_.cell_owner.begin(), state_.cell_owner.end(), 0u);
     std::fill(state_.cell_control.begin(), state_.cell_control.end(), 0.0f);
     if (dist_.size() != n) dist_.assign(n, 1e30f);
@@ -864,15 +865,22 @@ void Simulation::territory_year() {
     // claimed: a realm's rule runs out from its capital across its own land, so it can never reach past a
     // neighbour to hold land behind it. Control falls off with the cost of the way, and is weaker over people of
     // another tongue. Every capital belongs to its own polity, whoever else's control reaches it.
+    // A kingdom's or state's towns hold their own country too (the satraps, the commanderies, the garrisons): each
+    // town it held until today rules the land around it as strongly as its holder can, an appointed governor in a
+    // realm with the officials to run him most, a fief less, a town lately taken and not yet a province least, and
+    // all of them less the farther they lie from the capital, and a kingdom's less than a state's. They rule less firmly than the heartland, so it is
+    // they that break away (below). So what a realm conquers it keeps until it loses it. base: the strength at the
+    // claim's source.
     struct Claim {
-        float ctl, d;
+        float ctl, d, base;
         uint32_t cell, p;
     };
     auto later = [](const Claim& a, const Claim& b) {   // (a total order: the same on every computer)
         if (a.ctl != b.ctl) return a.ctl < b.ctl;
         if (a.d != b.d) return a.d > b.d;
         if (a.cell != b.cell) return a.cell > b.cell;
-        return a.p > b.p;
+        if (a.p != b.p) return a.p > b.p;
+        return a.base < b.base;
     };
     std::priority_queue<Claim, std::vector<Claim>, decltype(later)> q(later);
     const uint32_t np = uint32_t(state_.polities.size());
@@ -889,7 +897,26 @@ void Simulation::territory_year() {
                      ? state_.languages[state_.cultures[po.culture].language].family : 0;
         state_.cell_owner[po.capital_cell] = p + 1;
         state_.cell_control[po.capital_cell] = 1.0f;
-        q.push({1.0f, 0.0f, po.capital_cell, p});
+        q.push({1.0f, 0.0f, 1.0f, po.capital_cell, p});
+    }
+    {
+        std::vector<float> held(state_.settlements.size(), 0.0f);   // the strength of each town's own rule
+        for (const Province& pr : state_.provinces) {
+            if (!pr.polity || pr.town >= held.size()) continue;
+            const float officials = std::min(1.0f, float(admin_capacity(pr.polity - 1)));
+            const float tenure = pr.tenure == TEN_APPOINTED ? 1.0f : pr.tenure == TEN_SERVICE ? 0.85f : 0.7f;
+            held[pr.town] = float(pol_.seat_rule + pol_.seat_rule_admin * officials) * tenure;
+        }
+        for (uint32_t s = 0; s < state_.settlements.size(); ++s) {
+            const Settlement& st = state_.settlements[s];
+            if (!st.alive || !was[st.cell]) continue;
+            const uint32_t p = was[st.cell] - 1;
+            const Polity& po = state_.polities[p];
+            if ((po.flags & (PF_ENDED | PF_NOMAD)) || po.level < 2 || po.capital == s) continue;
+            const float far = float(1.0 / (1.0 + km_between(st.cell, po.capital_cell) / pol_.seat_rule_km));
+            const float ctl = std::max(held[s], float(pol_.garrison_rule)) * far * float(po.level >= 3 ? 1.0 : pol_.kingdom_seat_rule);
+            if (ctl >= kHeldControl) q.push({ctl, 0.0f, ctl, st.cell, p});
+        }
     }
     std::vector<float> best(n, 0.0f);
     std::vector<uint8_t> done(n, 0);
@@ -912,7 +939,7 @@ void Simulation::territory_year() {
             }
             const float nd = cl.d + cost(c, uint32_t(m), k);
             if (nd > dmax[p]) continue;
-            float ctl = dm::exp(-nd / reach[p]);
+            float ctl = cl.base * dm::exp(-nd / reach[p]);
             if (cell_top_[m]) {
                 const uint32_t cu = state_.groups.culture[cell_top_[m] - 1];
                 if (cu != state_.polities[p].culture) {
@@ -922,7 +949,7 @@ void Simulation::territory_year() {
             }
             if (ctl < kHeldControl || ctl <= best[m]) continue;
             best[m] = ctl;
-            q.push({ctl, nd, uint32_t(m), p});
+            q.push({ctl, nd, cl.base, uint32_t(m), p});
         }
     }
     // What each holds.
