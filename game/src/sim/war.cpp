@@ -26,7 +26,8 @@ uint32_t Simulation::war_commander(uint32_t p) const {
     const Polity& po = state_.polities[p];
     const Figure* ruler = po.ruler ? &state_.figures[po.ruler - 1] : nullptr;
     if (ruler && ruler->pers[P_BOLDNESS] > 30) return po.ruler;
-    for (const Organization& o : state_.orgs)
+    for (const uint32_t o_k : living_orgs())
+        if (const Organization& o = state_.orgs[o_k]; true)
         if (o.polity == p + 1 && o.ended == kAlive && o.kind == OK_WARRIOR_BAND && o.leader &&
             state_.figures[o.leader - 1].died == kAlive)
             return o.leader;

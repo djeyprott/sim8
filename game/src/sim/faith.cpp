@@ -187,7 +187,8 @@ void Simulation::faith_year(int32_t yr) {
         const Religion& r = R[PF[p] - 1];
         if (!(r.flags & RF_FOUNDED) && state_.cultures[r.culture].religion != PF[p] - 1) PF[p] = state_.cultures[r.culture].religion + 1;
     }
-    for (Organization& og : state_.orgs)
+    for (const uint32_t og_k : living_orgs())
+        if (Organization& og = state_.orgs[og_k]; true)
         if (og.ended == kAlive && og.religion && (og.kind == OK_PRIESTHOOD || og.kind == OK_SECT)) {
             const Religion& r = R[og.religion - 1];
             if (!(r.flags & RF_FOUNDED) && state_.cultures[r.culture].religion != og.religion - 1) og.religion = state_.cultures[r.culture].religion + 1;
@@ -304,7 +305,8 @@ void Simulation::faith_year(int32_t yr) {
             }
         }
         std::vector<uint32_t> court(np, kNone);   // a sect or priesthood of a founded faith at court
-        for (const Organization& og : state_.orgs)
+        for (const uint32_t og_k : living_orgs())
+            if (const Organization& og = state_.orgs[og_k]; true)
             if (og.ended == kAlive && og.polity && og.polity <= np && og.religion && (og.kind == OK_SECT || og.kind == OK_PRIESTHOOD) &&
                 (R[og.religion - 1].flags & RF_FOUNDED))
                 court[og.polity - 1] = og.religion - 1;
@@ -336,7 +338,8 @@ void Simulation::faith_year(int32_t yr) {
             const uint32_t ev = log_event(e, R[best].cause ? std::vector<CauseLink>{{R[best].cause, 0.5f}} : std::vector<CauseLink>{});
             const uint32_t old_faith = PF[p];
             PF[p] = best + 1;
-            for (Organization& og : state_.orgs)   // (the priests of the faith he left do not forgive it)
+            for (const uint32_t og_k : living_orgs())
+                if (Organization& og = state_.orgs[og_k]; true)      // (the priests of the faith he left do not forgive it)
                 if (og.ended == kAlive && og.polity == p + 1 && og.kind == OK_PRIESTHOOD && og.religion == old_faith) {
                     og.loyalty *= 0.5f;
                     og.grievance = ev;
@@ -422,7 +425,8 @@ void Simulation::faith_year(int32_t yr) {
                 for (size_t g = 0; g < G.slots(); ++g)
                     if (G.pop[g] > 0 && G.faith[g] == f && state_.cell_owner[G.cell[g]] == p + 1) G.faith[g] = nf;
                 PF[p] = nf + 1;
-                for (Organization& og : state_.orgs)
+                for (const uint32_t og_k : living_orgs())
+                    if (Organization& og = state_.orgs[og_k]; true)
                     if (og.ended == kAlive && og.polity == p + 1 && og.religion == f + 1) og.religion = nf + 1;
                 for (uint32_t c = 0; c < n && c < state_.cell_church_faith.size(); ++c)
                     if (state_.cell_owner[c] == p + 1 && state_.cell_church_faith[c] == f + 1) state_.cell_church_faith[c] = nf + 1;

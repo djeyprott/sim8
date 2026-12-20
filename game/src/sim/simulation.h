@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "core/hash.h"
@@ -876,6 +877,25 @@ private:
     std::vector<uint32_t> touched_;
     std::vector<float> income_;           // per polity: this year's take (rebuilt by economy_year)
     std::vector<std::vector<uint32_t>> org_members_;   // per organization: its living members (rebuilt when needed)
+    // Figure indexes, rebuilt from the figures when first needed (after a load) and kept up as figures are born and
+    // rule. They only spare scans of the whole list of everyone who ever lived; they never change what is found.
+    std::vector<uint32_t> living_;                  // every figure who may be alive, in order (the dead are dropped yearly)
+    std::vector<std::vector<uint32_t>> kids_;       // per figure: its children, in order
+    std::vector<uint32_t> rulers_;                  // every figure who has ruled (or bears a regnal number)
+    std::unordered_map<uint64_t, uint32_t> last_event_;   // (type << 32 | culture2) -> the latest such event + 1
+    bool events_built_ = false;
+    void note_event(uint32_t index) {
+        if (events_built_) last_event_[uint64_t(state_.events[index].type) << 32 | state_.events[index].culture2] = index + 1;
+    }
+    std::vector<uint32_t> living_orgs_;             // every organization that may not have ended, in order (pruned yearly)
+    bool living_built_ = false, kids_built_ = false, rulers_built_ = false, orgs_built_ = false;
+    const std::vector<uint32_t>& living_orgs() const;   // (a cache of the organizations, not state)
+    const std::vector<uint32_t>& living_figures();
+    void reset_figure_indexes() {
+        living_built_ = kids_built_ = rulers_built_ = orgs_built_ = events_built_ = false;
+        last_event_.clear();
+        living_.clear(); kids_.clear(); rulers_.clear(); living_orgs_.clear();
+    }
 public:
     // Per polity x TE_COUNT: the modifiers its knowledge gives it this year (rebuilt by compute_polity_mods).
     float polity_mod(uint32_t p, int what) const {

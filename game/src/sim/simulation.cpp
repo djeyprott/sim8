@@ -68,6 +68,7 @@ uint32_t Simulation::log_event(const Event& e0) {
     if (forced_day_ >= 0) {   // a war's month sets its own dates
         e.day = uint16_t(forced_day_);
         state_.events.push_back(e);
+        note_event(index);
         return index + 1;
     }
     auto after = [&](uint32_t cause) {
@@ -80,6 +81,7 @@ uint32_t Simulation::log_event(const Event& e0) {
     for (uint32_t k = 0; k < cnt && off + k < state_.cause_pool.size(); ++k) after(state_.cause_pool[off + k].event);
     e.day = uint16_t(day);
     state_.events.push_back(e);
+    note_event(index);
     return index + 1;
 }
 
@@ -797,6 +799,7 @@ void Simulation::load(const std::string& path) {
         climate_.strength = settings[1];
     }
     state_ = std::move(s);
+    reset_figure_indexes();
 }
 
 }  // namespace sim8

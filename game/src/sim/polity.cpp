@@ -73,20 +73,53 @@ const uint16_t kSecond[] = {C_HEART, C_HAND, C_SON, C_DAUGHTER, C_BLOOD, C_FIRE,
 
 // ------------------------------------------------------------------ helpers
 
+const std::vector<uint32_t>& Simulation::living_figures() {
+    if (!living_built_) {
+        living_.clear();
+        for (uint32_t f = 0; f < state_.figures.size(); ++f)
+            if (alive(state_.figures[f])) living_.push_back(f);
+        living_built_ = true;
+    }
+    return living_;
+}
+
+const std::vector<uint32_t>& Simulation::living_orgs() const {
+    if (!orgs_built_) {
+        auto& self = const_cast<Simulation&>(*this);
+        self.living_orgs_.clear();
+        for (uint32_t o = 0; o < state_.orgs.size(); ++o)
+            if (state_.orgs[o].ended == kAlive) self.living_orgs_.push_back(o);
+        self.orgs_built_ = true;
+    }
+    return living_orgs_;
+}
+
 std::vector<uint32_t> Simulation::children_of(uint32_t f) const {
-    std::vector<uint32_t> out;
+    auto& self = const_cast<Simulation&>(*this);   // (the index is a cache of the figures, not state)
     const auto& F = state_.figures;
-    for (uint32_t k = f + 1; k < F.size(); ++k)   // children are always created after their parents
-        if (F[k].father == f + 1 || F[k].mother == f + 1) out.push_back(k);
+    if (!kids_built_) {
+        self.kids_.assign(F.size(), {});
+        for (uint32_t k = 0; k < F.size(); ++k) {
+            if (F[k].father && F[k].father - 1 < k) self.kids_[F[k].father - 1].push_back(k);
+            if (F[k].mother && F[k].mother - 1 < k && F[k].mother != F[k].father) self.kids_[F[k].mother - 1].push_back(k);
+        }
+        self.kids_built_ = true;
+    }
+    std::vector<uint32_t> out = f < kids_.size() ? kids_[f] : std::vector<uint32_t>{};   // (children are always created after their parents)
     std::stable_sort(out.begin(), out.end(), [&](uint32_t a, uint32_t b) { return F[a].born < F[b].born; });
     return out;
 }
 
 uint32_t Simulation::find_event(uint16_t type, uint32_t culture2) const {
     const auto& ev = state_.events;
-    for (size_t k = ev.size(); k-- > 0;)
-        if (ev[k].type == type && ev[k].culture2 == culture2) return uint32_t(k) + 1;
-    return 0;
+    if (!events_built_) {   // (an index of the latest of each, kept as events are logged)
+        auto& self = const_cast<Simulation&>(*this);
+        self.last_event_.clear();
+        for (size_t k = 0; k < ev.size(); ++k) self.last_event_[uint64_t(ev[k].type) << 32 | ev[k].culture2] = uint32_t(k) + 1;
+        self.events_built_ = true;
+    }
+    const auto it = last_event_.find(uint64_t(type) << 32 | culture2);
+    return it == last_event_.end() ? 0 : it->second;
 }
 
 void Simulation::add_legitimacy_cause(uint32_t p, uint32_t event, float amount) {
@@ -151,6 +184,12 @@ uint32_t Simulation::new_figure(uint32_t culture, uint32_t polity1, int32_t born
     }
     f.born_day = uint16_t(rng.below(kDaysPerYear));
     state_.figures.push_back(f);
+    if (living_built_) living_.push_back(id);
+    if (kids_built_) {
+        kids_.emplace_back();
+        if (father1) kids_[father1 - 1].push_back(id);
+        if (mother1 && mother1 != father1) kids_[mother1 - 1].push_back(id);
+    }
     return id;
 }
 
@@ -224,6 +263,7 @@ uint32_t Simulation::new_org(uint8_t kind, uint32_t p, uint32_t leader, uint32_t
         o.agenda[AG_INFLUENCE] = 30;
     }
     state_.orgs.push_back(o);
+    if (orgs_built_) living_orgs_.push_back(uint32_t(state_.orgs.size() - 1));
     if (org_members_.size() < state_.orgs.size()) org_members_.resize(state_.orgs.size());
     if (kind != OK_ROYAL_HOUSE) {
         state_.figures[leader].org = id + 1;
@@ -280,11 +320,26 @@ void Simulation::set_ruler(uint32_t p, uint32_t f, uint8_t how, uint32_t cause) 
     fg.role = FR_RULER;
     po.ruler = f + 1;
     // A regnal number when an earlier ruler of this polity had the same name.
+    if (!rulers_built_) {   // (everyone who could count: all who have ruled or bear a number)
+        rulers_.clear();
+        for (uint32_t k = 0; k < state_.figures.size(); ++k) {
+            const Figure& o = state_.figures[k];
+            if (k != f && (o.role == FR_RULER || o.role == FR_FORMER_RULER || o.regnal)) rulers_.push_back(k);
+        }
+        // (and those whose accession or fall waits for its day this year, their roles held back until then)
+        for (const RulerChange& rc : state_.ruler_changes)
+            for (const uint32_t k1 : {rc.new_fig, rc.old_fig, rc.ruler})
+                if (k1 && k1 - 1 != f && std::find(rulers_.begin(), rulers_.end(), k1 - 1) == rulers_.end()) rulers_.push_back(k1 - 1);
+        rulers_built_ = true;
+    }
     int same = 0;
-    for (const Figure& o : state_.figures)
-        if (&o != &fg && o.polity == p + 1 && (o.role == FR_RULER || o.role == FR_FORMER_RULER || o.regnal) &&
+    for (const uint32_t k : rulers_) {
+        const Figure& o = state_.figures[k];
+        if (k != f && o.polity == p + 1 && (o.role == FR_RULER || o.role == FR_FORMER_RULER || o.regnal) &&
             o.name_a == fg.name_a && o.name_b == fg.name_b)
             ++same;
+    }
+    if (std::find(rulers_.begin(), rulers_.end(), f) == rulers_.end()) rulers_.push_back(f);
     fg.regnal = uint8_t(same ? std::min(same + 1, 12) : 0);
     const int32_t yr = int32_t(year());
     if (age(fg, yr) < 16) fg.epithet = EP_YOUNG;
@@ -465,7 +520,7 @@ void Simulation::end_polity(uint32_t p, uint32_t conqueror1, std::vector<CauseLi
     // Organizations outlive it: priests, nobles and sects serve the conqueror (or wait for a new patron);
     // its warriors and governors' households scatter.
     if (org_members_.size() < state_.orgs.size()) org_members_.resize(state_.orgs.size());
-    for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+    for (const uint32_t o : living_orgs()) {
         Organization& og = state_.orgs[o];
         if (og.polity != p + 1 || og.ended != kAlive) continue;
         if (og.kind == OK_ROYAL_HOUSE) {
@@ -491,9 +546,11 @@ void Simulation::end_polity(uint32_t p, uint32_t conqueror1, std::vector<CauseLi
             og.polity = 0;   // waits for whoever holds its seat
         }
     }
-    for (Figure& f : state_.figures)
+    for (const uint32_t k : living_figures()) {
+        Figure& f = state_.figures[k];
         if (alive(f) && f.polity == p + 1 && (f.role == FR_GOVERNOR || f.role == FR_WAR_LEADER || f.role == FR_HIGH_PRIEST))
             f.role = FR_NONE;
+    }
     for (Polity& o : state_.polities)
         if (o.overlord == p + 1) {
             o.overlord = 0;
@@ -1074,7 +1131,8 @@ void Simulation::economy_year(int32_t yr) {
     }
     for (uint32_t p = 0; p < np; ++p) income[p] += slaves[p];
     // The temples' lands pay the priesthood of the realm's faith, not the crown.
-    for (Organization& og : state_.orgs)
+    for (const uint32_t og_k : living_orgs())
+        if (Organization& og = state_.orgs[og_k]; true)
         if (og.kind == OK_PRIESTHOOD && og.ended == kAlive && og.polity && og.polity <= np && church[og.polity - 1] > 0 &&
             og.polity - 1 < state_.polity_faith.size() && og.religion == state_.polity_faith[og.polity - 1]) {
             og.wealth += church[og.polity - 1];
@@ -1192,7 +1250,8 @@ void Simulation::economy_year(int32_t yr) {
         // Priests of the ruler's own faith uphold him; those of another undermine him (faith.cpp). A ruler of a faith
         // few of his people share stands on little.
         const uint32_t pfaith = p < state_.polity_faith.size() ? state_.polity_faith[p] : 0;
-        for (const Organization& o : state_.orgs)
+        for (const uint32_t o_k : living_orgs())
+            if (const Organization& o = state_.orgs[o_k]; true)
             if (o.polity == p + 1 && o.ended == kAlive && o.kind == OK_PRIESTHOOD)
                 leg_target += (!pfaith || !o.religion || o.religion == pfaith) ? 0.15f * o.power * o.loyalty : -0.1f * o.power;
         if (p < state_.realm_faith_share.size() && pfaith) leg_target += 0.15f * (state_.realm_faith_share[p] - 0.6f);
@@ -1239,7 +1298,8 @@ void Simulation::economy_year(int32_t yr) {
             // A kingdom keeps warriors and priests as bodies of their own.
             if (po.level >= 2) {
                 bool band = false, priests = false;
-                for (const Organization& o : state_.orgs)
+                for (const uint32_t o_k : living_orgs())
+                    if (const Organization& o = state_.orgs[o_k]; true)
                     if (o.polity == p + 1 && o.ended == kAlive) {
                         band |= o.kind == OK_WARRIOR_BAND;
                         priests |= o.kind == OK_PRIESTHOOD;
@@ -1268,8 +1328,15 @@ void Simulation::economy_year(int32_t yr) {
 
 void Simulation::figures_year(int32_t yr) {
     auto& F = state_.figures;
-    const size_t nf = F.size();
-    for (uint32_t f = 0; f < nf; ++f) {
+    {   // (drop the dead from the living)
+        living_figures();
+        size_t out = 0;
+        for (const uint32_t k : living_)
+            if (alive(F[k])) living_[out++] = k;
+        living_.resize(out);
+    }
+    const std::vector<uint32_t> was_living = living_;   // (those born this year are not yet followed)
+    for (const uint32_t f : was_living) {
         if (!alive(F[f])) continue;
         Rng rng(state_.seed, SYS_FIGURE, f, uint64_t(yr - kStartYear) + 1);
         const int a = age(F[f], yr);
@@ -1305,7 +1372,7 @@ void Simulation::figures_year(int32_t yr) {
                     const float dy = world_.pos[3 * c + 1] - world_.pos[3 * o.capital_cell + 1];
                     const float dz = world_.pos[3 * c + 2] - world_.pos[3 * o.capital_cell + 2];
                     if (dx * dx + dy * dy + dz * dz > 0.1f * 0.1f) continue;   // within ~640 km
-                    for (uint32_t k = 0; k < nf; ++k) {
+                    for (const uint32_t k : was_living) {
                         const Figure& m = F[k];
                         if (alive(m) && !m.spouse && m.house && m.house == o.house && m.sex != fg.sex && age(m, yr) >= 15 &&
                             age(m, yr) <= 35 && m.role != FR_RULER) {
@@ -1450,7 +1517,7 @@ void Simulation::succession(uint32_t p, uint32_t cause) {
     for (uint32_t k : adult_kin)
         if (k != heir && score(k) > rival_score) { rival_score = score(k); rival = k; }
     uint32_t band = 0;
-    for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+    for (const uint32_t o : living_orgs()) {
         const Organization& og = state_.orgs[o];
         if (og.polity == p + 1 && og.ended == kAlive && og.kind == OK_WARRIOR_BAND && og.leader && alive(F[og.leader - 1]) &&
             F[og.leader - 1].role != FR_RULER) {
@@ -1510,7 +1577,7 @@ void Simulation::succession(uint32_t p, uint32_t cause) {
         float side_h = heir != UINT32_MAX ? 0.25f + score(heir) / 1500.0f : 0.0f;
         float side_r = 0.1f + rival_score / 1500.0f;
         std::vector<uint32_t> for_h, for_r;
-        for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+        for (const uint32_t o : living_orgs()) {
             const Organization& og = state_.orgs[o];
             if (og.polity != p + 1 || og.ended != kAlive || og.kind == OK_ROYAL_HOUSE || !og.leader) continue;
             const uint32_t l = og.leader - 1;
@@ -1843,6 +1910,12 @@ void Simulation::wars_year(int32_t yr) {
 void Simulation::unrest_year(int32_t yr) {
     auto& F = state_.figures;
     const Groups& G = state_.groups;
+    // Each realm's land as the year's unrest begins. (Only realms born during it gain land meanwhile, and they are
+    // left alone this year; each cell's holder is looked at again when it is used.)
+    const uint32_t np0 = uint32_t(state_.polities.size());
+    std::vector<std::vector<uint32_t>> land_of(np0);
+    for (uint32_t c = 0; c < world_.n; ++c)
+        if (const uint32_t o = state_.cell_owner[c]; o && o - 1 < np0) land_of[o - 1].push_back(c);
     for (uint32_t p = 0; p < state_.polities.size(); ++p) {
         if ((state_.polities[p].flags & PF_ENDED) || state_.polities[p].founded == yr) continue;   // newborns hold nothing yet
         Rng rng(state_.seed, SYS_POLITY, uint64_t(p) * 7 + 3, uint64_t(yr - kStartYear));
@@ -1923,7 +1996,7 @@ void Simulation::unrest_year(int32_t yr) {
             Polity& pp = state_.polities[p];
             uint32_t worst = UINT32_MAX;
             float ws = 0.55f;
-            for (uint32_t c = 0; c < world_.n; ++c) {
+            for (const uint32_t c : land_of[p]) {   // (p < np0: newborns were passed over above)
                 if (state_.cell_owner[c] != p + 1 || !cell_top_[c]) continue;
                 const uint32_t g = cell_top_[c] - 1;
                 const float s = G.stress[g] + (G.culture[g] != pp.culture ? 0.1f : 0.0f);

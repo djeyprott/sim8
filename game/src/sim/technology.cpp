@@ -583,7 +583,7 @@ void Simulation::tech_year() {
 uint32_t Simulation::tech_carrier(uint32_t p, uint8_t holder, uint32_t cause) {
     const uint8_t kind = holder == TH_PRIESTS ? uint8_t(OK_PRIESTHOOD) : uint8_t(OK_SCRIBES);
     uint32_t best = kNone;
-    for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+    for (const uint32_t o : living_orgs()) {
         const Organization& og = state_.orgs[o];
         if (og.ended == kAlive && og.polity == p + 1 && og.kind == kind && (best == kNone || og.power > state_.orgs[best].power)) best = o;
     }
@@ -771,7 +771,7 @@ void Simulation::special_tech_year(int32_t yr) {
             // The source's carrier (for causes and scripts).
             uint32_t src_org = kNone;
             if (learned)
-                for (uint32_t o = 0; o < state_.orgs.size(); ++o)
+                for (const uint32_t o : living_orgs())
                     if (state_.orgs[o].ended == kAlive && state_.orgs[o].polity == teacher + 1 &&
                         state_.org_tech[size_t(o) * kS + s] >= kWell) { src_org = o; break; }
             Event e;
@@ -842,7 +842,7 @@ void Simulation::special_tech_year(int32_t yr) {
             if (script) state_.org_script[carrier] = script;
             // Priests learn their letters from the scribes.
             if (id == T.writing)
-                for (uint32_t o = 0; o < state_.orgs.size(); ++o)
+                for (const uint32_t o : living_orgs())
                     if (state_.orgs[o].ended == kAlive && state_.orgs[o].polity == p + 1 && state_.orgs[o].kind == OK_PRIESTHOOD) {
                         state_.org_tech[size_t(o) * kS + s] = std::max<uint8_t>(state_.org_tech[size_t(o) * kS + s], 40);
                         if (!state_.org_tech_ev[size_t(o) * kS + s]) state_.org_tech_ev[size_t(o) * kS + s] = ev;

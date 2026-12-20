@@ -446,7 +446,8 @@ void Simulation::merchants_year(int32_t yr, const std::vector<uint32_t>& realm_o
     };
     std::vector<uint8_t> has_house(ns, 0);
     std::vector<int> posts(state_.orgs.size(), 0);
-    for (const Organization& og : state_.orgs)
+    for (const uint32_t og_k : living_orgs())
+        if (const Organization& og = state_.orgs[og_k]; true)
         if (og.kind == OK_MERCHANTS && og.ended == kAlive && og.hq && og.hq - 1 < ns) has_house[og.hq - 1] = 1;
     // Posts lost: the town died, or its realm is at war with the house's.
     {

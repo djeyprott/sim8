@@ -349,6 +349,20 @@ void Simulation::slavery_year(int32_t yr) {
             worst_cell[o - 1] = c;
         }
     }
+    // The enslaved by cell (the groups only lose their chains or shrink below, so it holds; each is looked at again).
+    std::vector<std::pair<uint32_t, uint32_t>> bonded;   // (cell, group)
+    for (size_t g = 0; g < slots && g < G.slots(); ++g)
+        if (G.pop[g] > 0 && G.bond[g]) bonded.push_back({G.cell[g], uint32_t(g)});
+    std::sort(bonded.begin(), bonded.end());
+    auto enslaved_in = [&](const std::vector<uint32_t>& district) {   // in group order, as a scan of all would find them
+        std::vector<uint32_t> out;
+        for (const uint32_t d : district) {
+            for (auto it = std::lower_bound(bonded.begin(), bonded.end(), std::make_pair(d, 0u)); it != bonded.end() && it->first == d; ++it)
+                if (G.pop[it->second] > 0 && G.bond[it->second]) out.push_back(it->second);
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    };
     for (uint32_t p = 0; p < np; ++p) {
         if (worst_cell[p] == kNone || (state_.polities[p].flags & PF_ENDED)) continue;
         const uint32_t c = worst_cell[p];
@@ -362,10 +376,9 @@ void Simulation::slavery_year(int32_t yr) {
         const float held = worst[p], share = held / std::max(people, 1.0f);
         // The hardest-pressed of them, the cause of their grievance.
         uint32_t lead = kNone;
-        for (size_t g = 0; g < slots && g < G.slots(); ++g)
-            if (G.pop[g] > 0 && G.bond[g] && std::find(district.begin(), district.end(), G.cell[g]) != district.end() &&
-                (lead == kNone || G.pop[g] > G.pop[lead]))
-                lead = uint32_t(g);
+        const std::vector<uint32_t> chained = enslaved_in(district);
+        for (const uint32_t g : chained)
+            if (lead == kNone || G.pop[g] > G.pop[lead]) lead = g;
         if (lead == kNone) continue;
         Polity& po = state_.polities[p];
         Rng rng(state_.seed, SYS_SLAVERY, uint64_t(p) * 3 + 1, uint64_t(yr - kStartYear));
@@ -400,8 +413,8 @@ void Simulation::slavery_year(int32_t yr) {
         // The dead come out of the district's enslaved; the survivors are freed (2), or flee (1), or stay in chains (0).
         const float dead_share = std::min(0.9f, e.amount / held);
         const float flee_share = outcome == 1 ? std::min(0.9f, (rebels - e.amount) / held) : 0.0f;
-        for (size_t g = 0; g < slots && g < G.slots(); ++g) {
-            if (G.pop[g] <= 0 || !G.bond[g] || std::find(district.begin(), district.end(), G.cell[g]) == district.end()) continue;
+        for (const uint32_t g : chained) {
+            if (G.pop[g] <= 0 || !G.bond[g]) continue;
             G.pop[g] = std::max(1.0f, G.pop[g] * (1.0f - dead_share));
             add_stress_cause(uint32_t(g), ev, 0.3f);
             if (outcome == 2) G.bond[g] = 0;

@@ -107,7 +107,7 @@ void Simulation::frighten(uint32_t f, float amount, uint32_t cause) {
 void Simulation::index_members() {
     org_members_.assign(state_.orgs.size(), {});
     const auto& F = state_.figures;
-    for (uint32_t f = 0; f < F.size(); ++f)
+    for (const uint32_t f : living_figures())
         if (alive(F[f]) && F[f].org && F[f].org - 1 < org_members_.size()) org_members_[F[f].org - 1].push_back(f);
 }
 
@@ -291,6 +291,7 @@ uint32_t Simulation::found_org(uint8_t kind, uint32_t p1, uint32_t culture, uint
             break;
     }
     state_.orgs.push_back(o);
+    if (orgs_built_) living_orgs_.push_back(uint32_t(state_.orgs.size() - 1));
     org_members_.push_back({});
     Figure& lf = state_.figures[leader];
     lf.org = id + 1;
@@ -312,7 +313,8 @@ uint32_t Simulation::found_org(uint8_t kind, uint32_t p1, uint32_t culture, uint
 
 // The polity's ruling house changed: everyone else in its service now serves a new dynasty.
 void Simulation::dynasty_changed(uint32_t p) {
-    for (Organization& o : state_.orgs)
+    for (const uint32_t o_k : living_orgs())
+        if (Organization& o = state_.orgs[o_k]; true)
         if (o.polity == p + 1 && o.ended == kAlive && o.kind != OK_ROYAL_HOUSE) o.dynasties = uint16_t(std::min(60000, o.dynasties + 1));
 }
 
@@ -359,6 +361,13 @@ bool Simulation::merge_priesthood(uint32_t o, uint32_t polity1, uint32_t cause) 
 // ------------------------------------------------------------------ the yearly round
 
 void Simulation::court_year(int32_t yr) {
+    {   // (drop the ended from the living organizations)
+        living_orgs();
+        size_t out = 0;
+        for (const uint32_t o : living_orgs_)
+            if (state_.orgs[o].ended == kAlive) living_orgs_[out++] = o;
+        living_orgs_.resize(out);
+    }
     auto& F = state_.figures;
     index_members();
     // Feelings fade; the dead are forgotten.
@@ -378,8 +387,8 @@ void Simulation::court_year(int32_t yr) {
         }
         R.resize(out);
     }
-    for (Figure& f : F)
-        if (alive(f) && (f.frustration > 0 || f.fear > 0)) {
+    for (const uint32_t k : living_figures())
+        if (Figure& f = F[k]; alive(f) && (f.frustration > 0 || f.fear > 0)) {
             f.frustration *= 0.93f;
             f.fear *= 0.88f;
             if (f.frustration < 0.02f) { f.frustration = 0; f.frustration_ev = 0; }
@@ -388,8 +397,8 @@ void Simulation::court_year(int32_t yr) {
     orgs_year(yr);
     if ((yr - kStartYear) % 10 == 0) {   // families with no one left alive are gone
         std::vector<uint8_t> living(state_.orgs.size(), 0);
-        for (const Figure& f : F)
-            if (alive(f) && f.house && f.house - 1 < living.size()) living[f.house - 1] = 1;
+        for (const uint32_t k : living_figures())
+            if (const Figure& f = F[k]; alive(f) && f.house && f.house - 1 < living.size()) living[f.house - 1] = 1;
         for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
             Organization& og = state_.orgs[o];
             if (og.ended == kAlive && (og.kind == OK_ROYAL_HOUSE || og.kind == OK_NOBLE_HOUSE) && !living[o]) {
@@ -494,7 +503,8 @@ void Simulation::orgs_year(int32_t yr) {
                 break;
             case OK_NOBLE_HOUSE: {
                 int nobles = 0;
-                for (const Organization& x : state_.orgs)
+                for (const uint32_t x_k : living_orgs())
+                    if (const Organization& x = state_.orgs[x_k]; true)
                     if (x.polity == g.polity && x.ended == kAlive && x.kind == OK_NOBLE_HOUSE) ++nobles;
                 g.members = po.elites / float(std::max(nobles, 1));
                 g.wealth += 0.12f * income / float(std::max(nobles, 1));
@@ -541,9 +551,11 @@ void Simulation::orgs_year(int32_t yr) {
         if (g.status >= OS_BANNED) w *= 0.3f;
         return w;
     };
-    for (const Organization& g : state_.orgs)
+    for (const uint32_t g_k : living_orgs())
+        if (const Organization& g = state_.orgs[g_k]; true)
         if (g.ended == kAlive && g.polity && g.kind != OK_ROYAL_HOUSE) total[g.polity - 1] += weight(g);
-    for (Organization& g : state_.orgs) {
+    for (const uint32_t g_k : living_orgs())
+        if (Organization& g = state_.orgs[g_k]; true) {
         if (g.ended != kAlive || !g.polity || g.kind == OK_ROYAL_HOUSE) continue;
         const Polity& po = state_.polities[g.polity - 1];
         const float crown = std::sqrt(std::max(po.pop, 1.0f) * 0.01f) * (0.5f + po.legitimacy) * 3.0f;
@@ -571,7 +583,8 @@ void Simulation::elites_year(uint32_t p, int32_t yr) {
     po.elites = std::min(po.elites, 3.0f * offices);
     // Noble houses crystallize out of the elite of a kingdom.
     int nobles = 0;
-    for (const Organization& o : state_.orgs)
+    for (const uint32_t o_k : living_orgs())
+        if (const Organization& o = state_.orgs[o_k]; true)
         if (o.polity == p + 1 && o.ended == kAlive && o.kind == OK_NOBLE_HOUSE) ++nobles;
     const int target = po.level >= 3 ? 4 + int(po.cells / 25) : 2;
     if (nobles < target) {
@@ -600,7 +613,7 @@ void Simulation::court_feelings(uint32_t p) {
     const Polity& po = state_.polities[p];
     if (!po.ruler || !alive(F[po.ruler - 1])) return;
     const uint32_t r = po.ruler - 1;
-    for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+    for (const uint32_t o : living_orgs()) {
         const Organization& og = state_.orgs[o];
         if (og.polity != p + 1 || og.ended != kAlive || og.kind == OK_ROYAL_HOUSE || !og.leader) continue;
         const uint32_t l = og.leader - 1;
@@ -641,7 +654,7 @@ void Simulation::ruler_decides(uint32_t p, int32_t yr) {
     // A rival at court: the most dangerous figure who hates the ruler.
     uint32_t rival = UINT32_MAX, rival_org = UINT32_MAX;
     float threat = 0;
-    for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+    for (const uint32_t o : living_orgs()) {
         const Organization& og = state_.orgs[o];
         if (og.polity != p + 1 || og.ended != kAlive || og.kind == OK_ROYAL_HOUSE || !og.leader) continue;
         const uint32_t l = og.leader - 1;
@@ -660,7 +673,7 @@ void Simulation::ruler_decides(uint32_t p, int32_t yr) {
     }
     // A sect that troubles the priests: pious rulers (or ones the priests lean on) ban it.
     uint32_t sect = UINT32_MAX;
-    for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
+    for (const uint32_t o : living_orgs()) {
         const Organization& og = state_.orgs[o];
         if (og.polity == p + 1 && og.ended == kAlive && og.kind == OK_SECT && og.status == OS_TOLERATED && og.power > 0.08f) {
             sect = o;
@@ -669,7 +682,8 @@ void Simulation::ruler_decides(uint32_t p, int32_t yr) {
     }
     if (sect != UINT32_MAX) {
         float priests = 0;
-        for (const Organization& og : state_.orgs)
+        for (const uint32_t og_k : living_orgs())
+            if (const Organization& og = state_.orgs[og_k]; true)
             if (og.polity == p + 1 && og.ended == kAlive && og.kind == OK_PRIESTHOOD) priests = og.power * og.loyalty;
         score[A_BAN] = (0.3f + p01(ru.pers[P_PIETY]) * 0.6f + priests * 2.0f) * (0.4f + state_.orgs[sect].power * 3.0f) *
                            (1.2f - p01(ru.pers[P_COMPASSION]) * 0.5f) + noise();
@@ -740,7 +754,8 @@ void Simulation::ruler_decides(uint32_t p, int32_t yr) {
             if (v.spouse) kin.push_back(v.spouse - 1);
             for (uint32_t k : kin)
                 if (alive(F[k])) relate(k, r, -80.0f, ev);
-            for (const Organization& og : state_.orgs)
+            for (const uint32_t og_k : living_orgs())
+                if (const Organization& og = state_.orgs[og_k]; true)
                 if (og.polity == p + 1 && og.ended == kAlive && og.leader && og.leader - 1 != rival && alive(F[og.leader - 1]))
                     frighten(og.leader - 1, 0.3f, ev);
             Organization& rog = state_.orgs[rival_org];
@@ -818,7 +833,8 @@ void Simulation::org_decides(uint32_t o, int32_t yr) {
         if (rng.uniform() < chance) {
             // Who stands with the ruler: everyone else's loyal power.
             float loyal = 0.3f;
-            for (const Organization& x : state_.orgs)
+            for (const uint32_t x_k : living_orgs())
+                if (const Organization& x = state_.orgs[x_k]; true)
                 if (x.polity == p + 1 && x.ended == kAlive && x.kind != OK_ROYAL_HOUSE && &x != &state_.orgs[o]) loyal += x.power * x.loyalty;
             const bool success = rng.uniform() < og.power * (1.5f - po.legitimacy) / (og.power * (1.5f - po.legitimacy) + loyal);
             Event e;
@@ -876,7 +892,8 @@ void Simulation::org_decides(uint32_t o, int32_t yr) {
                 g.leader = 0;
                 pp.elites *= 0.9f;
                 if (g.kind == OK_NOBLE_HOUSE && rng.uniform() < 0.5) dissolve_org(o, ev);   // stripped of everything
-                for (const Organization& x : state_.orgs)
+                for (const uint32_t x_k : living_orgs())
+                    if (const Organization& x = state_.orgs[x_k]; true)
                     if (x.polity == p + 1 && x.ended == kAlive && x.leader && alive(F[x.leader - 1])) frighten(x.leader - 1, 0.25f, ev);
             }
             return;
@@ -924,7 +941,7 @@ void Simulation::org_decides(uint32_t o, int32_t yr) {
     // A sect strong enough, under a ruler who favours it, becomes the established priesthood.
     if (og.kind == OK_SECT && og.status == OS_TOLERATED) {
         uint32_t priests = UINT32_MAX;
-        for (uint32_t x = 0; x < state_.orgs.size(); ++x)
+        for (const uint32_t x : living_orgs())
             if (state_.orgs[x].polity == p + 1 && state_.orgs[x].ended == kAlive && state_.orgs[x].kind == OK_PRIESTHOOD) priests = x;
         const float rival = priests != UINT32_MAX ? state_.orgs[priests].members : 0.0f;
         const float favour = opinion(r, l) / 100.0f + p01(F[r].pers[P_PIETY]) * 0.3f;

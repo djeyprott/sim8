@@ -2456,6 +2456,23 @@ In seed 7 at 1 CE about 2,100 cells carry a road better than 0.3, 1,500 of them 
 
 **Still to do.** Realms are still below Han or Rome (5–6M km²). Most of a big realm’s border is now other realms, so what limits it further is how much a victorious war takes, and whether a beaten realm is swallowed whole.
 
+## Speed: indexes over the whole record
+
+**Why.** Years after 1000 BCE ran at about 240 ms each against about 50 before. Profiling a century from a 1000 BCE save (seed 7, gprof and callgrind) showed the cost was not one system but scans of records that only grow: 280,000 figures (every one who ever lived), 16,000 organizations (all but about 1,350 ended), 270,000 events, all 40,000 groups. These scans ran once per realm or once per organization each year.
+
+**What.** Indexes kept beside the state, never saved. Each is rebuilt from the state when first needed after a load, and kept up as things are added, so they never change what a scan finds or the order in which it finds it.
+
+- **Living figures** (`living_`): everyone who may be alive, in order, the dead dropped once a year. It serves the yearly figures pass, marriage matches (which had scanned every figure for each neighbouring realm), the end of a realm, and the court.
+- **Children** (`kids_`): each figure’s children, in order. Before, each lookup scanned every figure born after the parent.
+- **Rulers** (`rulers_`): everyone who has ruled or bears a regnal number, including those whose accession waits for its day, so a new ruler’s number no longer scans every figure.
+- **Living organizations** (`living_orgs_`): every organization not ended, in order, pruned once a year. It serves 28 loops that counted or searched a realm’s organizations, such as its noble houses and its priesthood.
+- **Latest events** (`last_event_`): the latest event of each kind about each subject, so `find_event` no longer searches the whole chronicle backwards.
+- **A realm’s land in unrest** and **the enslaved by cell in slave revolts**: built once at the start of each pass instead of a scan of every cell or every group for each realm. Each entry is looked at again when used.
+
+**Results.** The same history to the bit: the seed 7 fingerprint over 9,000 years is unchanged on GCC and Clang, and the state hash after a century from 1000 BCE matches. Years after 1000 BCE: 237 ms down to 161 ms each.
+
+**What is left.** About a third of a late year is population and farming capacity (every cell’s crops and herds worked out anew each year), a fifth is wars and trade (mostly the armies’ march search), then climate, technology and culture. Further speed there would need caching that changes results, such as working out farming capacity only when the climate has moved enough.
+
 Save version 27.
 
 Save version 26.
