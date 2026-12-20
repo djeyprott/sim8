@@ -819,6 +819,7 @@ void Simulation::polity_year_core() {
     compute_polity_mods();   // what each realm's knowledge does for it this year
     territory_year();
     provinces_year(yr);   // provinces: their land, holders and tenure (provinces.cpp), before what they pay
+    roads_year(yr);       // roads to the provinces, made and kept (below)
     feudal_year(yr);      // knights' fees, castles, private war, custom (feudal.cpp)
     serfdom_year(yr);     // peasants bound to the soil (serfdom.cpp)
     economy_year(yr);
@@ -844,6 +845,53 @@ void Simulation::polity_year_core() {
 }
 
 // Control by travel cost from the capital (design doc: "Control: the core mechanic").
+// The cost of going overland from a cell to its k-th neighbour: climbing and rough ground cost more, a pass is
+// eased, a navigable river carries one cheaply and a large one is hard to cross, and a made road speeds the way
+// (never more than a river does).
+float Simulation::way_cost(uint32_t a, uint32_t b, int k) const {
+    const World& w = world_;
+    float cst = 1.0f + std::fabs(float(std::max<int16_t>(w.elev[a], 0) - std::max<int16_t>(w.elev[b], 0))) / 800.0f +
+                float(w.rugg[b]) / 1500.0f;
+    const uint8_t f = w.eflg[size_t(w.nedg[6 * a + k])];
+    if (f & 4) cst = std::min(cst, 1.5f);   // a pass
+    float speed = 1.0f;
+    if (a < state_.cell_road.size() && b < state_.cell_road.size())
+        speed = 1.0f - float(pol_.road_speed) * std::min(state_.cell_road[a], state_.cell_road[b]);
+    if (f & 2) speed = std::min(speed, 0.35f);   // along a navigable river
+    else if (f & 1) cst += 0.3f;                 // across a large one
+    return cst * speed;
+}
+
+// The shores a coastal cell reaches by sea, nearest first: cell << 4 | the sea cells crossed (1 .. sea_lane_cells).
+const std::vector<uint32_t>& Simulation::sea_lanes(uint32_t c) {
+    if (lanes_found_[c]) return lanes_[c];
+    lanes_found_[c] = 1;
+    const World& w = world_;
+    auto sea_cell = [&](uint32_t m) { return state_.land[m] < 0.5f && state_.ice[m] < 0.5f; };
+    auto land = [&](uint32_t m) { return state_.land[m] >= 0.5f && state_.ice[m] < 0.5f; };
+    if (lanes_seen_.size() != w.n) { lanes_seen_.assign(w.n, 0); lanes_stamp_ = 0; }
+    const uint32_t stamp = ++lanes_stamp_;
+    lanes_seen_[c] = stamp;
+    std::vector<uint32_t> front{c}, next;
+    std::vector<uint32_t>& out = lanes_[c];
+    const int most = std::min(pol_.sea_lane_cells, 15);
+    for (int h = 0; h <= most && !front.empty(); ++h) {   // h: sea cells crossed to reach the front
+        next.clear();
+        for (const uint32_t x : front)
+            for (int k = 0; k < w.neighbour_count(x); ++k) {
+                const int32_t m = w.nbrs[6 * x + k];
+                if (m < 0 || lanes_seen_[m] == stamp) continue;
+                lanes_seen_[m] = stamp;
+                if (sea_cell(uint32_t(m))) {
+                    if (h < most) next.push_back(uint32_t(m));
+                } else if (h >= 1 && land(uint32_t(m)))
+                    out.push_back(uint32_t(m) << 4 | uint32_t(h));
+            }
+        front.swap(next);
+    }
+    return out;
+}
+
 void Simulation::territory_year() {
     const World& w = world_;
     const uint32_t n = w.n;
@@ -852,15 +900,7 @@ void Simulation::territory_year() {
     std::fill(state_.cell_control.begin(), state_.cell_control.end(), 0.0f);
     if (dist_.size() != n) dist_.assign(n, 1e30f);
     auto land = [&](uint32_t c) { return state_.land[c] >= 0.5f && state_.ice[c] < 0.5f; };
-    auto cost = [&](uint32_t a, uint32_t b, int k) -> float {
-        float cst = 1.0f + std::fabs(float(std::max<int16_t>(w.elev[a], 0) - std::max<int16_t>(w.elev[b], 0))) / 800.0f +
-                    float(w.rugg[b]) / 1500.0f;
-        const uint8_t f = w.eflg[size_t(w.nedg[6 * a + k])];
-        if (f & 4) cst = std::min(cst, 1.5f);   // a pass
-        if (f & 2) cst *= 0.35f;                // along a navigable river
-        else if (f & 1) cst += 0.3f;            // across a large one
-        return cst;
-    };
+    auto cost = [&](uint32_t a, uint32_t b, int k) -> float { return way_cost(a, b, k); };
     // All realms grow at once, the strongest claim on a cell first, and only through land they have already
     // claimed: a realm's rule runs out from its capital across its own land, so it can never reach past a
     // neighbour to hold land behind it. Control falls off with the cost of the way, and is weaker over people of
@@ -887,11 +927,13 @@ void Simulation::territory_year() {
     std::vector<float> reach(np, 0), dmax(np, 0);
     std::vector<uint32_t> fam(np, 0);
     std::vector<uint8_t> nomads(np, 0);   // a confederation holds only the herders' land
+    std::vector<float> sea(np, 0);        // seafaring: a realm that sails carries its rule over the sea (sea lanes)
     for (uint32_t p = 0; p < np; ++p) nomads[p] = (state_.polities[p].flags & (PF_NOMAD | PF_ENDED)) == PF_NOMAD;
     for (uint32_t p = 0; p < np; ++p) {
         const Polity& po = state_.polities[p];
         if (po.flags & PF_ENDED) continue;
         reach[p] = std::max(0.2f, po.reach);
+        sea[p] = polity_mod(p, TE_SEA);
         dmax[p] = reach[p] * 1.9f;   // exp(-1.9) = 0.15, the edge of rule
         fam[p] = state_.cultures[po.culture].language < state_.languages.size()
                      ? state_.languages[state_.cultures[po.culture].language].family : 0;
@@ -920,6 +962,12 @@ void Simulation::territory_year() {
     }
     std::vector<float> best(n, 0.0f);
     std::vector<uint8_t> done(n, 0);
+    if (lanes_land_ != state_.land || lanes_ice_ != state_.ice) {   // (the coast has changed: find the lanes afresh)
+        lanes_.assign(n, {});
+        lanes_found_.assign(n, 0);
+        lanes_land_ = state_.land;
+        lanes_ice_ = state_.ice;
+    }
     while (!q.empty()) {
         const Claim cl = q.top();
         q.pop();
@@ -929,16 +977,9 @@ void Simulation::territory_year() {
         done[c] = 1;
         state_.cell_owner[c] = p + 1;
         state_.cell_control[c] = std::max(state_.cell_control[c], cl.ctl);
-        for (int k = 0; k < w.neighbour_count(c); ++k) {
-            const int32_t m = w.nbrs[6 * c + k];
-            if (m < 0 || done[m] || !land(uint32_t(m))) continue;
-            if (nomads[p] && (!cell_top_[m] || state_.groups.livelihood[cell_top_[m] - 1] != LV_HERDING)) continue;
-            if (nomads[p]) {   // (and only its own tribes' grazing: a tribe on its own, or another's, is not its land)
-                const uint32_t tr = state_.groups.tribe[cell_top_[m] - 1];
-                if (tr && state_.tribes[tr - 1].polity != p + 1 && state_.orgs[state_.tribes[tr - 1].org].ended == kAlive) continue;
-            }
-            const float nd = cl.d + cost(c, uint32_t(m), k);
-            if (nd > dmax[p]) continue;
+        // A claim on m by way of a cost nd from the claim's source.
+        auto claim = [&](uint32_t m, float nd) {
+            if (nd > dmax[p]) return;
             float ctl = cl.base * dm::exp(-nd / reach[p]);
             if (cell_top_[m]) {
                 const uint32_t cu = state_.groups.culture[cell_top_[m] - 1];
@@ -947,9 +988,34 @@ void Simulation::territory_year() {
                     ctl *= l < state_.languages.size() && state_.languages[l].family == fam[p] ? 0.9f : 0.75f;
                 }
             }
-            if (ctl < kHeldControl || ctl <= best[m]) continue;
+            if (ctl < kHeldControl || ctl <= best[m]) return;
             best[m] = ctl;
-            q.push({ctl, nd, cl.base, uint32_t(m), p});
+            q.push({ctl, nd, cl.base, m, p});
+        };
+        bool coast = false;
+        for (int k = 0; k < w.neighbour_count(c); ++k) {
+            const int32_t m = w.nbrs[6 * c + k];
+            if (m < 0) continue;
+            if (!land(uint32_t(m))) { coast = coast || state_.ice[m] < 0.5f; continue; }
+            if (done[m]) continue;
+            if (nomads[p] && (!cell_top_[m] || state_.groups.livelihood[cell_top_[m] - 1] != LV_HERDING)) continue;
+            if (nomads[p]) {   // (and only its own tribes' grazing: a tribe on its own, or another's, is not its land)
+                const uint32_t tr = state_.groups.tribe[cell_top_[m] - 1];
+                if (tr && state_.tribes[tr - 1].polity != p + 1 && state_.orgs[state_.tribes[tr - 1].org].ended == kAlive) continue;
+            }
+            claim(uint32_t(m), cl.d + cost(c, uint32_t(m), k));
+        }
+        // Sea lanes: from a coast a realm that sails reaches over the sea to other shores (the sea itself is no one's),
+        // the farther and more cheaply the better its ships; a shore it reaches is held as land reached overland is.
+        if (coast && !nomads[p] && sea[p] >= float(pol_.sea_lane_skill)) {
+            const float hop = float(pol_.sea_lane_hop) / sea[p];
+            const int hops = std::min(pol_.sea_lane_cells, int((dmax[p] - cl.d - float(pol_.sea_lane_landing)) / hop));
+            for (const uint32_t e : sea_lanes(c)) {
+                const int h = int(e & 15u);
+                if (h > hops) break;   // (in order of the sea crossed)
+                const uint32_t m = e >> 4;
+                if (!done[m]) claim(m, cl.d + hop * float(h) + float(pol_.sea_lane_landing));
+            }
         }
     }
     // What each holds.
@@ -2194,6 +2260,77 @@ void Simulation::confederation_year(int32_t yr) {
                     if (m2 >= 0) crowded[size_t(m2)] = 1;
                 }
         }
+    }
+}
+
+// Roads (design doc: "Roads and sea lanes"). A kingdom or state with officials to spare and silver in its treasury
+// works each year on the road from its capital to each province's seat, by the cheapest way through its own land:
+// a state at full strength makes a road in about fifty years, a kingdom in a hundred. Without paved roads (the
+// technology, known at the capital) a road is at best a graded track with posts; with them it can be a highway.
+// Every road wears away unless worked on; a conquered land's roads serve its conqueror.
+void Simulation::roads_year(int32_t yr) {
+    (void)yr;
+    const World& w = world_;
+    const uint32_t n = w.n;
+    if (state_.cell_road.size() != n) state_.cell_road.assign(n, 0.0f);
+    const float keep = float(1.0 - pol_.road_decay);
+    for (float& r : state_.cell_road) r *= keep;
+    const TechTable& T = techs();
+    const int paved_id = T.find("roads");
+    const int paved_slot = paved_id >= 0 && T[size_t(paved_id)].holder == TH_COMMON ? T[size_t(paved_id)].slot : -1;
+    std::vector<std::vector<uint32_t>> seats(state_.polities.size());
+    for (const Province& pr : state_.provinces)
+        if (pr.polity && pr.town < state_.settlements.size() && state_.settlements[pr.town].alive)
+            seats[pr.polity - 1].push_back(state_.settlements[pr.town].cell);
+    if (dist_.size() != n) dist_.assign(n, 1e30f);
+    std::vector<int32_t> from(n, -1);
+    std::vector<uint32_t> built(n, 0);   // (the realm + 1 that worked on it this year: each road once)
+    using Item = std::pair<float, uint32_t>;
+    for (uint32_t p = 0; p < state_.polities.size(); ++p) {
+        const Polity& po = state_.polities[p];
+        if ((po.flags & (PF_ENDED | PF_NOMAD)) || po.level < 2 || po.treasury <= 0 || seats[p].empty()) continue;
+        const float work = float(pol_.road_build) * std::min(1.0f, admin_capacity(p)) * float(po.level >= 3 ? 1.0 : pol_.kingdom_roads);
+        if (work <= 0) continue;
+        float paved = 0;
+        if (paved_slot >= 0 && po.capital_cell < cell_top_.size() && cell_top_[po.capital_cell]) {
+            const size_t g = cell_top_[po.capital_cell] - 1;
+            if (g * kMaxCommonTech + size_t(paved_slot) < state_.groups.tech.size())
+                paved = float(state_.groups.tech[g * kMaxCommonTech + size_t(paved_slot)]) / 255.0f;
+        }
+        const float best = float(pol_.road_unpaved + (1.0 - pol_.road_unpaved) * paved);
+        // The cheapest ways from the capital through the realm's own land.
+        touched_.clear();
+        std::priority_queue<Item, std::vector<Item>, std::greater<Item>> q;
+        const uint32_t c0 = po.capital_cell;
+        if (state_.cell_owner[c0] != p + 1) continue;
+        dist_[c0] = 0;
+        from[c0] = -1;
+        touched_.push_back(c0);
+        q.push({0.0f, c0});
+        while (!q.empty()) {
+            const auto [d, c] = q.top();
+            q.pop();
+            if (d > dist_[c]) continue;
+            for (int k = 0; k < w.neighbour_count(c); ++k) {
+                const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+                if (m < 0 || state_.cell_owner[m] != p + 1) continue;
+                const float nd = d + way_cost(c, uint32_t(m), k);
+                if (nd >= dist_[m]) continue;
+                if (dist_[m] >= 1e29f) touched_.push_back(uint32_t(m));
+                dist_[m] = nd;
+                from[m] = int32_t(c);
+                q.push({nd, uint32_t(m)});
+            }
+        }
+        for (const uint32_t s : seats[p]) {
+            if (dist_[s] >= 1e29f) continue;   // (an exclave: no road runs to it through the realm)
+            for (int32_t c = int32_t(s); c >= 0 && built[c] != p + 1; c = from[c]) {
+                built[c] = p + 1;
+                float& r = state_.cell_road[c];
+                if (r < best) r = std::min(best, r + work);
+            }
+        }
+        for (const uint32_t c : touched_) dist_[c] = 1e30f;
     }
 }
 

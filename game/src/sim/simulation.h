@@ -26,7 +26,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 30;
+constexpr uint32_t kSaveVersion = 31;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -95,6 +95,15 @@ struct PolityParams {
     double seat_rule_admin = 0.2;     // ...and more, up to this, as the realm's officials can run its governors
     double garrison_rule = 0.3;       // a town held but not yet a province
     double seat_rule_km = 3000;       // ...all of it halved this far from the capital
+    double road_build = 0.02;         // a year's work on the road from capital to a province seat, at full strength (polity.cpp: roads)
+    double road_decay = 0.003;        // what an unkept road loses a year (a half-life of about 230 years)
+    double road_unpaved = 0.5;        // the best road without paved roads (beaten and graded tracks, posts)
+    double road_speed = 0.6;          // how much of the cost of the way a full road takes off
+    double kingdom_roads = 0.5;       // a kingdom builds roads this much as fast as a state
+    double sea_lane_skill = 0.9;      // the seafaring a realm needs to carry its rule over the sea (sailing gives 1)
+    double sea_lane_hop = 0.5;        // the cost of a sea cell at seafaring 1 (land costs 1 or more)
+    double sea_lane_landing = 1.0;    // ... and of putting in at the far shore
+    int sea_lane_cells = 12;          // the most sea cells a lane crosses
     double kingdom_seat_rule = 0.6;   // ...and a kingdom's towns (without a state's officials) this much as strongly
     double axial_pop = 400000;        // people a literate state needs before a prophet can found a new faith there
     double axial_tradition = 3500;    // ...and tradition of rule at its capital (about 1,750 years as a kingdom or state)
@@ -560,6 +569,7 @@ struct SimState {
     std::vector<uint8_t> faith_policy;                // per polity: FP_ toward those of other faiths
     std::vector<float> cell_church;                   // per cell: share of its land held by the temples
     std::vector<float> cell_fields;                   // per cell: how far its fields are improved (0 new .. 1 long worked)
+    std::vector<float> cell_road;                     // per cell: how good a made road runs through it (0 none .. 1 paved highway)
     std::vector<float> cell_crowd;                    // per cell: share of its farmland in use, as of the last year (debt: slavery.cpp)
     std::vector<uint32_t> cell_church_faith;          // per cell: whose temples (religion + 1)
     std::vector<uint8_t> serf_law;                    // per polity: bit 1 serfdom abolished; bit 2 the chronicle has noted it widespread
@@ -764,6 +774,8 @@ private:
     std::vector<RealmShift> shifts_scratch_;
     void build_cell_people();
     void territory_year();
+    void roads_year(int32_t yr);                           // states make and keep roads to their provinces
+    float way_cost(uint32_t a, uint32_t b, int k) const;   // the cost of going overland from a to its k-th neighbour b
     void economy_year(int32_t yr);
     void figures_year(int32_t yr);
     void wars_year(int32_t yr);
@@ -840,6 +852,14 @@ private:
     std::vector<uint32_t> volcano_cells_;
     std::vector<uint32_t> landish_cells_;     // cells that are land at some sea level
     std::vector<uint8_t> coast_sea_nbrs_;     // scratch per year
+    // Sea lanes (territory): per coastal cell, the shores within reach by sea, as cell << 4 | sea cells crossed; found
+    // when first needed and kept while the coastline (land and ice) stays as it was.
+    std::vector<std::vector<uint32_t>> lanes_;
+    std::vector<uint8_t> lanes_found_;
+    std::vector<float> lanes_land_, lanes_ice_;
+    std::vector<uint32_t> lanes_seen_;            // (search scratch, by stamp)
+    uint32_t lanes_stamp_ = 0;
+    const std::vector<uint32_t>& sea_lanes(uint32_t c);
     std::vector<uint32_t> cell_head_, group_next_;   // per-year cell -> groups index
     std::vector<float> cell_pop_;                    // per-year people per cell (start of year)
     std::vector<uint8_t> cell_aquatic_;              // per-year: coasts and rivers feed more than land

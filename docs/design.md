@@ -2428,6 +2428,34 @@ The claim falls off around the town with the cost of the way, as the capital’s
 
 Realms are still smaller than Han or Rome. What remains to lift them: roads that carry rule farther, sea lanes, and a world population that is still far below history’s (58M against 170–300M at 1 CE).
 
+## Roads and sea lanes
+
+**Why.** With provincial towns holding their own country, realms at 1 CE reached about 2 million km², still short of Han, Rome or Parthia. Rule moved only overland at the cost of the ground, so neither roads (the Persian Royal Road, the Roman and Qin roads) nor the sea (Athens, Carthage, the Roman Mediterranean) carried it any farther.
+
+**Roads** (polity.cpp `roads_year`, after the provinces each year). A per-cell road level, `cell_road` (0 none to 1 paved highway, saved; save version 31).
+
+- Each kingdom or state with silver in its treasury works on the road from its capital to every province seat, along the cheapest way through its own land (a search from the capital over its cells). Each cell on those ways gains `road_build` 0.02 a year × the realm’s officials (admin capacity, at most 1), × `kingdom_roads` 0.5 in a kingdom: a state at full strength makes a road in about fifty years. A cell shared by several ways is worked once a year.
+- A road can reach `road_unpaved` 0.5 (graded tracks, posts) without paved roads, and up to 1 as the capital’s people master paved roads (the technology).
+- Every road loses `road_decay` 0.3% a year (a half-life of about 230 years). A conquered land’s roads serve its conqueror.
+- A road cuts the cost of a step by `road_speed` 0.6 × the lesser road level of the two cells, never below what a navigable river gives (0.35). The way cost (`way_cost`) is now one function, shared by the spread of rule, the hinterlands and links of trade, and the marches of armies, so roads carry goods and armies as well as rule.
+
+**Sea lanes** (in the territory pass). From each coastal cell a realm holds, a realm whose seafaring (the TE\_SEA effect at its capital: dugouts 0.5, sailing 1, outriggers 2, the compass 1 more) is at least `sea_lane_skill` 0.9 reaches the shores it can sail to. Its claim on such a shore costs `sea_lane_hop` 0.5 ÷ seafaring for each sea cell crossed, plus `sea_lane_landing` 1, up to `sea_lane_cells` 12 sea cells. A shore reached by sea is claimed and held as land reached overland is: the same fall-off, the same weakening over people of another tongue, the strongest claim winning. The sea itself belongs to no one. Each coastal cell’s lanes are found when first needed and kept until the coastline (land or ice) changes, so a saved game goes on the same.
+
+**Results (8 seeds).** All 82 checks pass at 1000 BCE. Clang gives the same history.
+
+|  | before | now |
+| --- | --- | --- |
+| largest realm at 1 CE | 2.0M km² (1.5–2.8M) | 2.6M km² (1.9–3.3M) |
+| its people | 3.1M | 3.5M |
+| under states at 1000 BCE | 17% | 24% |
+| under states at 1 CE | 29% | 28% |
+| under any ruler at 1 CE | 62% | 64% |
+| writing at 1 CE | 50% | 57% |
+
+In seed 7 at 1 CE about 2,100 cells carry a road better than 0.3, 1,500 of them above 0.7 (paved). The years after 1000 BCE run at 200–300 ms each, as they already did before roads; the slowdown lies elsewhere and is worth a profile.
+
+**Still to do.** Realms are still below Han or Rome (5–6M km²). Most of a big realm’s border is now other realms, so what limits it further is how much a victorious war takes, and whether a beaten realm is swallowed whole.
+
 Save version 27.
 
 Save version 26.

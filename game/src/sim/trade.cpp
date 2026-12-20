@@ -52,13 +52,7 @@ void Simulation::trade_year(int32_t yr) {
     auto land = [&](uint32_t c) { return state_.land[c] >= 0.5f && state_.ice[c] < 0.5f; };
     auto cost = [&](uint32_t a, uint32_t b, int k) -> float {
         if (!land(b) || !land(a)) return kSeaCost;
-        float cst = 1.0f + std::fabs(float(std::max<int16_t>(w.elev[a], 0) - std::max<int16_t>(w.elev[b], 0))) / 800.0f +
-                    float(w.rugg[b]) / 1500.0f;
-        const uint8_t f = w.eflg[size_t(w.nedg[6 * a + k])];
-        if (f & 4) cst = std::min(cst, 1.5f);   // a pass
-        if (f & 2) cst *= 0.35f;                // along a navigable river
-        else if (f & 1) cst += 0.3f;            // across a large one
-        return cst;
+        return way_cost(a, b, k);   // (roads speed goods as they speed rule)
     };
 
     // Hinterlands: every cell goes to its nearest market (multi-source search from the towns).

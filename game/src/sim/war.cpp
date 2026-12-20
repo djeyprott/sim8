@@ -198,15 +198,7 @@ void Simulation::war_year(int32_t yr) {
     const World& w = world_;
     state_.army_steps.clear();   // (last year's marches are in the chronicle)
     auto land = [&](uint32_t c) { return state_.land[c] >= 0.5f && state_.ice[c] < 0.5f; };
-    auto cost = [&](uint32_t a, uint32_t b, int k) -> float {   // as in territory_year
-        float cst = 1.0f + std::fabs(float(std::max<int16_t>(w.elev[a], 0) - std::max<int16_t>(w.elev[b], 0))) / 800.0f +
-                    float(w.rugg[b]) / 1500.0f;
-        const uint8_t f = w.eflg[size_t(w.nedg[6 * a + k])];
-        if (f & 4) cst = std::min(cst, 1.5f);
-        if (f & 2) cst *= 0.35f;
-        else if (f & 1) cst += 0.3f;
-        return cst;
-    };
+    auto cost = [&](uint32_t a, uint32_t b, int k) -> float { return way_cost(a, b, k); };   // (roads speed armies too)
     if (war_dist_.size() != w.n) war_dist_.assign(w.n, kInf);
     // Client kings send a third of their warriors to their overlord's wars.
     std::vector<float> clients(state_.polities.size(), 0.0f);
