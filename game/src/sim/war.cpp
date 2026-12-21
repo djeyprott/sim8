@@ -620,6 +620,11 @@ bool Simulation::war_battle(uint32_t wi, int month, int32_t yr, bool assault) {
     return won;
 }
 
+int Simulation::truce_length(uint32_t wi, int32_t ended) const {
+    Rng rng(state_.seed, SYS_WAR, uint64_t(wi) * 13 + 9, uint64_t(ended - kStartYear));
+    return pol_.truce_years + int(rng.below(uint32_t(pol_.truce_more + 1)));
+}
+
 void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
     War& W = state_.wars[wi];
     // A rising ends its own ways: the throne taken, the rebels crushed, or their land kept as a realm of their own.
@@ -649,6 +654,10 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
     e.amount = W.dead;
     e.amount2 = W.months;
     e.flags = result == WR_FAILED ? 0 : result == WR_TRIBUTE ? 1 : result == WR_CONQUERED ? 2 : result == WR_RAIDED ? 7 : 3;
+    // A war of realms that ends with neither beaten ends in a sworn peace (the Egyptian-Hittite treaty, the Thirty Years'
+    // Peace of Athens and Sparta), kept or broken by the rulers who come after (wars_year).
+    if ((result == WR_FAILED || result == WR_EXHAUSTED) && (W.aim == WA_CONQUEST || W.aim == WA_TRIBUTE))
+        e.spare = uint16_t(truce_length(wi, yr));
     const bool rising = result == WR_CRUSHED || result == WR_USURPED || result == WR_INDEPENDENT;
     const uint32_t crown = W.aim == WA_THRONE ? d : a, reb = W.aim == WA_THRONE ? a : d;
     if (rising) {   // (always told as the rebels against the realm)
@@ -749,7 +758,7 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
             Rng rng(state_.seed, SYS_WAR, uint64_t(wi) * 13 + 8, uint64_t(yr - kStartYear));
             const double km = km_between(A.capital_cell, D.capital_cell);
             const bool foreign = D.culture != A.culture;
-            double chance = 0.15 + (km > 600.0 ? 0.25 : 0.0) + (foreign ? 0.2 : 0.0);
+            double chance = pol_.client_base + (km > 600.0 ? 0.25 : 0.0) + (foreign ? 0.2 : 0.0);
             if (A.ruler && F[A.ruler - 1].pers[P_AMBITION] > 50) chance *= 0.5;
             if (rng.uniform() < chance) {
                 W.result = WR_CLIENT;

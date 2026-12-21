@@ -45,6 +45,8 @@ const char* event_type_name(uint16_t type) {
         case EV_BATTLE: return "Battle";
         case EV_SIEGE: return "Siege";
         case EV_PEACE: return "Peace";
+        case EV_TRUCE_BROKEN: return "Peace broken";
+        case EV_SUBMITS: return "Submission";
         case EV_PILLAGE: return "Pillage";
         case EV_TRIBUTE_DEMAND: return "Tribute demanded";
         case EV_REFUGEES: return "Refugees";
@@ -282,10 +284,21 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
             if (e.flags == 2 && e.spare)
                 std::snprintf(b, sizeof b, "%s and carries about %d of its people off as slaves (%.0f dead in %.0f months)", head,
                               int(e.spare) * 100, e.amount, e.amount2);
+            else if ((e.flags == 0 || e.flags == 3) && e.spare)
+                std::snprintf(b, sizeof b, "%s (%.0f dead in %.0f months); they swear a peace for %d years", head, e.amount, e.amount2,
+                              int(e.spare));
             else
                 std::snprintf(b, sizeof b, "%s (%.0f dead in %.0f months)", head, e.amount, e.amount2);
             break;
         }
+        case EV_TRUCE_BROKEN:
+            std::snprintf(b, sizeof b, "%s of %s breaks the sworn peace with %s, %.0f years before its end", fig(e.cell).c_str(),
+                          pol(e.culture).c_str(), pol(e.culture2).c_str(), e.amount);
+            break;
+        case EV_SUBMITS:
+            std::snprintf(b, sizeof b, "%s of %s bows to %s without a fight: a client king, to pay tribute and send men to its wars",
+                          fig(e.cell).c_str(), pol(e.culture).c_str(), pol(e.culture2).c_str());
+            break;
         case EV_REFUGEES:
             std::snprintf(b, sizeof b, "%.0f of %s flee the fighting at %s for %s", e.amount, cul(e.culture).c_str(), at.c_str(),
                           where(w, e.cell2).c_str());

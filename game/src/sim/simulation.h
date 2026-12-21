@@ -87,6 +87,14 @@ struct PolityParams {
     double income_rate = 0.03;        // person-years of food taken per farmer or herder per year (in the core)
     double tribute_share = 0.3;       // of a tributary's income
     double war_rate = 0.01;          // per neighbouring pair per year, before modifiers (a war is a campaign)
+    int truce_years = 10;            // a war that ends with neither side beaten swears a peace of this many years...
+    int truce_more = 20;             // ...and up to this many more
+    double truce_keep = 0.15;        // the chance of war between them while it holds, against the usual
+    double truce_keep_bold = 0.5;    // ...under a bold or ambitious ruler
+    double truce_shame = 0.05;       // what breaking it costs the oath-breaker in standing
+    double submit_ratio = 3.0;       // a king may bow without a fight to a neighbour with this many times his warriors
+    double submit_chance = 0.4;      // ...at most this likely (less for a bold king, more the more outmatched)
+    double client_base = 0.3;        // a conqueror keeps the beaten king as a client (before distance, foreignness, ambition)
     double breakaway_rate = 0.004;    // per governor per year, before modifiers
     double coup_rate = 0.02;          // per organization per year, before modifiers
     double kingdom_tradition = 250;   // years of rule at the capital before a kingdom can form
@@ -768,6 +776,7 @@ private:
     void annex_land(uint32_t a, const std::vector<uint32_t>& land);
     void war_month(uint32_t w, int month, int32_t yr);
     bool war_battle(uint32_t w, int month, int32_t yr, bool assault);
+    int truce_length(uint32_t wi, int32_t ended) const;   // the years of the peace sworn at a war's end (war.cpp)
     void war_ends(uint32_t w, uint8_t result, int32_t yr, uint32_t last_event);
     int forced_day_ = -1;                  // >= 0: log events on this day (a war's month)
     void army_step(uint32_t w, uint8_t side, uint8_t doing);

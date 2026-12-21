@@ -105,6 +105,7 @@ int main(int argc, char** argv) {
                schisms = 0, abolitions = 0, societies = 0, slave_share = 0, worst_wave_share = 0;
     };
     std::vector<Late> late(seeds);
+    std::vector<double> big_life(seeds, 0);   // realms that grew great (state, or 200,000 people) and fell: median life
     std::vector<double> largest_area(seeds, 0), state_life(seeds, 0), war_months(seeds, 0), conquest_share(seeds, 0),
         fights_per_war(seeds, 0), wars_total(seeds, 0), risings_total(seeds, 0), throne_taken(seeds, 0), rebels_free(seeds, 0),
         confeds_total(seeds, 0), raids_total(seeds, 0), raid_tribute(seeds, 0), demands_paid(seeds, 0), horse_wins(seeds, 0),
@@ -268,7 +269,7 @@ int main(int argc, char** argv) {
                 }
                 ruled_share[k] = ruled / std::max(1.0, rows[k].back().stats.world);
                 {
-                    std::vector<double> lives, months;
+                    std::vector<double> lives, big_lives, months;
                     std::vector<uint8_t> put_down(st.polities.size(), 0);   // rebel realms that never outlived their rising
                     for (const War& w : st.wars)
                         if ((w.aim == WA_THRONE || w.aim == WA_SUBDUE) && (w.result == WR_CRUSHED || w.result == WR_USURPED))
@@ -276,9 +277,13 @@ int main(int argc, char** argv) {
                     for (size_t q = 0; q < st.polities.size(); ++q) {
                         const Polity& p = st.polities[q];
                         if (!(p.flags & PF_ENDED)) largest_area[k] = std::max(largest_area[k], double(p.area));
-                        else if (p.peak_level >= 2 && !put_down[q]) lives.push_back(double(p.ended - p.founded));
+                        else if (p.peak_level >= 2 && !put_down[q]) {
+                            lives.push_back(double(p.ended - p.founded));
+                            if (p.peak_level >= 3 || p.peak_pop >= 200000) big_lives.push_back(double(p.ended - p.founded));
+                        }
                     }
                     state_life[k] = quantile(lives, 0.5);
+                    big_life[k] = quantile(big_lives, 0.5);
                     double done = 0, conq = 0, fights = 0;
                     double ris = 0, usurped = 0, freed = 0;
                     for (const War& w : st.wars) {
@@ -1035,8 +1040,12 @@ int main(int argc, char** argv) {
             check(quantile(largest_area, 0.5) >= 1e5 && quantile(largest_area, 0.5) <= 3e6,
                   "the largest realm by 1000 BCE covers 0.1-3 million km2 (real: Egypt, Shang, Assyria up to ~1 million)",
                   quantile(largest_area, 0.5));
-        check(quantile(state_life, 0.5) >= 30 && quantile(state_life, 0.5) <= 400,
-              "fallen kingdoms and states lasted 30-400 years (median)", quantile(state_life, 0.5));
+        // Every fallen kingdom counts petty successors and breakaways, most swallowed within a generation; the realms that
+        // grew great are what history's one to three centuries are about (Old Kingdom Egypt, Akkad, Ur III, the Hittites).
+        std::printf("       fallen kingdoms and states lasted %.0f years (median), those that grew great %.0f\n",
+                    quantile(state_life, 0.5), quantile(big_life, 0.5));
+        check(quantile(big_life, 0.5) >= 100 && quantile(big_life, 0.5) <= 300,
+              "fallen realms that grew great (a state, or 200,000 people) lasted 100-300 years (median)", quantile(big_life, 0.5));
         check(quantile(war_months, 0.5) >= 2 && quantile(war_months, 0.5) <= 36, "wars last 2-36 months (median)",
               quantile(war_months, 0.5));
         check(quantile(conquest_share, 0.5) >= 0.1 && quantile(conquest_share, 0.5) <= 0.6,

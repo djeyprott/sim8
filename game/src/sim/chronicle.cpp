@@ -243,6 +243,16 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_POLITY, e.culture, "tributary");
             add(ET_POLITY, e.culture2, "overlord");
             break;
+        case EV_SUBMITS:
+            add(ET_POLITY, e.culture, "client");
+            add(ET_POLITY, e.culture2, "overlord");
+            add(ET_FIGURE, e.cell, "king");
+            break;
+        case EV_TRUCE_BROKEN:
+            add(ET_POLITY, e.culture, "oath-breaker");
+            add(ET_POLITY, e.culture2, "realm");
+            add(ET_FIGURE, e.cell, "ruler");
+            break;
         case EV_BREAKAWAY:
             add(ET_POLITY, e.culture2, "new polity");
             add(ET_POLITY, e.culture, "broke from");

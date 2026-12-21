@@ -2504,6 +2504,33 @@ In seed 7 at 1 CE about 2,100 cells carry a road better than 0.3, 1,500 of them 
 
 **Still to do.** The world now booms with the iron age and then levels off at about 100 million: deaths from epidemics grow with the crowds that iron feeds. History’s 170–300 million at 1 CE needs either fewer deaths from waves among peoples who have long lived with crowd diseases, or more of the world’s land farmed (the tropics and the steppe edges).
 
+## Diplomacy: sworn peace and submission
+
+**Why.** The review found fallen kingdoms lasting a median 45 years, against one to three centuries in history. A breakdown of every kingdom or state that ended between 2500 and 1000 BCE (seeds 7 and 3) showed that nine in ten were splinters: successors spun off by a fallen realm (each of its towns of 1,500+ people has a 30% chance of becoming one) and breakaways, most swallowed within a generation or two. Realms that rose from chiefdoms lasted four to five centuries. Realms that grew great, a state or 200,000 people, lasted a median 94 years over 8 seeds, about half ending in conquest and half in collapse from within. Fewer successors did not help: in three versions, either the share under states fell to 7% at 1000 BCE, or great realms died younger (66-86 years). The many short-lived successors are how a region regrows states after a fall, so that change was reverted. Diplomacy aims at the conquest half.
+
+**The measure.** The batch check “fallen kingdoms and states lasted 30-400 years” counted the splinters. It is replaced by: **fallen realms that grew great (a state, or 200,000 people) lasted 100-300 years (median)**. Both figures are printed.
+
+**What.**
+
+- **Sworn peace** (war.cpp `war_ends`, `truce_length`; polity.cpp `wars_year`). A war of conquest or tribute that ends with neither side beaten (failed, or both worn out) ends in a peace of `truce_years` 10 + up to `truce_more` 20 years. The length is drawn from the war’s own seed and kept in its peace event (`spare`), so nothing new is saved. While it runs, the yearly chance of war between the two is cut to `truce_keep` 0.15 of the usual, or `truce_keep_bold` 0.5 under a ruler of boldness or ambition above 50. A ruler who marches anyway breaks his oath (`EV_TRUCE_BROKEN`) and loses `truce_shame` 0.05 of his standing; the broken peace is among the war’s causes.
+- **Submission** (polity.cpp `wars_year`). When a kingdom or state moves against a neighbour with at least `submit_ratio` 3 times fewer warriors, and the war is no holy war and no claim, the weaker king may bow without a fight as a client (`EV_SUBMITS`), as the vassal kings of the Amarna letters did. The chance is at most `submit_chance` 0.4: higher the more he is outmatched, lower for a bold king. A client pays tribute, sends a third of his warriors to his overlord’s wars, may stop paying when the overlord weakens, and may be annexed at his death, all as before.
+- **Clients after conquest** (war.cpp): a conqueror keeps the beaten king as a client with a base chance of `client_base` 0.3 (was 0.15), before distance, foreignness and his own ambition.
+
+**Results (8 seeds).** All 82 checks pass. Per run, about 1,600 peaces are sworn and 200 broken, and 100-200 kings submit without a fight (seeds 7 and 3).
+
+|  | before | now |
+| --- | --- | --- |
+| great realms’ median life | 94 years | 130 years |
+| all fallen kingdoms’ median life | 45 years | 57 years |
+| under states, 1000 BCE / 1 CE | 23% / 44% | 32% / 36% |
+| world at 1 CE | 99M | 121M (95-128M) |
+| largest realm at 1 CE | 2.5M km², 6M people | 3.1M km² (2.1-4.3M), 9M people |
+| people in founded faiths at 1 CE | 1% | 46% (20-68%) |
+
+Longer-lived realms keep their capitals long enough to build the tradition the Axial gate asks for, so founded faiths now take hold everywhere by 1 CE, perhaps further than history’s tenth or more.
+
+**Not done.** Alliances (realms joining a war against whoever grows too strong) are left out: they would slow down the empire-building that is still short. Collapse from within, the other half of great realms’ deaths, is untouched.
+
 Save version 27.
 
 Save version 26.

@@ -198,7 +198,11 @@ enum EventType : uint16_t {
     EV_DEBT_REMISSION = 109,  // a ruler cancels debts and frees his own people sold into slavery for them (Babylonian
                               // andurārum and mīšarum edicts, the Hebrew jubilee): culture2 = the realm (polity), cell = the ruler
                               // (figure), amount = freed
-    EV_TYPE_COUNT = 110,
+    EV_TRUCE_BROKEN = 110,    // a ruler breaks a sworn peace and marches: culture = the oath-breaker (polity), culture2 = the
+                              // other, cell = its ruler (figure), amount = years the peace still had to run
+    EV_SUBMITS = 111,         // a king bows to a far stronger neighbour without a fight, as its client: culture = the client
+                              // (polity), culture2 = the overlord, cell = the client's ruler (figure)
+    EV_TYPE_COUNT = 112,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

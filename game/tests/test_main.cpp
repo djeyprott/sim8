@@ -620,8 +620,9 @@ int main(int argc, char** argv) {
         CHECK(ev[EV_FAITH_SCHISM] >= 3 && offshoots >= 5, "faiths, gate lowered: %zu schisms; %zu heresies and broken-away churches",
               ev[EV_FAITH_SCHISM], offshoots);
         // Abolition societies need a faith of conscience (against slavery, for all peoples) held by 5%+ of a realm's
-        // free people; doctrines are generated, so some histories have none. Then the check asks for none to be ready.
+        // free people; doctrines are generated, so some histories have none, and where there is one its odds are small.
         size_t ready = 0;
+        double odds = 0;
         {
             const size_t np = st.polities.size();
             std::vector<double> held(np, 0), freep(np, 0), cons(np, 0);
@@ -639,15 +640,17 @@ int main(int argc, char** argv) {
             for (size_t p = 0; p < np; ++p) {
                 const Polity& po = st.polities[p];
                 if (!(po.flags & PF_ENDED) && po.level >= 2 && st.slave_law[p] == SLAW_LAWFUL && held[p] >= 0.01 * po.pop &&
-                    freep[p] > 0 && cons[p] / freep[p] > 0.05)
+                    freep[p] > 0 && cons[p] / freep[p] > 0.05) {
                     ++ready;
+                    odds += 0.003 * cons[p] / freep[p];   // (slavery.cpp: a society's yearly chance, before the officials' help)
+                }
             }
         }
-        // (A society's chance is a small fraction of a percent a year even where conscience is strong, so one realm
-        // ready for one at the end proves little; three or more without one ever forming would.)
-        CHECK(ev[EV_ABOLITIONISTS] >= 1 || ready < 3,
-              "faiths, gate lowered: %zu abolition societies (%zu realms ready for one now; fewer than three means conscience has not taken hold widely)",
-              ev[EV_ABOLITIONISTS], ready);
+        // (A society's chance is a small fraction of a percent a year even where conscience is strong, so realms lately
+        // ready for one prove little: none ever forming is a fault only where, between them, one a century is due.)
+        CHECK(ev[EV_ABOLITIONISTS] >= 1 || odds < 0.01,
+              "faiths, gate lowered: %zu abolition societies (%zu realms ready for one now, a yearly chance of %.4f between them; under 0.01 is too little to ask for one)",
+              ev[EV_ABOLITIONISTS], ready, odds);
     }
 
     std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s");

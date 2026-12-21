@@ -1722,8 +1722,18 @@ void Simulation::wars_year(int32_t yr) {
     std::sort(pairs.begin(), pairs.end());
     pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
     std::vector<uint8_t> at_war(state_.polities.size(), 0);
-    for (const War& wr : state_.wars)
+    std::unordered_map<uint64_t, int32_t> peace_until;   // (pair) -> the year their last sworn peace ends
+    for (uint32_t wi = 0; wi < state_.wars.size(); ++wi) {
+        const War& wr = state_.wars[wi];
         if (wr.ended == kAlive) at_war[wr.side[0]] = at_war[wr.side[1]] = 1;
+        else if ((wr.result == WR_FAILED || wr.result == WR_EXHAUSTED) && (wr.aim == WA_CONQUEST || wr.aim == WA_TRIBUTE) &&
+                 wr.ended + pol_.truce_years + pol_.truce_more >= yr) {
+            const uint64_t key = uint64_t(std::min(wr.side[0], wr.side[1]) + 1) << 32 | (std::max(wr.side[0], wr.side[1]) + 1);
+            const int32_t until = wr.ended + truce_length(wi, wr.ended);
+            if (const auto it = peace_until.find(key); it == peace_until.end()) peace_until.emplace(key, until);
+            else it->second = std::max(it->second, until);   // (years before Christ are negative: no default of 0)
+        }
+    }
     // How short of slaves each realm is (slavery.cpp): the share it wants, against the share it holds.
     std::vector<float> hunger(state_.polities.size(), 0.0f);
     {
@@ -1879,8 +1889,33 @@ void Simulation::wars_year(int32_t yr) {
                     p *= (1.0 + rf.doctrine[DO_HOLY_WAR] / 50.0) * (for_city ? 3.0 : 1.0);
                 } else for_city = false;
             }
+            // A sworn peace holds them back, more or less, as long as it runs.
+            int32_t peace = 0;
+            if (const auto it = peace_until.find(pr); it != peace_until.end() && it->second > yr) {
+                peace = it->second;
+                p *= (ra.pers[P_BOLDNESS] > 50 || ra.pers[P_AMBITION] > 50) ? pol_.truce_keep_bold : pol_.truce_keep;
+            }
             if (rng.uniform() >= p) continue;
             if (at_war[a] || at_war[d]) continue;   // one war at a time
+            // A king far outmatched may bow without a fight, as a client (the vassal kings of the Amarna letters).
+            if (!holy && !claim && A.level >= 2 && D.level >= 1 && D.level <= A.level && !(A.flags & PF_NOMAD) && !(D.flags & PF_NOMAD) &&
+                !D.overlord && D.ruler && ratio >= pol_.submit_ratio) {
+                const Figure& rd = F[D.ruler - 1];
+                const double chance = pol_.submit_chance * std::clamp(0.5 + (ratio - pol_.submit_ratio) / pol_.submit_ratio, 0.0, 1.0) *
+                                      std::clamp(1.0 - rd.pers[P_BOLDNESS] / 150.0, 0.2, 1.5) / 1.5;
+                if (rng.uniform() < chance) {
+                    Event e;
+                    e.year = yr;
+                    e.type = EV_SUBMITS;
+                    e.culture = d;
+                    e.culture2 = a;
+                    e.cell = D.ruler - 1;
+                    log_event(e);
+                    D.overlord = a + 1;
+                    D.flags |= PF_CLIENT;
+                    break;
+                }
+            }
             // War: declared now, fought month by month (war.cpp).
             std::vector<CauseLink> causes;
             if (holy) {
@@ -1900,6 +1935,19 @@ void Simulation::wars_year(int32_t yr) {
             for (const CauseLink& c : legitimacy_causes(d)) causes.push_back({c.event, 0.5f * c.weight});
             if (A.legitimacy < 0.4f)
                 for (const CauseLink& c : legitimacy_causes(a)) causes.push_back({c.event, 0.3f * c.weight});
+            if (peace) {   // (an oath broken: the gods and the other kings remember)
+                Event e;
+                e.year = yr;
+                e.type = EV_TRUCE_BROKEN;
+                e.culture = a;
+                e.culture2 = d;
+                e.cell = A.ruler - 1;
+                e.amount = float(peace - yr);
+                const uint32_t bev = log_event(e);
+                A.legitimacy = std::max(0.0f, A.legitimacy - float(pol_.truce_shame));
+                add_legitimacy_cause(a, bev, float(pol_.truce_shame));
+                causes.push_back({bev, 0.5f});
+            }
             declare_war(a, d, claim, causes, yr);
             at_war[a] = at_war[d] = 1;
             break;   // one war per pair per year
