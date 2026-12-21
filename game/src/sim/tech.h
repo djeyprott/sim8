@@ -34,6 +34,9 @@ struct TechDef {
     std::vector<std::vector<int>> needs;   // OR of ANDs, tech ids
     // The same as masks, one pair per OR branch: common slots and specialist slots that must all be known.
     std::vector<std::pair<uint64_t, uint32_t>> need_masks;
+    std::vector<std::vector<int>> takes;   // prerequisites to take it up from others, if not the same ("takes")
+    std::vector<std::pair<uint64_t, uint32_t>> take_masks;
+    bool own_takes = false;
     uint32_t when = 0;   // TechCond bits that must all hold to work it at all (invent, take up, practise)
     uint32_t invent = 0; // further bits needed only to work it out in the first place
     std::vector<std::pair<uint8_t, float>> boosts;

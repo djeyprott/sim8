@@ -142,6 +142,8 @@ struct PopulationParams {
     double field_seed = 0.03;            // how readily improvement starts on new fields
     double field_state = 8.0;            // how much faster under a state (half that under a kingdom, 2 under a chief)
     double field_decay = 0.003;          // per year, of land no one farms
+    double field_iron = 2.0;             // how far beyond the best-worked land iron lets farmers go (manuring, short
+                                         // fallow, drains, terraced valleys), at full skill: fields to 1 + this
     double herd_max_growth = 0.008;
     double farm_store_years = 0.5;       // granaries
     double herd_store_years = 0.25;      // herds are food on the hoof
@@ -869,7 +871,7 @@ private:
     std::vector<uint8_t> lv_next_;                    // per group, this year's way of life (committed after pass 1)
     std::vector<int8_t> staple_next_;
     std::vector<float> pop_start_;                    // per group, people at the start of pass 2
-    std::vector<float> cell_u_, cell_v_, cell_pfor_, cell_pfarm_;   // per cell: farmland and pasture in use, people
+    std::vector<float> cell_u_, cell_v_, cell_pfor_, cell_pfarm_, cell_firon_;   // per cell: farmland and pasture in use, people
     // Phase 6 scratch, rebuilt every year by raids_year before polity_year uses it
     std::vector<uint32_t> cell_top_;      // per cell: the largest group (+1), 0 = empty
     std::vector<float> cell_people_, cell_tilled_;   // per cell: people; farmers and herders

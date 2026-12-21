@@ -31,11 +31,16 @@ float haversine_km(const World& w, uint32_t a, uint32_t b) {
 }
 
 // Prerequisites by mask: common slots held by the group, specialist slots held by the realm's keepers.
-bool needs_met(const TechDef& d, uint64_t common, uint32_t special) {
-    if (d.need_masks.empty()) return true;
-    for (const auto& [cm, sm] : d.need_masks)
+bool masks_met(const std::vector<std::pair<uint64_t, uint32_t>>& masks, uint64_t common, uint32_t special) {
+    if (masks.empty()) return true;
+    for (const auto& [cm, sm] : masks)
         if ((common & cm) == cm && (special & sm) == sm) return true;
     return false;
+}
+bool needs_met(const TechDef& d, uint64_t common, uint32_t special) { return masks_met(d.need_masks, common, special); }
+// What one needs to take it up from others: the same as to invent it, unless it says otherwise ("takes").
+bool takes_met(const TechDef& d, uint64_t common, uint32_t special) {
+    return d.own_takes ? masks_met(d.take_masks, common, special) : masks_met(d.need_masks, common, special);
 }
 uint64_t held_mask(const uint8_t* t, int n) {
     uint64_t m = 0;
@@ -402,11 +407,13 @@ void Simulation::tech_year() {
                     }
                     continue;
                 }
-                if ((D.when & ~conds) != 0 || !needs_met(D, held, 0)) continue;
+                if ((D.when & ~conds) != 0) continue;
+                const bool may_take = takes_met(D, held, 0), may_invent = needs_met(D, held, 0);
+                if (!may_take && !may_invent) continue;
                 // Learned from neighbours who know it well...
                 float chance = 0;
-                if (here_mask >> s & 1) chance = D.spread * open;
-                else if (nbr_mask >> s & 1) chance = 0.5f * D.spread * open;
+                if (may_take && (here_mask >> s & 1)) chance = D.spread * open;
+                else if (may_take && (nbr_mask >> s & 1)) chance = 0.5f * D.spread * open;
                 if (chance > 0 && rng.uniform() < chance) {
                     t[s] = 50;
                     uint32_t from = c;
@@ -419,7 +426,7 @@ void Simulation::tech_year() {
                     continue;
                 }
                 // ...or worked out here, when the need is pressing (all the chances are drawn at once, below).
-                if ((D.invent & ~conds) != 0) continue;
+                if (!may_invent || (D.invent & ~conds) != 0) continue;
                 double pr = double(D.rate) * ep / 1000.0 * innov;
                 for (const auto& [cond, f] : D.boosts)
                     if (conds >> cond & 1) pr *= f;

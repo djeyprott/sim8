@@ -34,6 +34,7 @@ constexpr double kContactPeople = 30000.0;   // people in a stricken cell for it
 constexpr double kContactNear = 5000.0;      // ...to a neighbour of at least this many
 constexpr float kBusyRoad = 7500.0f;         // trade on a road (a year's value) that carries a sickness at the full rate
 constexpr double kPlagueFade = 80.0;         // years over which a plague's pandemic fades (to 1/e)
+constexpr double kCrowdMost = 9.0;           // a cell's weight in the birth of crowd diseases stops rising at 60,000 people
 }  // namespace
 
 void Simulation::epidemic_year(int32_t yr) {
@@ -70,7 +71,8 @@ void Simulation::epidemic_year(int32_t yr) {
             const uint32_t top = cell_top_[c] - 1;
             if (G.livelihood[top] == LV_FARMING) {
                 const int beasts = std::popcount(G.known[top] & stock);
-                if (p >= 10000.0f && beasts) crowd += wc[c] = float(double(p / 20000.0f) * (p / 20000.0f) * std::min(beasts, 4) / 4.0);
+                if (p >= 10000.0f && beasts)   // (rising with the crowding, up to the critical size of a town's hinterland)
+                    crowd += wc[c] = float(std::min(double(p / 20000.0f) * (p / 20000.0f), kCrowdMost) * std::min(beasts, 4) / 4.0);
             }
             if (state_.precip[c] < 500.0f && state_.temp[c] > 0.0f && state_.temp[c] < 22.0f && state_.cell_market[c] >= 0)
                 plague += wp[c] = p / 10000.0f;

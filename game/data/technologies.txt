@@ -6,6 +6,7 @@
 #   held     common         population groups carry it (hard to lose)
 #            priests|scribes organizations carry it (specialist knowledge, lost when they go)
 #   needs    a b | c        prerequisites: AND within a group, OR between groups ("copper tin | trade")
+#   takes    a b | c        prerequisites to take it up from others, where they differ ("takes" alone: none)
 #   when     cond ...       conditions that must hold to invent it, take it up or keep practising it
 #   invent   cond ...       further conditions needed only to work it out in the first place
 #   boost    cond factor    the odds of inventing it multiply by factor while cond holds (need and stimulus)
@@ -176,13 +177,16 @@ name ironworking
 category materials
 held common
 needs copper
-when producers iron forest
-invent state
+takes
+when producers
+invent state iron forest
 boost town 2
-rate 7e-8
+rate 4e-8
+spread 0.03
 minpop 3000
 effect war 0.3
-effect farm 0.05
+effect farm 0.15
+effect farm 0.6 forest
 major
 
 tech steel

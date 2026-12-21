@@ -598,6 +598,8 @@ void Simulation::population_year() {
     cell_v_.assign(n, 0.0f);
     cell_pfor_.assign(n, 0.0f);
     cell_pfarm_.assign(n, 0.0f);
+    cell_firon_.assign(n, 0.0f);   // the farmers' skill with iron, weighted by their numbers (summed, then divided)
+    const int iron_slot = techs().iron >= 0 ? techs()[size_t(techs().iron)].slot : -1;
     for (size_t g = 0; g < slots; ++g) {
         const float p = G.pop[g];
         if (p <= 0) continue;
@@ -605,6 +607,7 @@ void Simulation::population_year() {
         if (G.livelihood[g] == LV_FARMING && farm_cap_[g] > 0) {
             cell_u_[c] += p / farm_cap_[g];
             cell_pfarm_[c] += p;
+            if (iron_slot >= 0) cell_firon_[c] += p * float(G.tech[g * kMaxCommonTech + size_t(iron_slot)]) / 255.0f;
         } else if (G.livelihood[g] != LV_HERDING || herd_cap_[g] <= 0) {
             cell_pfor_[c] += p;
         }
@@ -622,8 +625,15 @@ void Simulation::population_year() {
         float muster = level >= 3 ? float(P.field_state) : level >= 2 ? 0.5f * float(P.field_state) : level >= 1 ? 2.0f : 1.0f;
         if (c < state_.cell_market.size() && state_.cell_market[c] >= 0) muster *= 1.5f;   // (a market to sell to)
         const float pressure = std::min(cell_u_[c], 1.0f);
+        // How far the land can be worked: with iron (axes for the woods and the heavy soils, ploughshares, spades
+        // for drains and terraces) farmers pressed for land go on past the best of the bronze-age field.
+        const float most = 1.0f + float(P.field_iron) * cell_firon_[c] / cell_pfarm_[c];
+        if (fl > most) {   // (the skill was lost: the works fall back as abandoned land does)
+            fl = std::max(most, fl * (1.0f - float(P.field_decay)));
+            continue;
+        }
         // (Slow at first, then faster: methods that work spread from field to field and village to village.)
-        fl = std::min(1.0f, fl + float(P.field_rate) * muster * pressure * (float(P.field_seed) + fl) * (1.0f - fl));
+        fl = std::min(most, fl + float(P.field_rate) * muster * pressure * (float(P.field_seed) + fl) * (most - fl) / most);
     }
     auto pasture_left = [&](uint32_t c) { return 1.0f - 0.8f * std::min(cell_u_[c], 1.0f); };
     for (size_t g = 0; g < slots; ++g) {

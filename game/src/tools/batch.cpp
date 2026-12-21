@@ -141,6 +141,15 @@ int main(int argc, char** argv) {
     struct Sample { int64_t year; double share[TR_COUNT]; };
     std::vector<std::vector<Sample>> trends(seeds);
     std::vector<double> fifth_state(seeds, 1e9), early_states_circ(seeds, -1);
+    // Each run's own iron age: iron's date is chance (the design leaves technology free to come early or late), and
+    // the iron age brings more farmers, denser crowds and their diseases, and more states with it. So what history
+    // shows of the world before iron (regional epidemics, writing in a few realms) is checked before that run's iron
+    // age begins: the first century in which a tenth of the world's people know iron, or 1000 BCE if that is earlier.
+    auto before_iron = [&](int k) {
+        for (const Sample& smp : trends[k])
+            if (smp.share[TR_IRON] >= 0.10) return std::min<int64_t>(smp.year, 1 - 1000);
+        return int64_t(1 - 1000);
+    };
     std::atomic<int> next{0}, done{0};
     std::mutex print_mu;
     auto worker = [&] {
@@ -536,7 +545,9 @@ int main(int argc, char** argv) {
                             for (const Disease& d : st.diseases) dead += d.dead;
                             // The worst wave as a share of the world's people when it began (the next row's count).
                             double ws = 0;
+                            const int64_t cut = before_iron(k);
                             for (const Outbreak& o : st.outbreaks) {
+                                if (o.started >= cut) continue;   // (before this run's iron age: see before_iron)
                                 double world = 0;
                                 for (const Row& r : rows[k])
                                     if (r.year >= o.started) { world = r.stats.world; break; }
@@ -1193,7 +1204,7 @@ int main(int argc, char** argv) {
                 check(quantile(worst_wave, 0.25) >= 1e5, "a great epidemic (a hundred thousand dead or more), in at least three runs of four",
                       quantile(worst_wave, 0.25));
                 check(quantile(worst_wave_share, 0.5) <= 0.03 && quantile(worst_wave_share, 1) <= 0.06,
-                      "epidemics stay regional before 1000 BCE: the worst wave kills at most 3% of the world (median run), 6% in any",
+                      "epidemics stay regional before the iron age (or 1000 BCE): the worst wave kills at most 3% of the world (median run), 6% in any",
                       quantile(worst_wave_share, 0.5));
                 check(quantile(endemic_share, 0.25) >= 0.1,
                       "crowd diseases are endemic where many of the people of kingdoms and states live (10%+), in at least three runs of four",
@@ -1271,12 +1282,33 @@ int main(int argc, char** argv) {
         // How widely each is known, not who was first. Rough bands: in the real world metals and writing stayed regional
         // for millennia, spreading a few km a year (copper from the Balkans and Anatolia to Britain in some 2,500 years).
         if (years >= 9000) {
-            const double cu = quantile(shares_at(TR_COPPER, 3000), 0.5), br = quantile(shares_at(TR_BRONZE, 1500), 0.5),
-                         wr = quantile(shares_at(TR_WRITING, 1000), 0.5), fe = quantile(shares_at(TR_IRON, 1000), 0.5);
+            const double cu = quantile(shares_at(TR_COPPER, 3000), 0.5), br = quantile(shares_at(TR_BRONZE, 1500), 0.5);
             check(cu >= 0.05 && cu <= 0.50, "copper is known to 5-50% of people in 3000 BCE (median)", cu);
             check(br >= 0.05 && br <= 0.50, "bronze is known to 5-50% of people in 1500 BCE (median)", br);
-            check(wr >= 0.05 && wr <= 0.40, "5-40% of people live in realms that write in 1000 BCE (median)", wr);
-            check(fe >= 0.01 && fe <= 0.30, "iron is known to 1-30% of people in 1000 BCE (median)", fe);
+            // Writing, as the iron age begins in each run (see before_iron).
+            std::vector<double> wr_at, fe_half;
+            for (int k = 0; k < seeds; ++k) {
+                const int64_t cut = before_iron(k);
+                double x = 0;
+                for (const Sample& smp : trends[k])
+                    if (smp.year <= cut) x = smp.share[TR_WRITING];
+                wr_at.push_back(x);
+                // Iron: years from its first invention until half the world's people know it (real: from about 1200 BCE
+                // to about 600 BCE across Eurasia and Africa). A run that invents it but never gets there counts as slow.
+                if (first_iron[k] < 1e8) {
+                    double half = 1e9;
+                    for (const Sample& smp : trends[k])
+                        if (smp.share[TR_IRON] >= 0.5) { half = double(smp.year); break; }
+                    fe_half.push_back(half - first_iron[k]);
+                }
+            }
+            const double wr = quantile(wr_at, 0.5);
+            check(wr >= 0.05 && wr <= 0.40, "5-40% of people live in realms that write as the iron age begins (or 1000 BCE) (median)", wr);
+            const double fe = fe_half.empty() ? 1e9 : quantile(fe_half, 0.5);
+            std::printf("       iron: years from its first invention to half the world's people, by run with iron:");
+            for (double x : fe_half) std::printf(x < 1e8 ? " %.0f" : " never", x);
+            std::printf("\n");
+            check(fe >= 200 && fe <= 1000, "iron spreads over centuries: half the world's people know it 200-1000 years after its invention (median)", fe);
         }
         // (Invention is chance: about one run in eight goes without writing by 1000 BCE, so one miss in four is allowed.)
         check(quantile(writing_indep, 0.25) >= 1 && quantile(writing_indep, 0.5) <= 6,

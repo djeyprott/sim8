@@ -2473,6 +2473,37 @@ In seed 7 at 1 CE about 2,100 cells carry a road better than 0.3, 1,500 of them 
 
 **What is left.** About a third of a late year is population and farming capacity (every cell’s crops and herds worked out anew each year), a fifth is wars and trade (mostly the armies’ march search), then climate, technology and culture. Further speed there would need caching that changes results, such as working out farming capacity only when the climate has moved enough.
 
+## The iron age: iron for all, deeper fields, fewer new diseases
+
+**Why.** At 1 CE the world held 58 million people against history’s 170–300 million, though 1000 BCE was right at about 50 million. Probes from a 1000 BCE save (seed 7) showed why. Farmers were already at their land’s limit (half of them at 90–110% of what it fed), with two-thirds of them on fully improved fields and almost no farmable land left empty. Nothing raised that limit after 1000 BCE. Iron, which in history did, was known to only a quarter of farmers by 1 CE: it was kept only where ore and forest lay together, and learned only by those who knew copper. It also gave almost nothing to farming. When the limit was raised in tests, a second brake showed. New crowd diseases were born at a rate rising with the square of each cell’s people, so denser farmland bred one every twenty years or so, each sweeping much of Eurasia as virgin soil.
+
+**What changed.**
+
+- **Taking up a technology** (tech.cpp, technology.cpp): a new `takes` line gives the prerequisites for learning a technology from others where they differ from those for inventing it (`takes` alone: none).
+- **Iron** (technologies.txt). It is invented as before, by a state’s people that know copper and have iron ore and forest (`invent state iron forest`), at `rate` 4e-8 (was 7e-8). It is learned and kept by any farming or herding people (`when producers`, `takes`), since smiths worked traded blooms and bog or laterite ore, and charcoal travelled. It spreads at 0.03 a year from a neighbour who knows it (was 0.05). In the fields it gives +15% everywhere and +60% more on forested land (axes for the woods, ploughshares for heavy soils). It was +5%.
+- **Iron-age fields** (population.cpp). Fields could be improved up to the best of the bronze age (level 1, 1.6 times new land). Now, where the farmers know iron, they can go on to level 1 + `field_iron` (2.0) × their skill with iron, three times the old best: manuring, short fallow, drains, terraced valleys. They do so under the same pressure and muster as before, so fastest under states. Where the skill is lost, the extra falls back as abandoned land does.
+- **New crowd diseases** (epidemics.cpp): a cell’s weight in their birth still rises with the square of its people, but stops rising at 60,000 people (`kCrowdMost` 9). Earlier ages are unaffected; the iron age’s great cells no longer breed a new plague every generation.
+
+**Iron’s date is chance, and the checks follow it.** Whether a run invents iron at 2400 BCE or after 1000 BCE is luck: near-identical invention dates came out of rates from 3e-8 to 7e-8. When it comes early the whole iron age comes early, with more people, denser crowds and their diseases, and more states and writing. With the user’s agreement (technology may come early or late), three checks that assumed iron at about 1200 BCE now measure each run from its own iron age, the first century in which a tenth of the world’s people know iron, or 1000 BCE if that is earlier.
+
+- Iron spreads over centuries: half the world’s people know it 200–1000 years after its invention (real: about 600, from Anatolia around 1200 BCE). It replaces “iron is known to 1–30% of people in 1000 BCE”.
+- Epidemics stay regional before the iron age: the worst wave kills at most 3% of the world in the median run, 6% in any.
+- 5–40% of people live in realms that write as the iron age begins.
+
+**Results (8 seeds).** All 82 checks pass.
+
+|  | before | now |
+| --- | --- | --- |
+| world at 1 CE | 58M | 99M (92–130M) |
+| world at 1000 BCE | 45M | 88M (44–116M) |
+| iron known at 1 CE | 18% | 91% |
+| iron: invention to half the world | (never) | 250–635 years (median 406) |
+| under states at 1 CE | 28% | 44% |
+| largest realm at 1 CE | 2.6M km² | 2.5M km² (1.7–5.2M) |
+| worst wave before the iron age | — | 1.1% of the world (median run) |
+
+**Still to do.** The world now booms with the iron age and then levels off at about 100 million: deaths from epidemics grow with the crowds that iron feeds. History’s 170–300 million at 1 CE needs either fewer deaths from waves among peoples who have long lived with crowd diseases, or more of the world’s land farmed (the tropics and the steppe edges).
+
 Save version 27.
 
 Save version 26.

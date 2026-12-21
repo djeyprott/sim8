@@ -46,7 +46,7 @@ int TechTable::find(const std::string& key) const {
 }
 
 void TechTable::parse(const std::string& text) {
-    struct Pending { size_t tech; std::string needs; int line; };
+    struct Pending { size_t tech; std::string needs; int line; bool takes = false; };
     std::vector<Pending> pending;
     std::istringstream in(text);
     std::string line;
@@ -85,6 +85,10 @@ void TechTable::parse(const std::string& text) {
             else if (rest == "scribes") d.holder = TH_SCRIBES;
             else fail("unknown holder " + rest);
         } else if (key == "needs") pending.push_back({defs_.size() - 1, rest, ln});
+        else if (key == "takes") {
+            pending.push_back({defs_.size() - 1, rest, ln, true});
+            d.own_takes = true;
+        }
         else if (key == "when" || key == "invent") {
             std::string c;
             while (rs >> c) {
@@ -130,7 +134,7 @@ void TechTable::parse(const std::string& text) {
         std::vector<int> group;
         std::string w;
         auto flush = [&] {
-            if (!group.empty()) defs_[p.tech].needs.push_back(group);
+            if (!group.empty()) (p.takes ? defs_[p.tech].takes : defs_[p.tech].needs).push_back(group);
             group.clear();
         };
         while (ns >> w) {
@@ -151,16 +155,21 @@ void TechTable::parse(const std::string& text) {
             special_.push_back(int(i));
         }
     }
-    for (TechDef& d : defs_)
-        for (const auto& all : d.needs) {
-            uint64_t cm = 0;
-            uint32_t sm = 0;
-            for (int id : all) {
-                if (defs_[size_t(id)].holder == TH_COMMON) cm |= 1ull << defs_[size_t(id)].slot;
-                else sm |= 1u << defs_[size_t(id)].slot;
+    for (TechDef& d : defs_) {
+        auto masks = [&](const std::vector<std::vector<int>>& alts, std::vector<std::pair<uint64_t, uint32_t>>& out) {
+            for (const auto& all : alts) {
+                uint64_t cm = 0;
+                uint32_t sm = 0;
+                for (int id : all) {
+                    if (defs_[size_t(id)].holder == TH_COMMON) cm |= 1ull << defs_[size_t(id)].slot;
+                    else sm |= 1u << defs_[size_t(id)].slot;
+                }
+                out.push_back({cm, sm});
             }
-            d.need_masks.push_back({cm, sm});
-        }
+        };
+        masks(d.needs, d.need_masks);
+        masks(d.takes, d.take_masks);
+    }
     if (common_.size() > size_t(kMaxCommonTech)) throw std::runtime_error("technologies.txt: too many common techs");
     if (special_.size() > size_t(kMaxSpecialTech)) throw std::runtime_error("technologies.txt: too many specialist techs");
     writing = find("writing");
