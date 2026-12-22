@@ -464,16 +464,7 @@ uint32_t Simulation::new_polity(uint32_t culture, uint32_t settlement, uint32_t 
         u -= w[k];
         po.law = uint8_t(k);
     }
-    // A breakaway or successor carries off part of the old army and stores.
-    if (parent1 && !(state_.polities[parent1 - 1].flags & PF_ENDED) && route == 2) {
-        Polity& old = state_.polities[parent1 - 1];
-        po.army = 0.3f * old.army;
-        po.treasury = 0.2f * std::max(old.treasury, 0.0f);
-        old.army -= po.army;
-        old.treasury -= po.treasury;
-    } else if (parent1 && route == 3) {
-        po.army = 0.2f * state_.polities[parent1 - 1].army;
-    }
+    // (A breakaway's men and stores are what its people and its leader's followers bring: its makers count them.)
     state_.polities.push_back(po);
     state_.cell_owner[po.capital_cell] = id + 1;   // it holds its capital from the start
     state_.cell_control[po.capital_cell] = 1.0f;
@@ -559,6 +550,7 @@ void Simulation::end_polity(uint32_t p, uint32_t conqueror1, std::vector<CauseLi
     // Successors: big towns it held may carry on as polities of their own.
     const uint32_t capital = po.capital, ruling = po.culture;
     const uint8_t level = po.level;
+    const float stores = std::max(po.treasury, 0.0f), all = std::max(po.pop, 1.0f);   // (new realms move the polity list)
     if (!conqueror1 && level >= 2) {
         const int32_t yr = int32_t(year());
         for (uint32_t s = 0; s < state_.settlements.size(); ++s) {
@@ -576,7 +568,25 @@ void Simulation::end_polity(uint32_t p, uint32_t conqueror1, std::vector<CauseLi
                                         : new_figure(cu, 0, yr - 25 - int32_t(rng.below(20)), 0, 0, 0, 0);
             state_.figures[leader].role = FR_NONE;
             if (state_.governors.size() > s) state_.governors[s] = 0;
-            new_polity(cu, s, leader, p + 1, 3, {{ev, 1.0f}}, uint8_t(std::max(1, level - 1)));
+            // It keeps the troops quartered in its province (or its town), the men its lands raise and its governor's own
+            // retainers, and its share of the stores.
+            const uint32_t k = province_at(p, s);
+            const float people = k ? province_people(k - 1) : st.pop;
+            float men = garrison(p, people), chest = stores * std::min(people / all, 1.0f);
+            if (k) {
+                const Province& pk = state_.provinces[k - 1];
+                men += pk.levy;
+                chest += std::max(pk.purse, 0.0f);
+            }
+            const uint32_t gorg = state_.figures[leader].org;
+            if (gov_ok && gorg && state_.orgs[gorg - 1].ended == kAlive && state_.orgs[gorg - 1].kind == OK_HOUSEHOLD) {
+                men += state_.orgs[gorg - 1].men;
+                chest += std::max(state_.orgs[gorg - 1].wealth, 0.0f);
+                state_.orgs[gorg - 1].men = state_.orgs[gorg - 1].wealth = 0;
+            }
+            const uint32_t sp = new_polity(cu, s, leader, p + 1, 3, {{ev, 1.0f}}, uint8_t(std::max(1, level - 1)));
+            state_.polities[sp].army = men;
+            state_.polities[sp].treasury = chest;
         }
     }
     // Its land is free until someone else's control reaches it.
@@ -1107,6 +1117,7 @@ void Simulation::economy_year(int32_t yr) {
     std::vector<float> income(np, 0.0f), slaves(np, 0.0f), prov_rev(state_.provinces.size(), 0.0f);
     std::vector<float> cell_rev(state_.fees.empty() ? 0 : w.n, 0.0f);   // (what each fee's land pays: feudal.cpp)
     std::vector<float> church(np, 0.0f);   // what the temples' lands pay them (faith.cpp)
+    std::unordered_map<uint64_t, std::pair<float, float>> faithful;   // polity << 32 | religion + 1: what its followers pay, and how many
     for (uint32_t c = 0; c < w.n; ++c) {
         const uint32_t o = state_.cell_owner[c];
         if (!o || cell_tilled_[c] <= 0) continue;
@@ -1128,6 +1139,11 @@ void Simulation::economy_year(int32_t yr) {
         if (c < state_.cell_province.size() && state_.cell_province[c])   // (what each province pays: provinces.cpp)
             prov_rev[state_.cell_province[c] - 1] += cell_tilled_[c] * float(P.income_rate) * tier + sl + sd;
         if (!cell_rev.empty()) cell_rev[c] = cell_tilled_[c] * float(P.income_rate) * tier + sl + sd;
+        if (cell_top_[c]) {   // (who the land's people pray with: their priests' tithes, below)
+            auto& fr = faithful[uint64_t(o - 1) << 32 | (state_.groups.faith[cell_top_[c] - 1] + 1)];
+            fr.first += cell_tilled_[c] * float(P.income_rate) * tier;
+            fr.second += c < cell_people_.size() ? cell_people_[c] : 0.0f;
+        }
     }
     for (uint32_t p = 0; p < np; ++p) income[p] += slaves[p];
     // The temples' lands pay the priesthood of the realm's faith, not the crown.
@@ -1136,17 +1152,36 @@ void Simulation::economy_year(int32_t yr) {
         if (og.kind == OK_PRIESTHOOD && og.ended == kAlive && og.polity && og.polity <= np && church[og.polity - 1] > 0 &&
             og.polity - 1 < state_.polity_faith.size() && og.religion == state_.polity_faith[og.polity - 1]) {
             og.wealth += church[og.polity - 1];
+            og.earned += church[og.polity - 1];
             income[og.polity - 1] -= church[og.polity - 1];
             church[og.polity - 1] = 0;
         }
     state_.slave_income.assign(np, 0.0f);
     for (uint32_t p = 0; p < np; ++p) state_.slave_income[p] = slaves[p] * state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));
     for (uint32_t p = 0; p < np; ++p) income[p] *= state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));   // harder taxes, more taken
+    // Tithes: the faithful give their priests a share of what they would give the crown (the more devout, the more), and
+    // the crown takes that much less; a priesthood out of favour collects it from fewer. The priests are as many as their
+    // flock can keep.
+    for (const uint32_t og_k : living_orgs())
+        if (Organization& og = state_.orgs[og_k]; og.kind == OK_PRIESTHOOD && og.ended == kAlive && og.polity && og.polity <= np) {
+            const uint32_t p = og.polity - 1;
+            if (state_.polities[p].flags & PF_ENDED) continue;
+            const auto it = faithful.find(uint64_t(p) << 32 | og.religion);
+            if (it == faithful.end()) continue;
+            const float dev = 1.0f + state_.culture_traits[size_t(state_.polities[p].culture) * kTraits + T_RELIGIOSITY];
+            const float tithe = std::min(float(P.tithe) * dev * (og.status == OS_SANCTIONED ? 1.0f : 0.3f) * it->second.first *
+                                             state_.polities[p].tax, 0.5f * std::max(income[p], 0.0f));
+            income[p] -= tithe;
+            og.wealth += tithe;
+            og.earned += tithe;
+            og.members = float(P.priests) * dev * it->second.second;
+        }
     // The holders of provinces keep part of what their land pays, by their tenure; those who hold for service or by
     // birth raise men with it, who march for the king as far as their lords are loyal (provinces.cpp).
     // Knights keep half of what their fees pay, and raise men with it for their lord (feudal.cpp): it comes out of what the
     // fee's land pays its province (or the crown, in its domain). Lords at private war send the king no one.
     levies_.assign(np, 0.0f);
+    court_pay_.assign(np, 0.0f);
     std::vector<float> to_knights(state_.provinces.size(), 0.0f);
     for (Province& pr : state_.provinces) pr.knights = 0;
     for (Fee& fe : state_.fees) {
@@ -1174,6 +1209,13 @@ void Simulation::economy_year(int32_t yr) {
         pr.purse = 0.95f * pr.purse + (pr.tenure == TEN_APPOINTED ? 0.1f : 0.4f) * pr.kept;
         if (!pr.war) levies_[p] += pr.levy * std::clamp((pr.loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
     }
+    // The armed retainers of the realm's great houses and governors march with the king as far as they are loyal
+    // (court.cpp: org_means). (A warrior band's men are the crown's own; temple guards, a sect's and a merchant house's
+    // stay to guard their own; a company is hired, a tribe follows its confederation.)
+    for (const uint32_t og_k : living_orgs())
+        if (const Organization& og = state_.orgs[og_k]; og.ended == kAlive && og.polity && og.polity <= np && og.men > 0 &&
+                                                         (og.kind == OK_NOBLE_HOUSE || og.kind == OK_HOUSEHOLD))
+            levies_[og.polity - 1] += og.men * std::clamp((og.loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
     income_ = income;
     // Hunger in the land this year costs a ruler (unless they feed the hungry).
     std::vector<uint32_t> famine(np, 0);
@@ -1210,6 +1252,7 @@ void Simulation::economy_year(int32_t yr) {
             const float target = income[p] * (0.35f + 0.25f * t[T_MARTIAL]) + tribute_in[p] * 0.3f + levies_[p];
             po.army += 0.15f * (target - po.army);
             po.army = std::max(po.army, 0.0f);
+            court_pay_[p] = 0.1f * po.level * std::max(income[p], 0.0f);   // offices, stipends and gifts (shared out: org_means)
             po.treasury += in - std::max(0.0f, po.army - levies_[p]) - 0.1f * po.level * income[p];   // (the lords pay their own men)
         }
         po.treasury = std::min(po.treasury, 5.0f * std::max(income[p], 1.0f) + 2.0f * tribute_in[p]);
@@ -1219,11 +1262,13 @@ void Simulation::economy_year(int32_t yr) {
             e.year = yr;
             e.type = EV_FISCAL_CRISIS;
             e.culture2 = p;
-            e.amount = po.army * 0.35f;
+            // (as many paid men as it owes a year's pay to: a warrior costs a person-year of food)
+            const float unpaid = std::min(std::max(0.0f, po.army - levies_[p]), -po.treasury);
+            e.amount = unpaid;
             const uint32_t ev = log_event(e, legitimacy_causes(p));
-            realm_shift(p, RF_ARMY, -0.35f * po.army, ev);
+            realm_shift(p, RF_ARMY, -unpaid, ev);
             realm_shift(p, RF_TREASURY, -std::min(po.treasury, 0.0f) - std::max(po.treasury, 0.0f), ev);
-            po.army *= 0.65f;
+            po.army -= unpaid;
             po.treasury = 0;
             po.legitimacy -= 0.06f;
             add_legitimacy_cause(p, ev, 0.06f);
@@ -1318,7 +1363,7 @@ void Simulation::economy_year(int32_t yr) {
             }
         }
         const float admin = po.ruler ? float(state_.figures[po.ruler - 1].talent[TL_ADMIN]) : 40.0f;
-        po.reach = kLevelReach[po.level] * (0.7f + 0.6f * po.legitimacy) * (0.85f + admin / 300.0f) *
+        po.reach = (po.level >= 3 ? float(pol_.state_reach) : kLevelReach[po.level]) * (0.7f + 0.6f * po.legitimacy) * (0.85f + admin / 300.0f) *
                    (1.0f + 0.4f * po.admin + 0.2f * polity_mod(p, TE_ADMIN)) * (1.0f + polity_mod(p, TE_REACH));
         if (po.flags & PF_NOMAD)   // the clans range widely over open grazing, and more of them follow a rich leader
             po.reach *= 3.0f * (1.0f + 0.1f * std::clamp(po.treasury / (income[p] + 50.0f), 0.0f, 3.0f));
@@ -1611,6 +1656,13 @@ void Simulation::succession(uint32_t p, uint32_t cause) {
             og.grievance = ev;
             if (og.leader && alive(F[og.leader - 1])) relate(og.leader - 1, winner, -40.0f, ev);
         }
+        // The men on the losing side: its backers' retainers and fiefs' levies, and the troops its warrior bands command.
+        float loser_men = 0, loser_in_army = 0;
+        for (uint32_t o : rival_wins ? for_h : for_r) {
+            const auto [all, in] = org_force(o);
+            loser_men += all;
+            loser_in_army += in;
+        }
         // An even fight is a civil war: the loser raises his banner in a province town and marches on the capital.
         // (With no town to hold, it is fought out at court.) A weaker loser may simply carry off part of the land.
         const bool civil_war = po.level >= 2 && loser != UINT32_MAX && lost >= 0.35f * won;
@@ -1624,13 +1676,15 @@ void Simulation::succession(uint32_t p, uint32_t cause) {
             c.culture2 = p;
             c.cell = winner;
             c.cell2 = loser;
-            c.amount = rising ? 0.0f : 0.15f * po.army;
+            // (Fought out at court and in the streets: the beaten side's men are cut down or scattered.)
+            const float fallen = rising ? 0.0f : std::min(float(pol_.civil_war_toll) * loser_in_army, po.army);
+            c.amount = fallen;
             c.flags = rising ? 2 : 0;
             cw_ev = log_event(c, {{ev, 1.0f}});
             Polity& pw = state_.polities[p];
             if (!rising) {
-                realm_shift(p, RF_ARMY, -0.2f * pw.army, cw_ev);
-                pw.army *= 0.8f;
+                realm_shift(p, RF_ARMY, -fallen, cw_ev);
+                pw.army -= fallen;
             }
             realm_shift(p, RF_ELITES, -0.3f * pw.elites, cw_ev);
             pw.elites *= 0.7f;
@@ -1654,7 +1708,11 @@ void Simulation::succession(uint32_t p, uint32_t cause) {
                     F[loser].org = 0;
                     const uint32_t cu = po.culture;
                     const uint8_t lvl = uint8_t(std::max(1, po.level - 1));
+                    // He takes the troops quartered in his town's province and his backers' men.
+                    const uint32_t bk = province_at(p, best);
+                    const float here = garrison(p, bk ? province_people(bk - 1) : state_.settlements[best].pop);
                     const uint32_t np = new_polity(cu, best, loser, p + 1, 2, {{bev, 1.0f}}, lvl);
+                    carry_off(p, np, here + loser_men, here + loser_in_army, 0.0f, bev);
                     // The losing side's organizations follow their claimant.
                     for (uint32_t o : rival_wins ? for_h : for_r) {
                         Organization& og = state_.orgs[o];
@@ -1664,16 +1722,7 @@ void Simulation::succession(uint32_t p, uint32_t cause) {
                         }
                     }
                     if (rising) {
-                        // His backers' share of the army goes with him; then the war for the throne.
-                        Polity& old = state_.polities[p];
-                        Polity& reb = state_.polities[np];
-                        const float share = std::clamp(lost / std::max(won + lost, 0.01f), 0.3f, 0.6f);
-                        const float go = std::max(0.0f, share * (old.army + reb.army) - reb.army);
-                        const float moved = std::min(go, old.army);
-                        old.army -= moved;
-                        reb.army += moved;
-                        realm_shift(p, RF_ARMY, -moved, bev);
-                        rebellion_war(p, np, true, bev, yr);
+                        rebellion_war(p, np, true, bev, yr);   // the war for the throne
                     } else if (crown_fights(p, np, rng.uniform())) {
                         rebellion_war(p, np, false, bev, yr);
                     }
@@ -2021,9 +2070,12 @@ void Simulation::unrest_year(int32_t yr) {
                     found_org(OK_HOUSEHOLD, p + 1, gov.culture, gf, s + 1, 0, {});
                 }
                 if (gov.org && gov.pers[P_GREED] > 40) {
-                    const float take = 0.02f * std::max(state_.polities[p].treasury, 0.0f);
+                    // A greedy one skims what his province sends the crown (the greedier, the more).
+                    const float take = std::min(float(pol_.skim) * float(gov.pers[P_GREED] - 40) / 60.0f * std::max(pr.revenue - pr.kept, 0.0f),
+                                                std::max(state_.polities[p].treasury, 0.0f));
                     state_.polities[p].treasury -= take;
                     state_.orgs[gov.org - 1].wealth += take;
+                    state_.orgs[gov.org - 1].earned += take;
                 }
                 const float ctl = state_.cell_control[st.cell];
                 if (ctl >= kCoreControl) continue;   // (the heartland's towns do not break away)
@@ -2036,6 +2088,19 @@ void Simulation::unrest_year(int32_t yr) {
                                       std::clamp(st.pop / 2000.0, 0.3, 3.0) * (1.0 + 2.0 * gov.frustration) * (1.0 + spite) *
                                       (gov.org ? 1.5 : 1.0) * (1.0 - 0.5 * gov.fear) * tenure * (1.6 - pk.loyalty);
                 if (rng.uniform() >= chance) continue;
+                // He weighs the men who would follow him (the troops in his province, its levy, his family's retainers)
+                // against the host the crown could send after him, and rises only with a fair chance of holding out.
+                {
+                    const float here = garrison(p, province_people(k));
+                    float his = here + pk.levy, in_army = here + pk.levy * std::clamp((pk.loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
+                    const uint32_t follow = pk.house ? pk.house : (gov.org && state_.orgs[gov.org - 1].kind == OK_HOUSEHOLD ? gov.org : 0);
+                    if (follow && state_.orgs[follow - 1].ended == kAlive) {
+                        his += state_.orgs[follow - 1].men;
+                        in_army += state_.orgs[follow - 1].men * std::clamp((state_.orgs[follow - 1].loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
+                    }
+                    const float crown = std::max(state_.polities[p].army - in_army, 1.0f);
+                    if (rng.uniform() >= std::min(1.0, pol_.rising_odds * double(his) / double(crown))) continue;
+                }
                 if (province_breaks_away(k, 0, yr)) break;   // one a year
             }
         }
@@ -2088,14 +2153,16 @@ void Simulation::unrest_year(int32_t yr) {
                     // Strong enough, they march on the capital to overthrow the ruler; otherwise the ruler comes for them.
                     const bool throne = rebels >= 1.0f * state_.polities[p].army;
                     rebellion_war(p, np, throne, ev, yr);
-                } else if (win) {
-                    realm_shift(p, RF_ARMY, -0.3f * pp.army, ev);
+                } else if (win) {   // (the troops sent against them are cut down)
+                    const float lost = std::min(e.amount, pp.army);
+                    realm_shift(p, RF_ARMY, -lost, ev);
                     pp.legitimacy = std::max(0.0f, pp.legitimacy - 0.15f);
-                    pp.army *= 0.7f;
+                    pp.army -= lost;
                     add_legitimacy_cause(p, ev, 0.15f);
-                } else {
-                    realm_shift(p, RF_ARMY, -0.05f * pp.army, ev);
-                    pp.army *= 0.95f;
+                } else {   // (and those who put them down lose men too, fewer than the rebels)
+                    const float lost = std::min(float(pol_.revolt_toll) * e.amount, pp.army);
+                    realm_shift(p, RF_ARMY, -lost, ev);
+                    pp.army -= lost;
                 }
             }
         }

@@ -21,11 +21,11 @@ constexpr double kReachKm = 1500.0;     // how far a company will march for a co
 constexpr double kRecruitKm = 1200.0;   // how far a realm sends to raise one among a warlike people
 }  // namespace
 
-uint32_t Simulation::found_company(uint32_t culture, uint32_t captain, float men, uint32_t cell, std::vector<CauseLink> causes) {
+uint32_t Simulation::found_company(uint32_t culture, uint32_t captain, float men, float chest, uint32_t cell, std::vector<CauseLink> causes) {
     const uint32_t o = found_org(OK_MERCENARIES, 0, culture, captain, 0, 0, std::move(causes));
     Organization& og = state_.orgs[o];
-    og.members = men;
-    og.wealth = 0.2f * men;
+    og.members = og.men = men;
+    og.wealth = chest;   // (what they carry: a beaten army's war chest; a new company lives on its advance)
     Figure& f = state_.figures[captain];
     f.talent[TL_WAR] = uint8_t(std::min(255, f.talent[TL_WAR] + 40));
     f.role = FR_WAR_LEADER;
@@ -63,8 +63,14 @@ void Simulation::merc_release(uint32_t wi, uint8_t result) {
         if (c.war != wi + 1) continue;
         // The winners' companies share the spoils.
         const bool won = (c.side == 0 && (result == WR_TRIBUTE || result == WR_CONQUERED)) || (c.side == 1 && result == WR_FAILED);
-        if (won) state_.orgs[c.org].wealth += 0.3f * c.men;
-        state_.orgs[c.org].members = c.men;
+        if (won) {   // (out of the beaten side's treasury, as far as it goes)
+            Polity& L = state_.polities[W.side[1 - c.side]];
+            const float spoils = std::min(0.3f * c.men, std::max(L.treasury, 0.0f));
+            L.treasury -= spoils;
+            state_.orgs[c.org].wealth += spoils;
+            state_.orgs[c.org].earned += spoils;
+        }
+        state_.orgs[c.org].members = state_.orgs[c.org].men = c.men;
         c.cell = W.cell[c.side];
         c.employer = c.war = 0;
         c.share = 0;
@@ -92,11 +98,12 @@ void Simulation::merc_month(uint32_t wi, int month, int32_t yr) {
         if (P.treasury >= monthly) {
             P.treasury -= monthly;
             og.wealth += monthly;
+            og.earned += monthly;
             c.unpaid = 0;
         } else {
             c.unpaid = uint8_t(std::min(255, c.unpaid + 1));
         }
-        og.members = c.men;
+        og.members = og.men = c.men;
         if (c.unpaid < 2) continue;
         Rng rng(state_.seed, SYS_MERCS, uint64_t(k) * 4 + 3, uint64_t(yr - kStartYear) * 12 + uint64_t(month));
         if (rng.uniform() >= 0.4) continue;
@@ -201,7 +208,7 @@ void Simulation::mercs_year(int32_t yr) {
             dissolve_org(c.org, 0);
             continue;
         }
-        og.members = c.men;
+        og.members = og.men = c.men;
     }
     if (!ravage.empty()) {
         std::vector<float> dead(ravage.size(), 0.0f), taken(ravage.size(), 0.0f);
@@ -284,10 +291,13 @@ void Simulation::mercs_year(int32_t yr) {
                         const uint32_t g = cell_top_[at] - 1;
                         const float men = std::min({0.08f * G.pop[g], 4000.0f, afford / kMercPay});
                         if (men >= 300.0f) {
+                            // (each man brings his share of his people's stores)
+                            const float kit = G.stores[g] * men / std::max(G.pop[g], 1.0f);
+                            G.stores[g] -= kit;
                             G.pop[g] -= men;
                             const uint32_t cu = G.culture[g];
                             const uint32_t cap = new_figure(cu, 0, yr - 25 - int32_t(rng.below(15)), 0, 0, 0, 0);
-                            best = found_company(cu, cap, men, at, {{W2.declared, 0.5f}});
+                            best = found_company(cu, cap, men, kit, at, {{W2.declared, 0.5f}});
                         }
                     }
                 }

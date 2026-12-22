@@ -990,6 +990,7 @@ void ChronicleView::draw_org(const ChronicleInputs& in, uint32_t o) {
     if (og.kind != OK_ROYAL_HOUSE) {
         ImGui::Text("%s · leaders %s · %.0f members · wealth %.0f", org_status_name(og.status), org_rule_name(og.rule), og.members,
                     og.wealth);
+        ImGui::Text("Armed men %.0f · income %.0f a year", og.men, og.income);
         ImGui::Text("Power %.2f · loyalty to the ruler %.2f · cohesion %.2f · has served %u ruling houses", og.power, og.loyalty,
                     og.cohesion, og.dynasties);
         if (og.grievance) {

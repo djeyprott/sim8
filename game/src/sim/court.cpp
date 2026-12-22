@@ -420,12 +420,101 @@ void Simulation::court_year(int32_t yr) {
     if ((yr - kStartYear) % 10 == 0) prophets_year(yr);
 }
 
+// What an organization lives on, and the armed men it keeps (design doc: "Organizations: means and men"). Every share of
+// food it gets is taken from someone who had it: the crown's court pay, a province's dues, the faithful's tithes
+// (economy_year), trade (trade.cpp), contracts (mercenaries.cpp). Retainers cost what a warrior costs the crown, a
+// person-year of food each, and are kept as far as the income runs.
+void Simulation::org_means(uint32_t o, const CourtCount& k, int32_t yr) {
+    (void)yr;
+    Organization& g = state_.orgs[o];
+    const uint32_t p = g.polity - 1;
+    Polity& po = state_.polities[p];
+    const float pay = p < court_pay_.size() ? court_pay_[p] : 0.0f;
+    // The court's pay goes to those who hold its offices: the great houses, the scribes, and the officials and favourites
+    // of no house (as many as the realm has offices).
+    const float offices = 20.0f * po.level * (1.0f + po.cells / 10.0f);
+    const float noble_each = k.nobles ? po.elites / float(k.nobles) : 0.0f;
+    const float seats = float(k.nobles) * noble_each + k.scribes + offices;
+    float in = g.earned;   // (temple lands, tithes, trade, a governor's skim: paid in through the year)
+    float keep = 0;        // the share of its income it spends on armed men
+    switch (g.kind) {
+        case OK_WARRIOR_BAND: {
+            // The captains of the crown's paid host: each band commands its share of the standing troops (the royal guard
+            // the rest), and its officers draw the captains' share of their pay.
+            const float standing = std::max(0.0f, po.army - (p < levies_.size() ? levies_[p] : 0.0f));
+            g.men = standing / float(k.bands + 1);
+            g.members = g.men;
+            const float cut = std::min(float(pol_.captains_cut) * g.men, std::max(po.treasury, 0.0f));
+            po.treasury -= cut;
+            in += cut;
+            break;
+        }
+        case OK_PRIESTHOOD:
+            keep = float(pol_.temple_guard);   // (members and tithes: economy_year)
+            break;
+        case OK_NOBLE_HOUSE:
+        case OK_SCRIBES: {
+            const float m = g.kind == OK_NOBLE_HOUSE ? noble_each : g.members;
+            if (g.kind == OK_NOBLE_HOUSE) g.members = noble_each;
+            else g.members = 20.0f + po.pop * 0.0004f;
+            in += seats > 0 ? pay * m / seats : 0.0f;
+            keep = g.kind == OK_NOBLE_HOUSE ? float(pol_.retinue_share) : 0.0f;
+            break;
+        }
+        case OK_HOUSEHOLD: {
+            // A governor's own: an appointed man's salary is his to spend (a lord for service or by birth raises his levy
+            // with what he keeps, and lays the rest by: Province::levy, purse).
+            for (const Province& pr : state_.provinces)
+                if (pr.polity == p + 1 && pr.holder == g.leader && pr.tenure == TEN_APPOINTED) in += 0.9f * pr.kept;
+            keep = float(pol_.retinue_share);
+            g.members = 10.0f + g.men;
+            break;
+        }
+        case OK_SECT:
+            if (g.status != OS_BANNED) g.members *= 1.0f + 0.04f * (g.status == OS_UNDERGROUND ? 0.5f : 1.0f);
+            g.members = std::min(g.members, po.pop * 0.3f);
+            in += float(pol_.alms) * g.members;   // (its followers' gifts)
+            keep = float(pol_.sect_guard);
+            break;
+        case OK_MERCHANTS:
+            keep = float(pol_.caravan_guard);   // (trade.cpp pays it in)
+            break;
+        default:
+            break;
+    }
+    g.wealth += in - g.earned;   // (what was paid in through the year is in its chest already)
+    g.income = in;
+    g.earned = 0;
+    if (g.kind != OK_WARRIOR_BAND) {
+        // Retainers: as many as its share of income pays for, if its chest holds; they leave when it cannot.
+        g.men = std::max(0.0f, g.men + 0.3f * (keep * in - g.men));
+        g.wealth -= g.men;
+        if (g.wealth < 0) {
+            g.men = std::max(0.0f, g.men + g.wealth);
+            g.wealth = 0;
+        }
+    }
+    g.wealth *= 0.92f;
+}
+
 void Simulation::orgs_year(int32_t yr) {
     auto& F = state_.figures;
+    // Who shares in each realm's court and command this year (org_means).
+    std::vector<CourtCount> cnt(state_.polities.size());
+    for (const uint32_t o : living_orgs()) {
+        const Organization& g = state_.orgs[o];
+        if (g.ended != kAlive || !g.polity || g.polity > cnt.size()) continue;
+        CourtCount& k = cnt[g.polity - 1];
+        if (g.kind == OK_WARRIOR_BAND) ++k.bands;
+        else if (g.kind == OK_NOBLE_HOUSE) ++k.nobles;
+        else if (g.kind == OK_SCRIBES) k.scribes += g.members;
+    }
     for (uint32_t o = 0; o < state_.orgs.size(); ++o) {
         if (state_.orgs[o].ended != kAlive) continue;
         Organization& og0 = state_.orgs[o];
-        if (og0.kind == OK_MERCENARIES || og0.kind == OK_TRIBE || og0.kind == OK_ABOLITIONISTS) {   // (abolition societies: slavery.cpp)   // (companies and tribes keep their own counsel: mercenaries.cpp, tribes.cpp) - they only choose leaders here
+        if (og0.kind == OK_MERCENARIES || og0.kind == OK_TRIBE || og0.kind == OK_ABOLITIONISTS) {
+            og0.income = og0.earned;
+            og0.earned = 0;   // (abolition societies: slavery.cpp)   // (companies and tribes keep their own counsel: mercenaries.cpp, tribes.cpp) - they only choose leaders here
             if (!og0.leader || !alive(F[og0.leader - 1]) || F[og0.leader - 1].org != o + 1) org_succession(o, og0.leader ? F[og0.leader - 1].death_event : 0);
             continue;
         }
@@ -480,52 +569,20 @@ void Simulation::orgs_year(int32_t yr) {
             }
         }
         Organization& g = state_.orgs[o];
-        if (!served) {
-            g.wealth *= 0.95f;
+        if (!served) {   // (no court to pay it: it lives on its chest, and its men drift off)
+            g.income = g.earned;
+            g.earned = 0;
+            g.men = std::min(0.8f * g.men, std::max(g.wealth, 0.0f));
+            g.wealth = 0.95f * (g.wealth - g.men);
             continue;
         }
         const uint32_t p = g.polity - 1;
         const Polity& po = state_.polities[p];
-        const float* t = &state_.culture_traits[size_t(po.culture) * kTraits];
-        const float income = p < income_.size() ? income_[p] : 0.0f;
         const float cohesion_dyn = po.house ? dm::exp(-float(yr - state_.orgs[po.house - 1].founded) / 180.0f) : 0.5f;
         const float offices = 20.0f * po.level * (1.0f + po.cells / 10.0f);
         const float disaffected = std::max(0.0f, po.elites / std::max(offices, 1.0f) - 1.0f);
-        // Members and wealth.
-        switch (g.kind) {
-            case OK_WARRIOR_BAND:
-                g.members = po.army * 0.3f;
-                g.wealth += 0.05f * po.army;
-                break;
-            case OK_PRIESTHOOD:
-                g.members = po.pop * 0.002f * (1.0f + t[T_RELIGIOSITY]);
-                g.wealth += 0.04f * income * (1.0f + t[T_RELIGIOSITY]) * (g.status == OS_SANCTIONED ? 1.0f : 0.3f);
-                break;
-            case OK_NOBLE_HOUSE: {
-                int nobles = 0;
-                for (const uint32_t x_k : living_orgs())
-                    if (const Organization& x = state_.orgs[x_k]; true)
-                    if (x.polity == g.polity && x.ended == kAlive && x.kind == OK_NOBLE_HOUSE) ++nobles;
-                g.members = po.elites / float(std::max(nobles, 1));
-                g.wealth += 0.12f * income / float(std::max(nobles, 1));
-                break;
-            }
-            case OK_SECT:
-                if (g.status != OS_BANNED) g.members *= 1.0f + 0.04f * (g.status == OS_UNDERGROUND ? 0.5f : 1.0f);
-                g.members = std::min(g.members, po.pop * 0.3f);
-                g.wealth += 0.02f * g.members;
-                break;
-            case OK_HOUSEHOLD:
-                g.members = 30;
-                break;
-            case OK_SCRIBES:
-                g.members = 20.0f + po.pop * 0.0004f;
-                g.wealth += 0.02f * income;
-                break;
-            default:
-                break;
-        }
-        g.wealth *= 0.92f;
+        // Members, means and men (org_means).
+        org_means(o, cnt[p], yr);
         // Loyalty to the ruler: legitimacy, a young dynasty's pull, pay; too many elites sour it.
         float loyal_target = 0.25f + 0.45f * po.legitimacy + 0.15f * cohesion_dyn;
         if (g.kind == OK_WARRIOR_BAND) loyal_target += po.treasury > 0 ? 0.05f : -0.2f;
@@ -546,8 +603,8 @@ void Simulation::orgs_year(int32_t yr) {
     // Power: each one's weight in the polity, against the crown's.
     std::vector<float> total(state_.polities.size(), 0.0f);
     auto weight = [&](const Organization& g) {
-        float w = std::sqrt(std::max(g.members, 0.0f)) * (1.0f + g.wealth / 1000.0f);
-        if (g.kind == OK_WARRIOR_BAND) w *= 1.5f;
+        // (armed men count for more than numbers)
+        float w = std::sqrt(std::max(g.members, 0.0f) + 2.0f * std::max(g.men, 0.0f)) * (1.0f + g.wealth / 1000.0f);
         if (g.status >= OS_BANNED) w *= 0.3f;
         return w;
     };

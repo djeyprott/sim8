@@ -313,7 +313,10 @@ void Simulation::trade_year(int32_t yr) {
         state_.toll_income[p] = tolls[p];
         if (tolls[p] > 0 && !(state_.polities[p].flags & PF_ENDED)) state_.polities[p].treasury += tolls[p];
     }
-    for (size_t o = 0; o < profit.size(); ++o) state_.orgs[o].wealth += profit[o];
+    for (size_t o = 0; o < profit.size(); ++o) {
+        state_.orgs[o].wealth += profit[o];
+        state_.orgs[o].earned += profit[o];
+    }
     // How well each court is supplied with luxuries (what its capital's market holds against what it wants).
     if (state_.court_luxury.size() < npol) state_.court_luxury.resize(npol, 0.0f);
     for (size_t p = 0; p < npol; ++p) {

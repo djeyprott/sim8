@@ -202,7 +202,10 @@ enum EventType : uint16_t {
                               // other, cell = its ruler (figure), amount = years the peace still had to run
     EV_SUBMITS = 111,         // a king bows to a far stronger neighbour without a fight, as its client: culture = the client
                               // (polity), culture2 = the overlord, cell = the client's ruler (figure)
-    EV_TYPE_COUNT = 112,
+    EV_CEDES = 112,           // a beaten king gives up provinces to the victor at the peace (Carthage's Sicily and Spain,
+                              // the Seleucids' Asia Minor at Apamea): culture = the realm that cedes (polity), culture2 = the
+                              // victor, cell = the nearest seat (cell), amount = provinces, amount2 = their land (km2)
+    EV_TYPE_COUNT = 113,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).
