@@ -33,8 +33,12 @@ constexpr uint32_t kNone = 0xFFFFFFFFu;
 constexpr double kContactPeople = 30000.0;   // people in a stricken cell for it to pass a sickness on at the full rate
 constexpr double kContactNear = 5000.0;      // ...to a neighbour of at least this many
 constexpr float kBusyRoad = 7500.0f;         // trade on a road (a year's value) that carries a sickness at the full rate
-constexpr double kPlagueFade = 80.0;         // years over which a plague's pandemic fades (to 1/e)
+constexpr double kPlagueFade = 40.0;         // years over which a plague's pandemic fades (to 1/e)
 constexpr double kCrowdMost = 9.0;           // a cell's weight in the birth of crowd diseases stops rising at 60,000 people
+constexpr double kNewDiseaseMost = 0.006;     // the world's yearly chance of a new crowd disease never passes this
+constexpr double kNewPlagueMost = 0.001;      // ...and of a new plague
+constexpr float kPlagueAgain = 0.15f;         // a plague returning where it struck before kills this share of what it did then
+constexpr double kPlagueReturn = 0.0007;      // a plague's yearly chance of breaking out of its homeland's rodents again
 }  // namespace
 
 void Simulation::epidemic_year(int32_t yr) {
@@ -81,7 +85,8 @@ void Simulation::epidemic_year(int32_t yr) {
         for (int s = 0; s < 64 && free_slot < 0; ++s)
             if (!state_.disease_slot[size_t(s)]) free_slot = s;
         const double u = rng.uniform();
-        const double pc = 5e-6 * crowd, pp = 1e-6 * plague;
+        // (However many crowded districts there are, a truly new crowd disease is rare: a handful in the classical millennium.)
+        const double pc = std::min(5e-6 * crowd, kNewDiseaseMost), pp = std::min(1e-6 * plague, kNewPlagueMost);
         if (free_slot >= 0 && u < pc + pp) {
             const bool is_plague = u >= pc;
             const auto& wt = is_plague ? wp : wc;
@@ -134,7 +139,7 @@ void Simulation::epidemic_year(int32_t yr) {
             Disease& d = D[k];
             if (!d.plague || d.gone || d.wave) continue;
             // (Rarely: pandemics came centuries apart, when the rodents' plague found its way into towns and trade.)
-            if (rng.uniform() < 0.002) IN[d.origin] |= 1ull << d.slot;
+            if (rng.uniform() < kPlagueReturn) IN[d.origin] |= 1ull << d.slot;   // (Justinian's plague, the Black Death: centuries apart)
         }
     }
 
@@ -189,7 +194,7 @@ void Simulation::epidemic_year(int32_t yr) {
             if (raging & bit) {
                 // It sweeps the cell: a share falls sick, and of them a share dies; the rest are immune. Where it has
                 // been before, only those born since have no defence (virgin soil suffers it whole).
-                const float r = (d.plague ? 0.4f : 0.5f) * d.lethality * ((MET[c] & bit) ? (d.plague ? 0.35f : 0.04f) : 1.0f);
+                const float r = (d.plague ? 0.4f : 0.5f) * d.lethality * ((MET[c] & bit) ? (d.plague ? kPlagueAgain : 0.04f) : 1.0f);
                 add_rate(c, s, r);
                 epi_dead[size_t(s)] += r * pop;
                 if (r * pop > worst_dead[size_t(s)]) {

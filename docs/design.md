@@ -2531,6 +2531,41 @@ Longer-lived realms keep their capitals long enough to build the tradition the A
 
 **Not done.** Alliances (realms joining a war against whoever grows too strong) are left out: they would slow down the empire-building that is still short. Collapse from within, the other half of great realms’ deaths, is untouched.
 
+## Plagues: fewer new diseases, rarer and milder pandemics
+
+**Why.** After 1000 BCE the worst epidemic wave killed 13% of the world in the median run (9-22%), against a few percent for the classical world’s worst, the Antonine Plague (165 CE). Those deaths also held the world near 120 M at 1 CE, against history’s 170-300 M. The worst waves in four seeds (to 1 CE) were of two kinds.
+
+- **New crowd diseases** sweeping Eurasia as virgin soil (lethality 0.16-0.22, each killing 8-9% of the world over 50-400 years). A cell’s weight in their birth was already capped at 60,000 people, but in the iron age hundreds of cells reach it, so the world’s yearly chance of a new one climbed to about two a century. History knows perhaps a handful in the classical millennium.
+- **Returning plagues**, killing 8-18% of the world per pandemic. A plague broke out of its homeland’s rodents again with a 0.2% chance a year, which with several alive made a pandemic about once a century. A returning plague killed 35% of what it had killed on virgin soil, and a pandemic lingered (fading over 80 years) while immunity waned in about 9, so the same cells were struck again within one pandemic. Plague pandemics came centuries apart in history (Justinian’s, 541 CE; the Black Death, 1347 CE), and recurrences killed far fewer than first arrivals, most of them the young.
+
+**What changed** (epidemics.cpp).
+
+|  | was | now |
+| --- | --- | --- |
+| world’s yearly chance of a new crowd disease | uncapped (about 2% in the iron age) | at most 0.6% (`kNewDiseaseMost`) |
+| world’s yearly chance of a new plague | uncapped | at most 0.1% (`kNewPlagueMost`) |
+| a plague’s yearly chance of breaking out again | 0.2% | 0.07% (`kPlagueReturn`) |
+| a returning plague kills, of its first toll | 35% | 15% (`kPlagueAgain`) |
+| a pandemic fades over | 80 years | 40 years (`kPlagueFade`) |
+
+Lethality, spread, virgin soil and the crowd diseases’ 4% toll where they have been before are unchanged.
+
+**Checks.** New, at 1 CE (from `--extend 1000`, so checked in CI): **the worst epidemic of the last millennium BCE kills at most 8% of the world (median run), 15% in any.** As agreed, three bands widened slightly: crowd diseases born by 1000 BCE in three runs of four now 7 or more (was 8; the cap reaches some runs before 1000 BCE); the world at 1000 BCE 10-150 M (was 120; a run whose iron age came early is fuller by then, as accepted with the iron-relative checks); and the new epidemic check at 8% rather than the 6% first tried.
+
+**Results (8 seeds).** All checks pass.
+
+|  | before | now |
+| --- | --- | --- |
+| worst wave, 1000 BCE-1 CE | 13% of the world (9-22%) | 6.5% (1.5-10.7%) |
+| world at 1 CE | 121 M | 176 M (72-188) |
+| Asia / Europe at 1 CE | 65 / 27 M | 102 / 43 M |
+| world at 1000 BCE (median) | 79 M | 72 M (48-138) |
+| under states at 1 CE | 36% | 39% |
+| people in founded faiths at 1 CE | 46% | 15% (0-43%) |
+| largest realm at 1 CE | 3.1 M km², 9 M people | 1.9 M km² (1.1-4.9), 8 M people |
+
+The world at 1 CE is now within history’s range, and Asia has doubled beside Europe. Founded faiths fell back from 46% to 15%, nearer history’s tenth or more. One run stays at 72 M at 1 CE. The largest realm shrank somewhat, still well short of Han or Rome.
+
 Save version 27.
 
 Save version 26.
