@@ -1676,8 +1676,12 @@ void Simulation::succession(uint32_t p, uint32_t cause) {
             c.culture2 = p;
             c.cell = winner;
             c.cell2 = loser;
-            // (Fought out at court and in the streets: the beaten side's men are cut down or scattered.)
-            const float fallen = rising ? 0.0f : std::min(float(pol_.civil_war_toll) * loser_in_army, po.army);
+            // (Fought out at court and in the streets, the beaten side's men against the rest of the host.)
+            float fallen = 0;
+            if (!rising) {
+                const Clash fight = clash(loser_in_army, 1.0f, std::max(po.army - loser_in_army, 0.0f), 1.0f, rng);
+                fallen = std::min(fight.dead_a + fight.dead_b, po.army);
+            }
             c.amount = fallen;
             c.flags = rising ? 2 : 0;
             cw_ev = log_event(c, {{ev, 1.0f}});
@@ -2013,6 +2017,16 @@ void Simulation::unrest_year(int32_t yr) {
     std::vector<std::vector<uint32_t>> land_of(np0);
     for (uint32_t c = 0; c < world_.n; ++c)
         if (const uint32_t o = state_.cell_owner[c]; o && o - 1 < np0) land_of[o - 1].push_back(c);
+    // The people of each province, and of each realm's land outside its provinces (where the crown's troops are
+    // quartered among them).
+    std::vector<float> prov_people(state_.provinces.size(), 0.0f), core_people(np0, 0.0f);
+    for (uint32_t c = 0; c < world_.n && c < cell_people_.size(); ++c) {
+        const uint32_t o = state_.cell_owner[c];
+        if (!o || o - 1 >= np0) continue;
+        const uint32_t k = state_.cell_province[c];
+        if (k && k - 1 < prov_people.size() && state_.provinces[k - 1].polity == o) prov_people[k - 1] += cell_people_[c];
+        else core_people[o - 1] += cell_people_[c];
+    }
     for (uint32_t p = 0; p < state_.polities.size(); ++p) {
         if ((state_.polities[p].flags & PF_ENDED) || state_.polities[p].founded == yr) continue;   // newborns hold nothing yet
         Rng rng(state_.seed, SYS_POLITY, uint64_t(p) * 7 + 3, uint64_t(yr - kStartYear));
@@ -2091,15 +2105,16 @@ void Simulation::unrest_year(int32_t yr) {
                 // He weighs the men who would follow him (the troops in his province, its levy, his family's retainers)
                 // against the host the crown could send after him, and rises only with a fair chance of holding out.
                 {
-                    const float here = garrison(p, province_people(k));
+                    const float here = garrison(p, prov_people[k]);
                     float his = here + pk.levy, in_army = here + pk.levy * std::clamp((pk.loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
                     const uint32_t follow = pk.house ? pk.house : (gov.org && state_.orgs[gov.org - 1].kind == OK_HOUSEHOLD ? gov.org : 0);
                     if (follow && state_.orgs[follow - 1].ended == kAlive) {
                         his += state_.orgs[follow - 1].men;
                         in_army += state_.orgs[follow - 1].men * std::clamp((state_.orgs[follow - 1].loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
                     }
-                    const float crown = std::max(state_.polities[p].army - in_army, 1.0f);
-                    if (rng.uniform() >= std::min(1.0, pol_.rising_odds * double(his) / double(crown))) continue;
+                    // (his chance in the field, as a battle is decided: numbers squared)
+                    const double crown = std::max(state_.polities[p].army - in_army, 1.0f);
+                    if (rng.uniform() >= double(his) * his / (double(his) * his + crown * crown)) continue;
                 }
                 if (province_breaks_away(k, 0, yr)) break;   // one a year
             }
@@ -2117,13 +2132,24 @@ void Simulation::unrest_year(int32_t yr) {
             }
             if (worst != UINT32_MAX && rng.uniform() < 0.04 * (ws - 0.5) * 4.0 * (1.0 - pp.legitimacy)) {
                 const uint32_t g = cell_top_[worst] - 1;
-                float rebels = G.pop[g] * 0.06f;   // and the district around joins in
+                // Its men of fighting age rise as hard as they are pressed, and the district around joins in as hard as
+                // its own are.
+                float rebels = kFightingMen * G.pop[g] * std::clamp(G.stress[g], 0.0f, 1.0f);
                 for (int k = 0; k < world_.neighbour_count(worst); ++k) {
                     const int32_t m = world_.nbrs[6 * size_t(worst) + size_t(k)];
-                    if (m >= 0 && state_.cell_owner[m] == p + 1 && size_t(m) < cell_people_.size()) rebels += 0.02f * cell_people_[m];
+                    if (m >= 0 && state_.cell_owner[m] == p + 1 && size_t(m) < cell_people_.size() && cell_top_[m])
+                        rebels += kFightingMen * cell_people_[m] * std::clamp(G.stress[cell_top_[m] - 1], 0.0f, 1.0f);
                 }
-                const float local = pp.army * state_.cell_control[worst];
-                const bool win = rng.uniform() < rebels / std::max(rebels + local, 1.0f);
+                // Against them: the crown's troops quartered in the province (or, outside the provinces, about the
+                // capital) and the province's levy as far as it is loyal, armed and drilled as the realm's are.
+                const uint32_t pk = state_.cell_province[worst];
+                const bool in_prov = pk && pk - 1 < prov_people.size() && state_.provinces[pk - 1].polity == p + 1;
+                float local = garrison(p, in_prov ? prov_people[pk - 1] : core_people[p]);
+                if (in_prov && !state_.provinces[pk - 1].war)
+                    local += state_.provinces[pk - 1].levy * std::clamp((state_.provinces[pk - 1].loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
+                local = std::min(local, pp.army);
+                const Clash fight = clash(rebels, 1.0f, local, 1.0f + polity_mod(p, TE_WAR), rng);
+                const bool win = fight.a_wins;
                 // A big rising that beats the local troops takes a town and raises a host: a war, fought below.
                 const uint32_t town = win && rebels >= 400.0f && pp.level >= 1 ? province_town(p, worst) : 0;
                 Event e;
@@ -2132,13 +2158,18 @@ void Simulation::unrest_year(int32_t yr) {
                 e.culture2 = p;
                 e.culture = G.culture[g];
                 e.cell = worst;
-                e.amount = (town ? 0.03f * local : win ? 0.1f * local : 0.2f * rebels) * float(0.5 + rng.uniform());
+                e.amount = fight.dead_a + fight.dead_b;
                 e.flags = (win ? 1 : 0) | (town ? 2 : 0);
                 std::vector<CauseLink> causes;
                 for (int k = 0; k < 3; ++k)
                     if (G.stress_ev[size_t(g) * 3 + k]) causes.push_back({G.stress_ev[size_t(g) * 3 + k], G.stress_amt[size_t(g) * 3 + k]});
                 const uint32_t ev = log_event(e, causes);
-                state_.groups.pop[g] = std::max(1.0f, G.pop[g] - e.amount * (win ? 0.3f : 1.0f));
+                state_.groups.pop[g] = std::max(1.0f, G.pop[g] - fight.dead_a);
+                {   // (the troops' dead)
+                    const float lost = std::min(fight.dead_b, pp.army);
+                    realm_shift(p, RF_ARMY, -lost, ev);
+                    pp.army -= lost;
+                }
                 if (town) {
                     // A leader of the people, a realm of rebels, and their host.
                     const uint32_t cu = G.culture[g];
@@ -2149,20 +2180,13 @@ void Simulation::unrest_year(int32_t yr) {
                     const uint32_t np = new_polity(cu, town - 1, lf, p + 1, 4, {{ev, 1.0f}}, 1);
                     state_.events[ev - 1].cell2 = np + 1;
                     Polity& rp = state_.polities[np];
-                    rp.army = rebels;
+                    rp.army = rebels - fight.dead_a;
                     // Strong enough, they march on the capital to overthrow the ruler; otherwise the ruler comes for them.
                     const bool throne = rebels >= 1.0f * state_.polities[p].army;
                     rebellion_war(p, np, throne, ev, yr);
-                } else if (win) {   // (the troops sent against them are cut down)
-                    const float lost = std::min(e.amount, pp.army);
-                    realm_shift(p, RF_ARMY, -lost, ev);
+                } else if (win) {
                     pp.legitimacy = std::max(0.0f, pp.legitimacy - 0.15f);
-                    pp.army -= lost;
                     add_legitimacy_cause(p, ev, 0.15f);
-                } else {   // (and those who put them down lose men too, fewer than the rebels)
-                    const float lost = std::min(float(pol_.revolt_toll) * e.amount, pp.army);
-                    realm_shift(p, RF_ARMY, -lost, ev);
-                    pp.army -= lost;
                 }
             }
         }

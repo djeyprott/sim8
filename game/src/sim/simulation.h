@@ -15,6 +15,7 @@
 
 #include "core/hash.h"
 #include "core/jobs.h"
+#include "core/rng.h"
 #include "core/scheduler.h"
 #include "sim/climate.h"
 #include "sim/events.h"
@@ -90,12 +91,8 @@ struct PolityParams {
     double temple_guard = 0.05;       // ...a priesthood's on temple guards
     double sect_guard = 0.05;
     double caravan_guard = 0.02;      // ...a merchant house's on its caravans' guards
-    double alms = 0.02;
-    double merc_recruits = 0.03;
-    double company_breakup = 0.6;     // an idle company scatters at its captain's death      // of a people where an idle company stands, the young men it can sign on in a year
-    double civil_war_toll = 0.3;      // of the beaten side's men in a civil war at court, the dead and scattered
-    double revolt_toll = 0.3;         // the crown's dead in putting down a revolt, against the rebels' dead
-    double skim = 0.2;                // the most a greedy governor's household skims of what his province sends the crown               // what a sect's followers give it, each, a year
+    double alms = 0.02;               // what a sect's followers give it, each, a year
+    double skim = 0.2;                // the most a greedy governor's household skims of what his province sends the crown
     double tithe = 0.04;              // what the faithful give their priests, against the crown's take (doubled by devotion)
     double priests = 0.002;           // priests (and their temple folk) per believer, as devotion keeps them
     double tribute_share = 0.3;       // of a tributary's income
@@ -109,11 +106,8 @@ struct PolityParams {
     double submit_chance = 0.4;      // ...at most this likely (less for a bold king, more the more outmatched)
     double client_base = 0.3;        // a conqueror keeps the beaten king as a client (before distance, foreignness, ambition)
     double breakaway_rate = 0.004;    // per governor per year, before modifiers
-    double rising_odds = 2.0;         // a governor whose men are half the crown's host (or more) dares freely; fewer, less
-    double cede_share = 0.3;
-    double cede_share_taken = 0.5;    // ...and more with its capital in the victor's hands
-    double swallow_ratio = 2.0;
-    double state_reach = 1.3;         // how far a state's rule carries from its capital (a kingdom's 0.8, a chiefdom's 0.45)       // a war of conquest that takes the capital swallows a realm this many times smaller          // a beaten kingdom gives up its provinces nearest the victor, up to this share of its land
+    double swallow_ratio = 2.0;       // a war of conquest that takes the capital swallows a realm this many times smaller
+    double state_reach = 1.3;         // how far a state's rule carries from its capital (a kingdom's 0.8, a chiefdom's 0.45)
     double coup_rate = 0.02;          // per organization per year, before modifiers
     double kingdom_tradition = 250;   // years of rule at the capital before a kingdom can form
     double state_tradition = 1000;    // ... and a state, where its scribes write (kingdoms add two a year, chiefdoms one)
@@ -796,6 +790,9 @@ private:
     void confederation_year(int32_t yr);   // herding clans unite under a war leader (polity.cpp)
     bool nomad(uint32_t p) const { return state_.polities[p].flags & PF_NOMAD; }
     uint32_t province_town(uint32_t p, uint32_t near_cell) const;   // settlement + 1, or 0
+    struct Clash { bool a_wins = false; float dead_a = 0, dead_b = 0; };
+    static void battle_toll(Rng& rng, float ratio, bool assault, float& lose, float& win, bool& rout);   // war.cpp
+    static Clash clash(float men_a, float qual_a, float men_b, float qual_b, Rng& rng);
     float standing_troops(uint32_t p) const;               // provinces.cpp: the crown's own paid men
     float province_people(uint32_t k) const;
     float garrison(uint32_t p, float people) const;        // ...quartered among so many of its people
@@ -804,7 +801,7 @@ private:
     void carry_off(uint32_t p, uint32_t np, float men, float in_army, float chest, uint32_t ev);
     struct CourtCount { uint32_t bands = 0, nobles = 0; float scribes = 0; };
     void org_means(uint32_t o, const CourtCount& k, int32_t yr);   // court.cpp: an organization's income and armed men
-    void cede_provinces(uint32_t d, uint32_t a, uint32_t war_ev, int32_t yr, double share);   // war.cpp: the beaten give up the provinces nearest the victor
+    void cede_provinces(uint32_t d, uint32_t a, uint32_t war_ev, int32_t yr, uint32_t front);   // war.cpp: the beaten give up the provinces nearest the victor
     bool crown_fights(uint32_t crown, uint32_t rebels, double roll) const;   // march to win back a breakaway?
     void annex_land(uint32_t a, const std::vector<uint32_t>& land);
     void war_month(uint32_t w, int month, int32_t yr);
