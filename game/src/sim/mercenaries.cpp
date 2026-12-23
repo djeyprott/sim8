@@ -21,6 +21,16 @@ constexpr double kReachKm = 1500.0;     // how far a company will march for a co
 constexpr double kRecruitKm = 1200.0;   // how far a realm sends to raise one among a warlike people
 }  // namespace
 
+// The young men of a people who would sign on with a company: those the land pushes off it (hunger, crowding, a lord's
+// dues: the group's stress), the more readily the more warlike their people. Poor, crowded, warlike hills fill
+// companies (the Swiss, Cretans, Arcadians); a fed plain sends few.
+float Simulation::willing_men(uint32_t g) const {
+    const Groups& G = state_.groups;
+    if (G.pop[g] <= 0 || G.bond[g]) return 0.0f;
+    const float martial = state_.culture_traits[size_t(G.culture[g]) * kTraits + T_MARTIAL];
+    return kFightingMen * G.pop[g] * std::clamp(G.stress[g], 0.0f, 1.0f) * 0.5f * (1.0f + martial);
+}
+
 uint32_t Simulation::found_company(uint32_t culture, uint32_t captain, float men, float chest, uint32_t cell, std::vector<CauseLink> causes) {
     const uint32_t o = found_org(OK_MERCENARIES, 0, culture, captain, 0, 0, std::move(causes));
     Organization& og = state_.orgs[o];
@@ -199,7 +209,7 @@ void Simulation::mercs_year(int32_t yr) {
             // It makes up its losses from the young men where it stands, as far as its chest pays their bounties.
             const uint32_t top = c.cell < cell_top_.size() ? cell_top_[c.cell] : 0;
             if (top && G.pop[top - 1] > 0 && !G.bond[top - 1]) {
-                const float add = std::min({c.muster - c.men, og.wealth / kMercRecruit, float(pol_.merc_recruits) * G.pop[top - 1]});
+                const float add = std::min({c.muster - c.men, og.wealth / kMercRecruit, willing_men(top - 1)});
                 if (add > 0) {
                     G.pop[top - 1] -= add;
                     c.men += add;
@@ -283,7 +293,7 @@ void Simulation::mercs_year(int32_t yr) {
                         for (uint32_t c = 0; c < w.n && c < cell_top_.size(); ++c) {
                             if (!cell_top_[c]) continue;
                             const uint32_t g = cell_top_[c] - 1;
-                            if (G.pop[g] >= 3000.0f && state_.culture_traits[size_t(G.culture[g]) * kTraits + T_MARTIAL] > 0.3f) grounds.push_back(c);
+                            if (!G.bond[g] && willing_men(g) >= 300.0f) grounds.push_back(c);
                         }
                     }
                     uint32_t at = kNone;
@@ -296,7 +306,7 @@ void Simulation::mercs_year(int32_t yr) {
                     }
                     if (at != kNone) {
                         const uint32_t g = cell_top_[at] - 1;
-                        const float men = std::min({0.08f * G.pop[g], 4000.0f, afford / kMercPay});
+                        const float men = std::min(willing_men(g), afford / kMercPay);
                         if (men >= 300.0f) {
                             // (each man brings his share of his people's stores)
                             const float kit = G.stores[g] * men / std::max(G.pop[g], 1.0f);

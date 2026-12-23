@@ -377,6 +377,7 @@ constexpr int32_t kNoSickness = INT32_MIN;
 enum PrivateWarResult : uint8_t { PWR_TRUCE = 0, PWR_CROWN_PEACE = 1, PWR_FEES_TAKEN = 2, PWR_PROVINCE_TAKEN = 3, PWR_OVERTAKEN = 4 };
 constexpr float kFeeShare = 0.5f;   // what a knight keeps of his fee's revenue (and raises men with)
 constexpr float kKeptShare[3] = {0.15f, 0.45f, 0.6f};   // what a holder keeps of his province's revenue, by tenure
+constexpr float kFightingMen = 0.2f;       // men of fighting age (15-40) in a people
 constexpr float kMercRecruit = 0.15f;      // what a new man costs a company: his bounty and his kit (a quarter-year's pay)
 constexpr float kMercPay = 0.6f;            // a year's pay for one man (a levy costs a realm about 0.25-0.5 a year in the field)
 // Trade (trade.cpp): every town is a market; goods move between neighbouring markets toward higher prices.
@@ -752,6 +753,8 @@ private:
     void merc_reshare(uint32_t war);                      // shares from men (after its side's numbers change)
     float merc_men(uint32_t war, int side) const;         // hired men on a side
     void merc_release(uint32_t war, uint8_t result);      // the war is over: the companies go
+    void fill_officers(uint32_t o);        // court.cpp
+    float willing_men(uint32_t g) const;   // mercenaries.cpp: its young men who would sign on with a company
     uint32_t found_company(uint32_t culture, uint32_t captain, float men, float chest, uint32_t cell, std::vector<CauseLink> causes);
     // Tribes (tribes.cpp): the kin a confederation is made of, their chiefs and loyalty; who follows a migration,
     // who holds to a new leader.

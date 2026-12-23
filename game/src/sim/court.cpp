@@ -128,6 +128,19 @@ uint32_t Simulation::add_officer(uint32_t o, uint8_t rank) {
     return f;
 }
 
+// Officers, for bodies that choose their leaders from them: a few more for a bigger one.
+void Simulation::fill_officers(uint32_t o) {
+    auto& F = state_.figures;
+    size_t officers = 0;
+    for (uint32_t f : org_members_[o])
+        if (alive(F[f]) && F[f].org == o + 1 && F[f].rank >= 1 && F[f].rank < 3) ++officers;
+    const size_t want = state_.orgs[o].members > 2000 ? 4 : state_.orgs[o].members > 300 ? 3 : 2;
+    while (officers < want) {
+        add_officer(o, officers == 0 ? 2 : 1);
+        ++officers;
+    }
+}
+
 // A new leader by the organization's own rule; the passed-over remember it.
 void Simulation::org_succession(uint32_t o, uint32_t cause) {
     auto& F = state_.figures;
@@ -135,11 +148,16 @@ void Simulation::org_succession(uint32_t o, uint32_t cause) {
     Organization& og0 = state_.orgs[o];
     const uint32_t prev = og0.leader;
     Rng rng(state_.seed, SYS_COURT, uint64_t(o) * 64 + 61, uint64_t(yr - kStartYear));
-    // A company follows its captain: out of a contract, it often scatters at his death (a hired one keeps together
-    // under an officer until the war is done).
-    if (og0.kind == OK_MERCENARIES && rng.uniform() < pol_.company_breakup)
+    // A company follows its captain. At his death it holds together under one of his officers if it has an officer
+    // and a chest to pay its men the three months they will wait (unpaid longer, they turn: mercenaries.cpp); a hired
+    // company is being paid. Otherwise it scatters.
+    if (og0.kind == OK_MERCENARIES)
         for (Company& c : state_.companies)
-            if (c.org == o && !c.employer) {
+            if (c.org == o && !c.employer &&
+                (og0.wealth < 0.25f * kMercPay * c.men ||
+                 std::none_of(org_members_[o].begin(), org_members_[o].end(), [&](uint32_t f) {
+                     return alive(F[f]) && F[f].org == o + 1 && f + 1 != prev && age(F[f], yr) >= 18 && F[f].role != FR_RULER;
+                 }))) {
                 const uint32_t top = c.cell < cell_top_.size() ? cell_top_[c.cell] : 0;
                 if (top && state_.groups.pop[top - 1] > 0) state_.groups.pop[top - 1] += c.men;   // (they settle where they stand)
                 c.men = 0;
@@ -527,6 +545,7 @@ void Simulation::orgs_year(int32_t yr) {
             og0.income = og0.earned;
             og0.earned = 0;   // (abolition societies: slavery.cpp)   // (companies and tribes keep their own counsel: mercenaries.cpp, tribes.cpp) - they only choose leaders here
             if (!og0.leader || !alive(F[og0.leader - 1]) || F[og0.leader - 1].org != o + 1) org_succession(o, og0.leader ? F[og0.leader - 1].death_event : 0);
+            if (state_.orgs[o].kind == OK_MERCENARIES && state_.orgs[o].ended == kAlive) fill_officers(o);   // (its captains)
             continue;
         }
         // Free organizations look for a patron: whoever holds their seat now.
@@ -569,16 +588,7 @@ void Simulation::orgs_year(int32_t yr) {
         // Leader and officers.
         if (!og.leader || !alive(F[og.leader - 1]) || F[og.leader - 1].org != o + 1) org_succession(o, og.leader ? F[og.leader - 1].death_event : 0);
         // Officers, for bodies that choose their leaders from them (houses pass it down the family).
-        if (state_.orgs[o].rule != OR_HEREDITARY) {
-            size_t officers = 0;
-            for (uint32_t f : org_members_[o])
-                if (alive(F[f]) && F[f].org == o + 1 && F[f].rank >= 1 && F[f].rank < 3) ++officers;
-            const size_t want = state_.orgs[o].members > 2000 ? 4 : state_.orgs[o].members > 300 ? 3 : 2;
-            while (officers < want) {
-                add_officer(o, officers == 0 ? 2 : 1);
-                ++officers;
-            }
-        }
+        if (state_.orgs[o].rule != OR_HEREDITARY) fill_officers(o);
         Organization& g = state_.orgs[o];
         if (!served) {   // (no court to pay it: it lives on its chest, and its men drift off)
             g.income = g.earned;
