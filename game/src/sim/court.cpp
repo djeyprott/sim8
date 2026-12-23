@@ -135,6 +135,17 @@ void Simulation::org_succession(uint32_t o, uint32_t cause) {
     Organization& og0 = state_.orgs[o];
     const uint32_t prev = og0.leader;
     Rng rng(state_.seed, SYS_COURT, uint64_t(o) * 64 + 61, uint64_t(yr - kStartYear));
+    // A company follows its captain: out of a contract, it often scatters at his death (a hired one keeps together
+    // under an officer until the war is done).
+    if (og0.kind == OK_MERCENARIES && rng.uniform() < pol_.company_breakup)
+        for (Company& c : state_.companies)
+            if (c.org == o && !c.employer) {
+                const uint32_t top = c.cell < cell_top_.size() ? cell_top_[c.cell] : 0;
+                if (top && state_.groups.pop[top - 1] > 0) state_.groups.pop[top - 1] += c.men;   // (they settle where they stand)
+                c.men = 0;
+                dissolve_org(o, cause);
+                return;
+            }
     std::vector<uint32_t> officers;
     for (uint32_t f : org_members_[o])
         if (alive(F[f]) && F[f].org == o + 1 && f + 1 != prev && age(F[f], yr) >= 18 && F[f].role != FR_RULER) officers.push_back(f);

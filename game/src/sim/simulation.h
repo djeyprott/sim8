@@ -91,6 +91,8 @@ struct PolityParams {
     double sect_guard = 0.05;
     double caravan_guard = 0.02;      // ...a merchant house's on its caravans' guards
     double alms = 0.02;
+    double merc_recruits = 0.03;
+    double company_breakup = 0.6;     // an idle company scatters at its captain's death      // of a people where an idle company stands, the young men it can sign on in a year
     double civil_war_toll = 0.3;      // of the beaten side's men in a civil war at court, the dead and scattered
     double revolt_toll = 0.3;         // the crown's dead in putting down a revolt, against the rebels' dead
     double skim = 0.2;                // the most a greedy governor's household skims of what his province sends the crown               // what a sect's followers give it, each, a year
@@ -264,7 +266,7 @@ struct War {                // 76 bytes (saved raw); side 0 attacks, side 1 defe
 enum WarFlag : uint8_t { WF_CAPITAL_TAKEN = 1, WF_TRADE_CUT = 2 };
 // A mercenary company (mercenaries.cpp): its organization carries its name, captain and chest (wealth); this, its men
 // and its contract. Saved raw.
-struct Company {            // 36 bytes
+struct Company {            // 40 bytes
     uint32_t org = 0;               // organization
     uint32_t employer = 0;          // polity + 1 paying it now (0: free, looking for work)
     uint32_t war = 0;               // war + 1 it fights in
@@ -275,8 +277,9 @@ struct Company {            // 36 bytes
     float pay = 0;                  // a year, as agreed
     uint8_t side = 0, unpaid = 0;   // which side it fights on; months without pay
     uint16_t idle = 0;              // years without work
+    float muster = 0;               // the strength it was raised at: between hires it recruits back up to it, as its chest allows
 };
-static_assert(sizeof(Company) == 36, "Company must stay 36 bytes with no padding");
+static_assert(sizeof(Company) == 40, "Company must stay 40 bytes with no padding");
 // A tribe (tribes.cpp): kin of herders under a chief, inside a confederation or on their own. Its organization
 // carries its name and its line of chiefs; this, where it belongs and how it stands. Saved raw.
 struct Tribe {              // 24 bytes
@@ -374,6 +377,7 @@ constexpr int32_t kNoSickness = INT32_MIN;
 enum PrivateWarResult : uint8_t { PWR_TRUCE = 0, PWR_CROWN_PEACE = 1, PWR_FEES_TAKEN = 2, PWR_PROVINCE_TAKEN = 3, PWR_OVERTAKEN = 4 };
 constexpr float kFeeShare = 0.5f;   // what a knight keeps of his fee's revenue (and raises men with)
 constexpr float kKeptShare[3] = {0.15f, 0.45f, 0.6f};   // what a holder keeps of his province's revenue, by tenure
+constexpr float kMercRecruit = 0.15f;      // what a new man costs a company: his bounty and his kit (a quarter-year's pay)
 constexpr float kMercPay = 0.6f;            // a year's pay for one man (a levy costs a realm about 0.25-0.5 a year in the field)
 // Trade (trade.cpp): every town is a market; goods move between neighbouring markets toward higher prices.
 enum Good : int { GD_GRAIN, GD_LIVESTOCK, GD_SALT, GD_COPPER, GD_TIN, GD_IRON, GD_LUXURY, GD_CRAFTS, GD_BRONZE, kGoods };

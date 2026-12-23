@@ -32,7 +32,7 @@ uint32_t Simulation::found_company(uint32_t culture, uint32_t captain, float men
     Company c;
     c.org = o;
     c.cell = cell;
-    c.men = men;
+    c.men = c.muster = men;
     state_.companies.push_back(c);
     return uint32_t(state_.companies.size() - 1);
 }
@@ -195,10 +195,17 @@ void Simulation::mercs_year(int32_t yr) {
             og.wealth = 0;
             c.men *= 0.92f;
             if (state_.cell_owner[c.cell] && c.men >= 300.0f && rng.uniform() < 0.6) ravage.push_back({k, c.cell});
-        } else if (og.wealth > c.men) {   // a rich company draws recruits
-            const float add = 0.05f * c.men;
-            c.men += add;
-            og.wealth -= add * kMercPay;
+        } else if (c.men < c.muster) {
+            // It makes up its losses from the young men where it stands, as far as its chest pays their bounties.
+            const uint32_t top = c.cell < cell_top_.size() ? cell_top_[c.cell] : 0;
+            if (top && G.pop[top - 1] > 0 && !G.bond[top - 1]) {
+                const float add = std::min({c.muster - c.men, og.wealth / kMercRecruit, float(pol_.merc_recruits) * G.pop[top - 1]});
+                if (add > 0) {
+                    G.pop[top - 1] -= add;
+                    c.men += add;
+                    og.wealth -= add * kMercRecruit;
+                }
+            }
         }
         if (c.men < 100.0f || c.idle > 40) {
             // The last of them settle where they stand, among whoever lives there.
