@@ -533,6 +533,9 @@ uint64_t Simulation::hash() const {
     h.vec(state_.cell_crowd);
     h.vec(state_.cell_road);
     h.vec(state_.cell_church_faith);
+    h.vec(state_.cell_dues);
+    h.vec(state_.cell_dues_bond);
+    h.vec(state_.cell_paid);
     h.vec(state_.market_through);
     h.vec(state_.region_goods);
     h.vec(state_.region_hub);
@@ -654,6 +657,9 @@ void Simulation::save(const std::string& path) const {
     w.put("CCRW", state_.cell_crowd);
     w.put("ROAD", state_.cell_road);
     w.put("CCHF", state_.cell_church_faith);
+    w.put("CDUE", state_.cell_dues);
+    w.put("CDUB", state_.cell_dues_bond);
+    w.put("CPAI", state_.cell_paid);
     w.put("MTHR", state_.market_through);
     w.put("RGDS", state_.region_goods);
     w.put("RHUB", state_.region_hub);
@@ -778,6 +784,9 @@ void Simulation::load(const std::string& path) {
     s.cell_crowd = r.get<float>("CCRW");
     s.cell_road = r.get<float>("ROAD");
     s.cell_church_faith = r.get<uint32_t>("CCHF");
+    if (r.has("CDUE")) s.cell_dues = r.get<float>("CDUE");
+    if (r.has("CDUB")) s.cell_dues_bond = r.get<float>("CDUB");
+    if (r.has("CPAI")) s.cell_paid = r.get<float>("CPAI");
     if (r.has("MTHR")) s.market_through = r.get<float>("MTHR");
     if (r.has("RGDS")) s.region_goods = r.get<uint8_t>("RGDS");
     if (r.has("RHUB")) s.region_hub = r.get<int32_t>("RHUB");

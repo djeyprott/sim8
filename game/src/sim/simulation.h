@@ -28,7 +28,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 32;
+constexpr uint32_t kSaveVersion = 33;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -599,6 +599,9 @@ struct SimState {
     std::vector<float> cell_road;                     // per cell: how good a made road runs through it (0 none .. 1 paved highway)
     std::vector<float> cell_crowd;                    // per cell: share of its farmland in use, as of the last year (debt: slavery.cpp)
     std::vector<uint32_t> cell_church_faith;          // per cell: whose temples (religion + 1)
+    std::vector<float> cell_dues;                     // per cell: food owed this year per free farmer or herder (crown, lord, tithe)
+    std::vector<float> cell_dues_bond;                // ...and per enslaved worker, to the masters
+    std::vector<float> cell_paid;                     // per cell: share of what it owed that was paid at the last harvest
     std::vector<uint8_t> serf_law;                    // per polity: bit 1 serfdom abolished; bit 2 the chronicle has noted it widespread
     std::vector<float> slave_income;                  // per polity: income from enslaved labour last year
     std::vector<Company> companies;                   // mercenary companies, living and dead (mercenaries.cpp)

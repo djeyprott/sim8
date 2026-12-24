@@ -693,6 +693,10 @@ void Simulation::population_year() {
             grain_share[g] = state_.market_stock[size_t(m) * kGoods + GD_GRAIN] * G.pop[g] / mpop[size_t(m)];
         }
     }
+    // What each group owes from its harvest this year (economy_year assessed it on 1 January): its share of the crown's
+    // dues, its lord's labour, the tithe; the masters' take of what the enslaved grow.
+    const bool assessed = state_.cell_dues.size() == n && state_.cell_dues_bond.size() == n;
+    std::vector<float> owed(slots, 0.0f), paid(slots, 0.0f);
     jobs_.parallel_for(slots, kGroupChunk, [&](size_t b, size_t e, size_t ci) {
         uint32_t tgt[48];
         float wt[48];
@@ -724,7 +728,20 @@ void Simulation::population_year() {
 
             // This year's luck: harvests, game and fish swing from year to year.
             Rng luck(state_.seed, SYS_POPULATION, g, yr);
-            const float harvest = share * dm::exp(float(P.harvest_sigma * luck.normal()));
+            float harvest = share * dm::exp(float(P.harvest_sigma * luck.normal()));
+            // The collector takes his share at the threshing floor, and from the granary when the harvest falls short;
+            // what is not there cannot be taken.
+            if (assessed && (lv == LV_FARMING || lv == LV_HERDING)) {
+                const float due = (G.bond[g] ? state_.cell_dues_bond[c] : state_.cell_dues[c]) * p;
+                if (due > 0) {
+                    const float from_h = std::min(due, harvest);
+                    const float from_s = std::min(due - from_h, G.stores[g]);
+                    harvest -= from_h;
+                    G.stores[g] -= from_s;
+                    owed[g] = due;
+                    paid[g] = from_h + from_s;
+                }
+            }
 
             // Food: growth when there is enough, stores in good years, famine when stores run out.
             float growth = 0, famine = 0, residual = 0;
@@ -872,6 +889,15 @@ void Simulation::population_year() {
             G.pop[g] = p;
         }
     });
+    // How fully each cell paid what it owed (the collectors' tallies: economy_year counts only what came in).
+    if (assessed) {
+        std::vector<float> o_c(n, 0.0f), p_c(n, 0.0f);
+        for (size_t g = 0; g < slots; ++g)
+            if (owed[g] > 0) { o_c[G.cell[g]] += owed[g]; p_c[G.cell[g]] += paid[g]; }
+        state_.cell_paid.assign(n, 1.0f);
+        for (uint32_t c = 0; c < n; ++c)
+            if (o_c[c] > 0) state_.cell_paid[c] = p_c[c] / o_c[c];
+    }
 
     // What the hungry bought comes out of the markets, and what full granaries could not hold goes in (in group order).
     if (markets) {

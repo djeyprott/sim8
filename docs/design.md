@@ -2594,6 +2594,12 @@ Organizations’ power in the realm counts their armed men twice over their memb
 
 A kingdom or state that wins a war of conquest without swallowing its foe takes tribute, and the provinces its army stands in: those whose seats lie no farther from its own capital than the ground it reached (Carthage’s Sicily and Spain, the Seleucids’ Asia Minor at Apamea). The land passes with its towns, held at first only as firmly as a garrison holds it. Nomads neither cede nor take provinces.
 
+## Dues are food
+
+What the farmers owe is taken out of their harvests: the crown’s take, their lord’s labour dues, the tithe or offerings of their faith, and the masters’ take of what the enslaved grow. Each year on 1 January the economy assesses each cell’s dues, per free farmer or herder and per enslaved worker. At that year’s harvest the collector takes his share at the threshing floor, and from the granary when the harvest falls short. What is not there cannot be taken, and each cell’s share of its dues actually paid is kept. The crown, its provinces, its lords and its churches count only what was paid.
+
+So heavy dues bring hunger, stress and revolts. A failed harvest cuts the crown’s income the next year as well as the farmers’ food. Sects’ gifts from their followers are still not taken from food.
+
 ## Means and men: what each number rests on
 
 Every number the means-and-men rules use, and its ground. *Mechanism* means it is worked out from the state of the world; *source* gives the evidence; *guess* means no evidence stands behind it yet.
