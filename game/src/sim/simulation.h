@@ -15,6 +15,7 @@
 
 #include "core/hash.h"
 #include "core/jobs.h"
+#include "core/rng.h"
 #include "core/scheduler.h"
 #include "sim/climate.h"
 #include "sim/events.h"
@@ -27,7 +28,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 31;
+constexpr uint32_t kSaveVersion = 32;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -85,6 +86,13 @@ struct PolityParams {
     double chiefdom_density = 0.6;    // people per km2 around a settlement before a chiefdom can form there
     double chiefdom_town = 900;       // ...and people in the settlement itself
     double income_rate = 0.03;        // person-years of food taken per farmer or herder per year (in the core)
+    double captains_cut = 0.05;       // what a warrior band's officers draw on top of their men's pay, per man
+    double retinue_share = 0.5;       // of a house's income, what it spends on armed retainers
+    double temple_guard = 0.01;       // ...a priesthood's on temple guards
+    double sect_guard = 0.05;
+    double caravan_guard = 0.02;      // ...a merchant house's on its caravans' guards
+    double alms = 0.02;               // what a believer freely gives a sect, or priests who levy no tithe, a year (as devout)
+    double skim = 0.2;                // the most a greedy governor's household skims of what his province sends the crown
     double tribute_share = 0.3;       // of a tributary's income
     double war_rate = 0.01;          // per neighbouring pair per year, before modifiers (a war is a campaign)
     int truce_years = 10;            // a war that ends with neither side beaten swears a peace of this many years...
@@ -96,6 +104,8 @@ struct PolityParams {
     double submit_chance = 0.4;      // ...at most this likely (less for a bold king, more the more outmatched)
     double client_base = 0.3;        // a conqueror keeps the beaten king as a client (before distance, foreignness, ambition)
     double breakaway_rate = 0.004;    // per governor per year, before modifiers
+    double swallow_ratio = 2.0;       // a war of conquest that takes the capital swallows a realm this many times smaller
+    double state_reach = 1.3;         // how far a state's rule carries from its capital (a kingdom's 0.8, a chiefdom's 0.45)
     double coup_rate = 0.02;          // per organization per year, before modifiers
     double kingdom_tradition = 250;   // years of rule at the capital before a kingdom can form
     double state_tradition = 1000;    // ... and a state, where its scribes write (kingdoms add two a year, chiefdoms one)
@@ -248,7 +258,7 @@ struct War {                // 76 bytes (saved raw); side 0 attacks, side 1 defe
 enum WarFlag : uint8_t { WF_CAPITAL_TAKEN = 1, WF_TRADE_CUT = 2 };
 // A mercenary company (mercenaries.cpp): its organization carries its name, captain and chest (wealth); this, its men
 // and its contract. Saved raw.
-struct Company {            // 36 bytes
+struct Company {            // 40 bytes
     uint32_t org = 0;               // organization
     uint32_t employer = 0;          // polity + 1 paying it now (0: free, looking for work)
     uint32_t war = 0;               // war + 1 it fights in
@@ -259,8 +269,9 @@ struct Company {            // 36 bytes
     float pay = 0;                  // a year, as agreed
     uint8_t side = 0, unpaid = 0;   // which side it fights on; months without pay
     uint16_t idle = 0;              // years without work
+    float muster = 0;               // the strength it was raised at: between hires it recruits back up to it, as its chest allows
 };
-static_assert(sizeof(Company) == 36, "Company must stay 36 bytes with no padding");
+static_assert(sizeof(Company) == 40, "Company must stay 40 bytes with no padding");
 // A tribe (tribes.cpp): kin of herders under a chief, inside a confederation or on their own. Its organization
 // carries its name and its line of chiefs; this, where it belongs and how it stands. Saved raw.
 struct Tribe {              // 24 bytes
@@ -358,6 +369,11 @@ constexpr int32_t kNoSickness = INT32_MIN;
 enum PrivateWarResult : uint8_t { PWR_TRUCE = 0, PWR_CROWN_PEACE = 1, PWR_FEES_TAKEN = 2, PWR_PROVINCE_TAKEN = 3, PWR_OVERTAKEN = 4 };
 constexpr float kFeeShare = 0.5f;   // what a knight keeps of his fee's revenue (and raises men with)
 constexpr float kKeptShare[3] = {0.15f, 0.45f, 0.6f};   // what a holder keeps of his province's revenue, by tenure
+constexpr float kTithe = 0.1f;             // a tithe: a tenth of the harvest (Israelite, Neo-Babylonian esru, medieval Christian)
+constexpr float kClericKeep = 5.0f;        // person-years of food a cleric costs his church: a tenth of the harvest kept the
+                                           // clergy at about 1.5-2% of medieval England's people
+constexpr float kFightingMen = 0.2f;       // men of fighting age (15-40) in a people
+constexpr float kMercRecruit = 0.15f;      // what a new man costs a company: his bounty and his kit (a quarter-year's pay)
 constexpr float kMercPay = 0.6f;            // a year's pay for one man (a levy costs a realm about 0.25-0.5 a year in the field)
 // Trade (trade.cpp): every town is a market; goods move between neighbouring markets toward higher prices.
 enum Good : int { GD_GRAIN, GD_LIVESTOCK, GD_SALT, GD_COPPER, GD_TIN, GD_IRON, GD_LUXURY, GD_CRAFTS, GD_BRONZE, kGoods };
@@ -732,7 +748,9 @@ private:
     void merc_reshare(uint32_t war);                      // shares from men (after its side's numbers change)
     float merc_men(uint32_t war, int side) const;         // hired men on a side
     void merc_release(uint32_t war, uint8_t result);      // the war is over: the companies go
-    uint32_t found_company(uint32_t culture, uint32_t captain, float men, uint32_t cell, std::vector<CauseLink> causes);
+    void fill_officers(uint32_t o);        // court.cpp
+    float willing_men(uint32_t g) const;   // mercenaries.cpp: its young men who would sign on with a company
+    uint32_t found_company(uint32_t culture, uint32_t captain, float men, float chest, uint32_t cell, std::vector<CauseLink> causes);
     // Tribes (tribes.cpp): the kin a confederation is made of, their chiefs and loyalty; who follows a migration,
     // who holds to a new leader.
     void tribes_year(int32_t yr);                          // count, assign, loyalty, defection, joining
@@ -752,6 +770,7 @@ private:
     void make_hereditary(uint32_t k, uint32_t cause);
     bool province_breaks_away(uint32_t k, uint32_t cause, int32_t yr);   // its holder makes himself a king
     std::vector<float> levies_;                            // per polity: men raised by loyal holders last year
+    std::vector<float> court_pay_;                         // per polity: what the crown paid its court this year (economy_year)
     // Stage 3 (feudal.cpp): knights' fees, castles, private war, and the custom that makes fiefs hereditary.
     void feudal_year(int32_t yr);
     void serfdom_year(int32_t yr);                         // serfdom.cpp
@@ -772,6 +791,18 @@ private:
     void confederation_year(int32_t yr);   // herding clans unite under a war leader (polity.cpp)
     bool nomad(uint32_t p) const { return state_.polities[p].flags & PF_NOMAD; }
     uint32_t province_town(uint32_t p, uint32_t near_cell) const;   // settlement + 1, or 0
+    struct Clash { bool a_wins = false; float dead_a = 0, dead_b = 0; };
+    static void battle_toll(Rng& rng, float ratio, bool assault, float& lose, float& win, bool& rout);   // war.cpp
+    static Clash clash(float men_a, float qual_a, float men_b, float qual_b, Rng& rng);
+    float standing_troops(uint32_t p) const;               // provinces.cpp: the crown's own paid men
+    float province_people(uint32_t k) const;
+    float garrison(uint32_t p, float people) const;        // ...quartered among so many of its people
+    uint32_t province_at(uint32_t p, uint32_t town) const;
+    std::pair<float, float> org_force(uint32_t o) const;   // its men with its fiefs' levies: (all, in the realm's host)
+    void carry_off(uint32_t p, uint32_t np, float men, float in_army, float chest, uint32_t ev);
+    struct CourtCount { uint32_t bands = 0, nobles = 0; float scribes = 0; };
+    void org_means(uint32_t o, const CourtCount& k, int32_t yr);   // court.cpp: an organization's income and armed men
+    void cede_provinces(uint32_t d, uint32_t a, uint32_t war_ev, int32_t yr, uint32_t front);   // war.cpp: the beaten give up the provinces nearest the victor
     bool crown_fights(uint32_t crown, uint32_t rebels, double roll) const;   // march to win back a breakaway?
     void annex_land(uint32_t a, const std::vector<uint32_t>& land);
     void war_month(uint32_t w, int month, int32_t yr);

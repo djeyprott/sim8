@@ -132,6 +132,7 @@ void Simulation::tribes_year(int32_t yr) {
     for (uint32_t t = 0; t < nt; ++t) {
         if (!alive_t(t)) continue;
         T[t].people = people[t];
+        state_.orgs[T[t].org].men = 0.1f * people[t];   // (its fighting men: a herdsman is a warrior, as in its confederation)
         if (people[t] > 0) hunger[t] /= people[t];
         // Too few to be a tribe, or long on their own and scattered among their kin: the name is forgotten.
         if (people[t] < 100.0f || (!T[t].polity && yr - T[t].since > 150)) {

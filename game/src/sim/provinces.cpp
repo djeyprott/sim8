@@ -87,6 +87,58 @@ void Simulation::make_hereditary(uint32_t k, uint32_t cause) {
 }
 
 // The holder makes himself a king in his province's seat (as governors broke away before provinces).
+// The men a realm keeps under arms are quartered where its people are: the crown's paid troops in a district are their
+// share of the standing host (what it fields beyond its lords' levies and retainers).
+float Simulation::standing_troops(uint32_t p) const {
+    const float lev = p < levies_.size() ? levies_[p] : 0.0f;
+    return std::max(0.0f, state_.polities[p].army - lev);
+}
+
+float Simulation::province_people(uint32_t k) const {
+    const Province& pr = state_.provinces[k];
+    float n = 0;
+    for (uint32_t c = 0; c < state_.cell_province.size(); ++c)
+        if (state_.cell_province[c] == k + 1 && state_.cell_owner[c] == pr.polity && c < cell_people_.size()) n += cell_people_[c];
+    return n;
+}
+
+float Simulation::garrison(uint32_t p, float people) const {
+    return standing_troops(p) * std::clamp(people / std::max(state_.polities[p].pop, 1.0f), 0.0f, 1.0f);
+}
+
+// The province a town is the seat of (+1), in its realm.
+uint32_t Simulation::province_at(uint32_t p, uint32_t town) const {
+    for (uint32_t k = 0; k < state_.provinces.size(); ++k)
+        if (state_.provinces[k].polity == p + 1 && state_.provinces[k].town == town) return k + 1;
+    return 0;
+}
+
+// An organization's armed men, with the levies of the provinces its family holds: (all of them, the part that marches
+// for the crown).
+std::pair<float, float> Simulation::org_force(uint32_t o) const {
+    const Organization& g = state_.orgs[o];
+    const float lf = std::clamp((g.loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
+    float all = g.men, in_army = g.kind == OK_WARRIOR_BAND ? g.men : g.men * lf;
+    for (const Province& pr : state_.provinces)
+        if (pr.polity && pr.polity == g.polity && pr.house == o + 1) {
+            all += pr.levy;
+            if (!pr.war) in_army += pr.levy * std::clamp((pr.loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
+        }
+    return {all, in_army};
+}
+
+// A part of a realm goes its own way with the men who are there and the men who follow its leader: they leave the
+// realm's host as far as they were in it.
+void Simulation::carry_off(uint32_t p, uint32_t np, float men, float in_army, float chest, uint32_t ev) {
+    Polity& old = state_.polities[p];
+    const float out = std::min(in_army, old.army);
+    old.army -= out;
+    realm_shift(p, RF_ARMY, -out, ev);
+    Polity& nw = state_.polities[np];
+    nw.army += men;
+    nw.treasury += chest;
+}
+
 bool Simulation::province_breaks_away(uint32_t k, uint32_t cause, int32_t yr) {
     auto& F = state_.figures;
     const Province pr = state_.provinces[k];
@@ -104,6 +156,18 @@ bool Simulation::province_breaks_away(uint32_t k, uint32_t cause, int32_t yr) {
     if (gov.frustration_ev) causes.push_back({gov.frustration_ev, gov.frustration});
     if (cause) causes.push_back({cause, 1.0f});
     const uint32_t ev = log_event(e, causes);
+    // What goes with him: the crown's troops quartered in his province, the men his lands raise, his family's or his
+    // household's retainers, and what he has laid by.
+    const float here = garrison(p, province_people(k));
+    const float lf = pr.war ? 0.0f : std::clamp((pr.loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
+    float men = here + pr.levy, in_army = here + pr.levy * lf;
+    const uint32_t follow = pr.house ? pr.house : (gov.org && state_.orgs[gov.org - 1].kind == OK_HOUSEHOLD ? gov.org : 0);
+    if (follow && state_.orgs[follow - 1].ended == kAlive) {
+        const Organization& h = state_.orgs[follow - 1];
+        men += h.men;
+        in_army += h.men * std::clamp((h.loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
+    }
+    const float chest = std::max(pr.purse, 0.0f) + (follow ? std::max(state_.orgs[follow - 1].wealth, 0.0f) : 0.0f);
     end_province(k);
     F[gf].role = FR_NONE;
     const uint8_t lvl = uint8_t(std::max(1, state_.polities[p].level - 1));
@@ -127,9 +191,16 @@ bool Simulation::province_breaks_away(uint32_t k, uint32_t cause, int32_t yr) {
         h.kind = OK_ROYAL_HOUSE;
         h.polity = np + 1;
         h.loyalty = 1.0f;
+        h.men = 0;   // (its retainers are the new realm's host now)
+        h.wealth = 0;
         npp.house = hh + 1;
         F[gf].house = hh + 1;
         F[gf].org = 0;
+    }
+    carry_off(p, np, men, in_army, chest, ev);
+    if (follow && state_.orgs[follow - 1].kind != OK_ROYAL_HOUSE) {   // (a household that did not take the throne goes with him all the same)
+        state_.orgs[follow - 1].men = 0;
+        state_.orgs[follow - 1].wealth = 0;
     }
     Polity& pp = state_.polities[p];
     pp.legitimacy = std::max(0.0f, pp.legitimacy - 0.08f);

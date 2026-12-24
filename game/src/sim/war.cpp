@@ -116,6 +116,47 @@ void Simulation::rebellion_war(uint32_t crown, uint32_t rebels, bool for_throne,
     if (R.cause && state_.events[R.cause - 1].flags == 4) W.morale[rs] = 0.6f;
 }
 
+// The provinces a victor's army holds at the peace: those whose seats lie no farther from its own capital than the
+// ground it has reached (it marched through them, or stands in them).
+void Simulation::cede_provinces(uint32_t d, uint32_t a, uint32_t war_ev, int32_t yr, uint32_t front) {
+    const auto& PR = state_.provinces;
+    const uint32_t acap = state_.polities[a].capital_cell;
+    std::vector<std::pair<double, uint32_t>> near;   // km from the victor's capital, province
+    for (uint32_t k = 0; k < PR.size(); ++k)
+        if (PR[k].polity == d + 1 && PR[k].town < state_.settlements.size())
+            near.push_back({km_between(state_.settlements[PR[k].town].cell, acap), k});
+    if (near.empty()) return;
+    std::sort(near.begin(), near.end());
+    const size_t n = state_.cell_owner.size();
+    std::vector<uint8_t> take(PR.size() + 1, 0);
+    uint32_t cells = 0, count = 0;
+    const double reached = km_between(front, acap);
+    for (const auto& [km, k] : near) {
+        if (km > reached) break;
+        take[k + 1] = 1;
+        cells += PR[k].cells;
+        ++count;
+    }
+    if (!count) return;
+    float area = 0;
+    const float held = float(pol_.garrison_rule);
+    for (size_t c = 0; c < n; ++c)
+        if (state_.cell_owner[c] == d + 1 && state_.cell_province[c] < take.size() && take[state_.cell_province[c]]) {
+            state_.cell_owner[c] = a + 1;
+            state_.cell_control[c] = std::min(state_.cell_control[c], held);
+            area += world_.area[c];
+        }
+    Event e;
+    e.year = yr;
+    e.type = EV_CEDES;
+    e.culture = d;
+    e.culture2 = a;
+    e.cell = state_.settlements[PR[near[0].second].town].cell;
+    e.amount = float(count);
+    e.amount2 = area;
+    log_event(e, {{war_ev, 1.0f}});
+}
+
 // Does a realm march to win back a province that broke away? If its ruler dares and its army is up to it.
 bool Simulation::crown_fights(uint32_t crown, uint32_t rebels, double roll) const {
     const Polity& C = state_.polities[crown];
@@ -436,7 +477,7 @@ done:
         // Swallowing a kingdom whole takes a clear edge; otherwise its rulers bow and pay.
         const Polity& A = state_.polities[W.side[0]];
         const Polity& D = state_.polities[W.side[1]];
-        const bool swallow = D.level == 1 || (A.level >= D.level && A.pop >= 2.0f * D.pop) || (A.flags & PF_NOMAD);
+        const bool swallow = D.level == 1 || (A.level >= D.level && A.pop >= float(pol_.swallow_ratio) * D.pop) || (A.flags & PF_NOMAD);
         war_ends(wi, W.aim == WA_CONQUEST && swallow ? WR_CONQUERED : WR_TRIBUTE, yr, 0);
     }
     else if (W.score >= 0.6f) war_ends(wi, W.aim == WA_CONQUEST && (W.flags & WF_CAPITAL_TAKEN) ? WR_CONQUERED : WR_TRIBUTE, yr, 0);
@@ -444,6 +485,31 @@ done:
     else if (W.exhaustion[0] >= 1.0f) war_ends(wi, W.score > 0.25f ? WR_TRIBUTE : W.score < -0.1f ? WR_FAILED : WR_EXHAUSTED, yr, 0);
     else if (W.exhaustion[1] >= 1.2f) war_ends(wi, W.score > -0.1f ? WR_TRIBUTE : WR_EXHAUSTED, yr, 0);
     else if (W.months >= 72) war_ends(wi, WR_EXHAUSTED, yr, 0);
+}
+
+// What a battle costs: the beaten lose a tenth to a fifth of their men, a quarter to nearly half in a rout (a rout is
+// likelier the more lopsided the fight), the victors 3-9% (more storming walls). Pre-modern battle tolls: Bodart's and
+// Clodfelter's tallies put victors' losses near 5-10% and the beaten's at 15-30% or more once they broke.
+void Simulation::battle_toll(Rng& rng, float ratio, bool assault, float& lose, float& win, bool& rout) {
+    rout = ratio > 1.6f || rng.uniform() < 0.25;
+    lose = rout ? 0.25f + 0.2f * float(rng.uniform()) : 0.1f + 0.1f * float(rng.uniform());
+    win = (assault ? 0.08f : 0.03f) + 0.06f * float(rng.uniform());
+}
+
+// A fight off the campaign trail (a revolt against the troops on the spot, a civil war at court), decided as battles
+// are: numbers times quality, squared (Lanchester), with the day's luck; bled as battles are.
+Simulation::Clash Simulation::clash(float men_a, float qual_a, float men_b, float qual_b, Rng& rng) {
+    const float sa = men_a * qual_a * float(dm::exp(0.25 * rng.normal()));
+    const float sb = men_b * qual_b * float(dm::exp(0.25 * rng.normal()));
+    Clash r;
+    r.a_wins = rng.uniform() < double(sa) * sa / (double(sa) * sa + double(sb) * sb + 1.0);
+    const float ratio = r.a_wins ? sa / std::max(sb, 1.0f) : sb / std::max(sa, 1.0f);
+    float lose, win;
+    bool rout;
+    battle_toll(rng, ratio, false, lose, win, rout);
+    r.dead_a = men_a * (r.a_wins ? win : lose);
+    r.dead_b = men_b * (r.a_wins ? lose : win);
+    return r;
 }
 
 bool Simulation::war_battle(uint32_t wi, int month, int32_t yr, bool assault) {
@@ -472,9 +538,9 @@ bool Simulation::war_battle(uint32_t wi, int month, int32_t yr, bool assault) {
     const float hd = (D.flags & PF_NOMAD) && !assault ? 1.0f + 0.75f * polity_mod(d, TE_RAID) * open : 1.0f;
     const bool won = rng.uniform() < double(sa) * ha * sa * ha / (double(sa) * ha * sa * ha + double(sd) * hd * sd * hd + 1.0);
     const float ratio = won ? sa / std::max(sd, 1.0f) : sd / std::max(sa, 1.0f);
-    const bool rout = ratio > 1.6f || rng.uniform() < 0.25;
-    const float lose = rout ? 0.25f + 0.2f * float(rng.uniform()) : 0.1f + 0.1f * float(rng.uniform());
-    const float win = (assault ? 0.08f : 0.03f) + 0.06f * float(rng.uniform());
+    float lose, win;
+    bool rout;
+    battle_toll(rng, ratio, assault, lose, win, rout);
     const float dead_a = W.men[0] * (won ? win : lose), dead_d = W.men[1] * (won ? lose : win);
     W.men[0] -= dead_a;
     W.men[1] -= dead_d;
@@ -784,7 +850,9 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
                 const uint32_t cm = W.commander[1] && F[W.commander[1] - 1].died == kAlive && F[W.commander[1] - 1].role != FR_RULER
                                         ? W.commander[1] - 1
                                         : new_figure(D.culture, 0, yr - 30, 0, 0, 0, 0);
-                found_company(D.culture, cm, 0.5f * W.men[1], D.capital_cell, {{ev, 1.0f}});
+                const float chest = 0.5f * std::max(D.treasury, 0.0f);   // (they carry off what is left of the war chest)
+                D.treasury -= chest;
+                found_company(D.culture, cm, 0.5f * W.men[1], chest, D.capital_cell, {{ev, 1.0f}});
             }
             if (slavery_lawful(a) && !land.empty()) {
                 Groups& G = state_.groups;
@@ -892,6 +960,9 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
             }
         } else {
             D.overlord = a + 1;
+            // A war of conquest won without swallowing the realm: the beaten king pays, and gives up the provinces the
+            // victor's army stands in.
+            if (W.aim == WA_CONQUEST && A.level >= 2 && D.level >= 2 && !((A.flags | D.flags) & PF_NOMAD)) cede_provinces(d, a, ev, yr, W.cell[0]);
         }
     } else if (result == WR_RAIDED) {
         realm_shift(a, RF_LEGITIMACY, std::min(0.05f, 1.0f - A.legitimacy), ev);

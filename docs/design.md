@@ -2566,6 +2566,62 @@ Lethality, spread, virgin soil and the crowd diseases’ 4% toll where they have
 
 The world at 1 CE is now within history’s range, and Asia has doubled beside Europe. Founded faiths fell back from 46% to 15%, nearer history’s tenth or more. One run stays at 72 M at 1 CE. The largest realm shrank somewhat, still well short of Han or Rome.
 
+## Organizations: means and men
+
+Every body in a realm, and every realm, keeps armed men and lives on income that someone actually paid. Nothing is conjured: each share of food an organization gets is taken from a payer, and its men cost what a warrior costs the crown, a person-year of food each, kept as far as its income and chest run.
+
+- **Noble houses and scribes** share the crown’s court pay (a tenth of its income per tier of rule) with the officials of no house, by their numbers. A house spends half of its share on retainers. Its provinces raise their own levies besides.
+- **A governor’s household**: an appointed governor’s salary, plus what a greedy one skims of what his province sends the crown (up to a fifth, by his greed).
+- **Priesthoods**: their temples’ lands, and the tithe. A faith with an ordered priesthood that is in favour levies a tenth of its followers’ harvests, on top of the crown’s dues, paid as fully as the people are devout; other faiths, and priesthoods out of favour, get what believers freely give. Their clergy are as many as their income keeps, at 5 person-years of food each, so a tithe keeps about 1.5-2% of the faithful as clergy, as in medieval England. Temple guards are a hundredth of their income.
+- **Warrior bands** command the crown’s paid standing troops, an equal share each with the royal guard; their officers draw a captains’ cut from the treasury.
+- **Merchant houses** live on trade, and pay a few caravan guards; **sects** on their followers’ gifts.
+- **Companies** are their men; they set out with the stores their recruits bring, live on pay, and share the beaten side’s treasury as spoils. A beaten army that turns company carries off half of what is left of the war chest. **Tribes** field a tenth of their people.
+
+A realm’s host is its paid standing troops, plus the levies of its loyal provinces, plus the retainers of its loyal houses and governors. Temple guards, caravan guards and a sect’s men stay to guard their own.
+
+When a realm splits, the men go where they are:
+
+- **A rebel governor** takes the crown’s troops quartered in his province (the standing host’s share by the province’s people), his province’s levy and knights, his family’s or household’s retainers, and his own purse and chest. The crown’s host loses only what of these marched for it.
+- **A governor rises** only after weighing his chance: his men against the rest of the crown’s host, as a battle would decide it (numbers squared).
+- **A claimant who loses a succession** takes the troops in his town’s province and his backers’ men: their retainers, their fiefs’ levies, and the troops their warrior bands command.
+- **A realm that falls apart**: each successor keeps the troops quartered in its province, its levy, its governor’s retainers, and its share of the stores by its people.
+- **Revolts and civil wars at court** are fought as battles are (numbers times arms and drill, squared, with the day’s luck; bled at battle rates). Rebels are the district’s men of fighting age, as hard pressed as their people are; against them stand the crown’s troops quartered in their province (or about the capital) and the province’s loyal levy. In a civil war at court, the beaten side’s men fight the rest of the host.
+- **Unpaid men leave** in a fiscal crisis as many as the crown owes a year’s pay to.
+
+Organizations’ power in the realm counts their armed men twice over their members.
+
+## Provinces ceded at the peace
+
+A kingdom or state that wins a war of conquest without swallowing its foe takes tribute, and the provinces its army stands in: those whose seats lie no farther from its own capital than the ground it reached (Carthage’s Sicily and Spain, the Seleucids’ Asia Minor at Apamea). The land passes with its towns, held at first only as firmly as a garrison holds it. Nomads neither cede nor take provinces.
+
+## Means and men: what each number rests on
+
+Every number the means-and-men rules use, and its ground. *Mechanism* means it is worked out from the state of the world; *source* gives the evidence; *guess* means no evidence stands behind it yet.
+
+| Value | Ground |
+| --- | --- |
+| Battle tolls: the beaten 10-20% (25-45% routed), victors 3-9% | Source: pre-modern battle tallies (Bodart; Clodfelter) |
+| Who wins a fight: numbers times quality, squared | Mechanism (Lanchester’s square law, as battles in wars) |
+| Men of fighting age, a fifth of a people | Source: model life tables for pre-modern populations (Coale-Demeny West, low life expectancy: men 15-39 about 19-20%) |
+| Rebels and company recruits: fighting men times the group’s stress | Mechanism |
+| Company recruits, scaled by how warlike their people are | Mechanism (the culture’s martial trait) |
+| A company holds together at its captain’s death with an officer and three months’ pay | Mechanism (three months is how long its men wait unpaid before turning) |
+| Troops quartered by people; the rebel’s, successor’s and claimant’s men | Mechanism |
+| A governor’s chance to hold out, numbers squared | Mechanism |
+| Provinces ceded: those the victor’s army reached | Mechanism |
+| Unpaid men desert by the debt, a person-year each | Mechanism |
+| A recruit’s bounty and kit, a quarter-year’s pay | Guess |
+| Retainers: a house 50% of its income, temple guards 1%, a sect 5%, caravan guards 2% | Guess |
+| Warrior-band captains’ cut, 5% per man | Guess |
+| A greedy governor’s skim, up to 20% of what his province sends | Guess |
+| Court pay, a tenth of the crown’s income per tier of rule | Guess |
+| Organizations’ chests melt 8% a year | Guess |
+| Clergy: as many as the church’s income keeps, at 5 person-years each | Source: a tenth of the harvest kept the clergy at about 1.5-2% of medieval England’s people, so about 5 person-years a cleric |
+| Tithe: a tenth of the followers’ harvests, levied by faiths with an ordered priesthood that is in favour, paid on top of the crown’s dues and as fully as the people are devout | Source: the tenth of Israelite, Neo-Babylonian (esru) and medieval Christian tithes. Who levies it is a mechanism (the faith’s hierarchy doctrine). How devotion sets how much is paid is a guess |
+| Freely given offerings (to sects, and to priests who levy no tithe), 0.02 a believer | Guess |
+| Legitimacy: a breakaway costs 0.08, crushing it gains 0.06, a won revolt costs 0.15 | Guess (legitimacy is a scale of the simulation’s own) |
+| The smallest company, 300 men | Definition |
+
 Save version 27.
 
 Save version 26.

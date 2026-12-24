@@ -136,7 +136,7 @@ enum OrgRule : uint8_t { OR_HEREDITARY, OR_ELECTED, OR_APPOINTED };   // how lea
 const char* org_rule_name(uint8_t r);
 enum Agenda : int { AG_WEALTH, AG_INFLUENCE, AG_PIETY, AG_INDEPENDENCE, kAgenda };
 
-struct Organization {           // 76 bytes
+struct Organization {           // 88 bytes
     uint32_t polity = 0;        // polity + 1 it serves (0 = none now)
     uint32_t culture = 0;
     uint32_t leader = 0;        // figure + 1
@@ -157,7 +157,13 @@ struct Organization {           // 76 bytes
     uint8_t status = OS_SANCTIONED, rule = OR_HEREDITARY;
     uint16_t dynasties = 1;     // ruling houses it has served
     uint16_t pad = 0;
+    // Its armed men and what pays for them (court.cpp: org_means): every one of them is fed by someone. Retainers are
+    // paid from its income; a warrior band commands the crown's own paid men; a company or a tribe is its fighters.
+    // (A house's provinces raise their own levies besides: Province::levy.)
+    float men = 0;
+    float income = 0;           // last year's, person-years of food
+    float earned = 0;           // paid in so far this year (trade, temple lands, contracts), counted at year's end
 };
-static_assert(sizeof(Organization) == 76, "Organization must stay 76 bytes with no padding");
+static_assert(sizeof(Organization) == 88, "Organization must stay 88 bytes with no padding");
 
 }  // namespace sim8
