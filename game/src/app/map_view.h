@@ -97,6 +97,7 @@ public:
                         std::vector<uint8_t>& rgba, int width, bool wrap);
 
 private:
+    double spacing_ = 0;   // between neighbouring cell centres (unit sphere), for the wandering borders
     const World& world_;
     ClimatePalette palette_;
     int w_, h_;

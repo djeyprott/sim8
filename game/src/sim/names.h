@@ -37,6 +37,11 @@ public:
     // was named in; otherwise as its namers say it.
     std::string settlement(uint32_t s, uint32_t speaker = 0xFFFFFFFFu, int32_t year = INT32_MAX) const;
     std::string settlement_meaning(uint32_t s) const;
+    // A people's name as another people says it (their own name, taken into the speaker's tongue): what the
+    // neighbours call them. The speaker is a language.
+    std::string culture_as(uint32_t c, uint32_t speaker, int32_t year = INT32_MAX) const;
+    // Towns whose names passed into another language (the simulation's record of them).
+    void set_name_layers(const std::vector<NameLayer>* layers) { layers_ = layers; }
     std::string god(uint32_t religion, int32_t year = INT32_MAX) const;   // "Ombraf"
     std::string god_meaning(uint32_t religion) const;   // "sky father"
     // A religion's name: a founded faith's own ("Akhtuvan", "holy dawn"), a folk religion's after its god.
@@ -58,6 +63,9 @@ public:
 
 private:
     void god_concepts(uint32_t r, uint16_t& a, uint16_t& b) const;
+    // A town's name in sounds, as its own people said it in `year`, and the language that was.
+    std::string town_sounds(uint32_t s, int32_t year, uint32_t& language, size_t limit) const;
+    const std::vector<NameLayer>* layers_ = nullptr;
     const World& world_;
     const std::vector<Culture>& cultures_;
     const std::vector<Language>& languages_;

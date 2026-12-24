@@ -429,6 +429,33 @@ void ChronicleView::draw_culture(const ChronicleInputs& in, uint32_t c) {
         ImGui::Text("%s people (at most %s)", people(cu.pop).c_str(), people(cu.peak).c_str());
     }
     if (cu.origin_cell < in.world.n && ImGui::SmallButton("Show homeland on map")) map_request_.cell = int32_t(cu.origin_cell);
+    {   // What the great peoples about them call them, each in its own tongue.
+        std::vector<std::pair<float, uint32_t>> near;
+        const float* hp = &in.world.pos[3 * size_t(cu.origin_cell)];
+        for (uint32_t o = 0; o < in.cultures.size(); ++o) {
+            const Culture& oc = in.cultures[o];
+            if (o == c || (oc.flags & CF_ENDED) || oc.pop <= 0 || oc.origin_cell >= in.world.n) continue;
+            const float* op = &in.world.pos[3 * size_t(oc.origin_cell)];
+            const float d2 = (hp[0] - op[0]) * (hp[0] - op[0]) + (hp[1] - op[1]) * (hp[1] - op[1]) + (hp[2] - op[2]) * (hp[2] - op[2]);
+            if (d2 > 0.055f) continue;   // (homelands within about 1,500 km)
+            if (in.names.culture_as(c, oc.language) == in.names.culture(c)) continue;
+            near.push_back({-oc.pop, o});
+        }
+        std::sort(near.begin(), near.end());
+        std::vector<std::string> seen;
+        bool any = false;
+        for (const auto& [neg, o] : near) {
+            const std::string as = in.names.culture_as(c, in.cultures[o].language);
+            if (std::find(seen.begin(), seen.end(), as) != seen.end()) continue;
+            seen.push_back(as);
+            if (!any) ImGui::SeparatorText("What others call them");
+            any = true;
+            ImGui::Text("the %s, to", as.c_str());
+            ImGui::SameLine();
+            entity_link(in, {ET_CULTURE, o});
+            if (seen.size() >= 5) break;
+        }
+    }
 
     ImGui::SeparatorText("Lineage");
     if (cu.parent) {
@@ -635,6 +662,19 @@ void ChronicleView::draw_settlement(const ChronicleInputs& in, uint32_t s) {
     entity_link(in, {ET_LANGUAGE, st.name_language});
     ImGui::SameLine();
     ImGui::TextDisabled("in %s", format_year(st.name_year).c_str());
+    if (in.name_layers) {   // its name passing into the tongues its people came to speak
+        bool any = false;
+        for (const NameLayer& nl : *in.name_layers) {
+            if (nl.settlement != s) continue;
+            if (!any) ImGui::SeparatorText("Its names");
+            any = true;
+            ImGui::Text("%s: its people now speak", format_year(nl.year).c_str());
+            ImGui::SameLine();
+            entity_link(in, {ET_LANGUAGE, nl.language});
+            ImGui::SameLine();
+            ImGui::Text("and call it %s", in.names.settlement(s, 0xFFFFFFFFu, nl.year).c_str());
+        }
+    }
     if (st.cell < in.world.n && ImGui::SmallButton("Show on map")) map_request_.cell = int32_t(st.cell);
     draw_population(in, {ET_SETTLEMENT, s}, "people");
     draw_timeline(in, {ET_SETTLEMENT, s});

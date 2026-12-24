@@ -10,6 +10,62 @@
 
 namespace sim8 {
 
+constexpr double kWanderAmp = 0.45;    // how far a pixel is pushed, in cell spacings
+constexpr double kWanderFreq = 1.2;    // bends per cell spacing
+
+namespace {
+// Borders that wander: each pixel's place on the sphere is pushed about by smooth noise before its nearest cell is
+// found, so cell edges (and the coasts and realm borders drawn along them) bend instead of running straight. The
+// push is the same for every pixel at the same place, so both sides of an edge agree and a click picks the cell drawn.
+// (Drawing only: the simulation never sees it.)
+double grad3(int h, double x, double y, double z) {
+    switch (h & 15) {
+        case 0: return x + y; case 1: return -x + y; case 2: return x - y; case 3: return -x - y;
+        case 4: return x + z; case 5: return -x + z; case 6: return x - z; case 7: return -x - z;
+        case 8: return y + z; case 9: return -y + z; case 10: return y - z; case 11: return -y - z;
+        case 12: return x + y; case 13: return -y + z; case 14: return -x + y; default: return -y - z;
+    }
+}
+struct Perlin {
+    uint8_t p[512];
+    explicit Perlin(uint64_t seed) {
+        uint8_t q[256];
+        for (int i = 0; i < 256; ++i) q[i] = uint8_t(i);
+        uint64_t st = seed;
+        for (int i = 255; i > 0; --i) {
+            st = st * 6364136223846793005ull + 1442695040888963407ull;
+            const int j = int((st >> 33) % uint64_t(i + 1));
+            std::swap(q[i], q[j]);
+        }
+        for (int i = 0; i < 512; ++i) p[i] = q[i & 255];
+    }
+    double operator()(double x, double y, double z) const {   // about -1..1
+        const double fx = std::floor(x), fy = std::floor(y), fz = std::floor(z);
+        const int X = int(fx) & 255, Y = int(fy) & 255, Z = int(fz) & 255;
+        x -= fx; y -= fy; z -= fz;
+        auto fade = [](double t) { return t * t * t * (t * (t * 6 - 15) + 10); };
+        const double u = fade(x), v = fade(y), w = fade(z);
+        const int A = p[X] + Y, AA = p[A] + Z, AB = p[A + 1] + Z, B = p[X + 1] + Y, BA = p[B] + Z, BB = p[B + 1] + Z;
+        auto L = [](double t, double a, double b) { return a + t * (b - a); };
+        return L(w, L(v, L(u, grad3(p[AA], x, y, z), grad3(p[BA], x - 1, y, z)), L(u, grad3(p[AB], x, y - 1, z), grad3(p[BB], x - 1, y - 1, z))),
+                 L(v, L(u, grad3(p[AA + 1], x, y, z - 1), grad3(p[BA + 1], x - 1, y, z - 1)),
+                   L(u, grad3(p[AB + 1], x, y - 1, z - 1), grad3(p[BB + 1], x - 1, y - 1, z - 1))));
+    }
+};
+const Perlin& wander_noise(int axis) {
+    static const Perlin n[3] = {Perlin(0x5EED0001), Perlin(0x5EED0002), Perlin(0x5EED0003)};
+    return n[axis];
+}
+// spacing: the distance between neighbouring cell centres on the unit sphere.
+void wander(double& x, double& y, double& z, double spacing) {
+    const double f1 = kWanderFreq / spacing, f2 = 2.7 * f1, a1 = kWanderAmp * spacing, a2 = 0.35 * a1;
+    double d[3];
+    for (int k = 0; k < 3; ++k)
+        d[k] = a1 * wander_noise(k)(x * f1, y * f1, z * f1) + a2 * wander_noise(k)(x * f2 + 17.3, y * f2 - 5.1, z * f2 + 9.7);
+    x += d[0]; y += d[1]; z += d[2];
+}
+}  // namespace
+
 const char* map_mode_name(MapMode m) {
     switch (m) {
         case MapMode::Terrain: return "Terrain";
@@ -50,6 +106,7 @@ MapView::MapView(const World& world, int width, int height)
         bucket[size_t(by) * bw + bx].push_back(c);
     }
     lookup_.assign(size_t(w_) * h_, -1);
+    spacing_ = std::sqrt(4.0 * 3.141592653589793 / std::max<double>(world.n, 1)) * 1.07;   // (hexagons: centre to centre)
     for (int py = 0; py < h_; ++py) {
         double lat = 90.0 - (py + 0.5) * 180.0 / h_;
         double cl = std::cos(lat * 0.017453292519943295), sl = std::sin(lat * 0.017453292519943295);
@@ -61,6 +118,7 @@ MapView::MapView(const World& world, int width, int height)
             double lon = -180.0 + (px + 0.5) * 360.0 / w_;
             double x = cl * std::cos(lon * 0.017453292519943295), y = cl * std::sin(lon * 0.017453292519943295),
                    z = sl;
+            wander(x, y, z, spacing_);
             int bx = std::clamp(int((lon + 180.0) / 2.0), 0, bw - 1);
             double best = 1e9;
             int32_t bc = -1;
@@ -482,7 +540,8 @@ void MapView::lookup_view(double x0, double y0, double step, int out_w, int out_
             double mx = std::fmod(x0 + px * step, double(w_));
             if (mx < 0) mx += w_;
             const double lon = -180.0 + mx * 360.0 / w_;
-            const double x = cl * std::cos(lon * kDeg), y = cl * std::sin(lon * kDeg), z = sl;
+            double x = cl * std::cos(lon * kDeg), y = cl * std::sin(lon * kDeg), z = sl;
+            wander(x, y, z, spacing_);
             if (cur < 0) cur = lookup_[size_t(std::min(int(my), h_ - 1)) * w_ + std::min(int(mx), w_ - 1)];
             if (cur < 0) {
                 out[size_t(py) * out_w + px] = -1;

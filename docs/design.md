@@ -2594,6 +2594,24 @@ Organizations’ power in the realm counts their armed men twice over their memb
 
 A kingdom or state that wins a war of conquest without swallowing its foe takes tribute, and the provinces its army stands in: those whose seats lie no farther from its own capital than the ground it reached (Carthage’s Sicily and Spain, the Seleucids’ Asia Minor at Apamea). The land passes with its towns, held at first only as firmly as a garrison holds it. Nomads neither cede nor take provinces.
 
+## Names across tongues
+
+A town keeps the name its founders gave it as long as its people speak their tongue or one descended from it. When most of its people have spoken another tongue for a generation (25 years), the name passes into that tongue as its speakers take in foreign words. From then on it changes with their speech, as Lugdunum became Lyon (in one run, Moro became Molo when its people took up Tuffelun). These changes are kept beside the chronicle, not in it, because what a town is called changes nothing that happens. The town’s page in the app lists them.
+
+A name is said differently by different speakers:
+
+- **Its own people** say it as the last tongue it passed into says it, in that year.
+- **Speakers of a tongue descended from that one** say the inherited form of the same name.
+- **Strangers** say it as their tongue takes in foreign words. A sound their language lacks becomes its nearest own sound (by where and how it is made), and where their tongue never puts two consonants together, or never ends a word on one, its commonest vowel is slipped in.
+
+A realm is named after its capital as its rulers say it, so a realm whose rulers speak another tongue than its capital’s people carries a name foreign to that town. Peoples have outsiders’ names too: each neighbour’s rendering of the people’s own name, shown on the people’s page in the app.
+
+Conquerors do not yet give towns brand-new names (Alexandria, Constantinople), and outsiders’ names are always renderings of the people’s own, never names drawn from elsewhere.
+
+## Map borders
+
+The map draws each pixel in the colour of the nearest cell centre. Before that lookup, each pixel’s place on the sphere is pushed about by smooth noise (two layers of Perlin noise, at about 1.2 bends per cell and 2.7 times that), by up to about half a cell. Cell edges, coasts and realm borders therefore bend instead of running straight. Every pixel at the same place is pushed the same way, so both sides of an edge agree and a click picks the cell drawn. It is drawing only: the simulation never sees it.
+
 ## Dues are food
 
 What the farmers owe is taken out of their harvests: the crown’s take, their lord’s labour dues, the tithe or offerings of their faith, and the masters’ take of what the enslaved grow. Each year on 1 January the economy assesses each cell’s dues, per free farmer or herder and per enslaved worker. At that year’s harvest the collector takes his share at the threshing floor, and from the granary when the harvest falls short. What is not there cannot be taken, and each cell’s share of its dues actually paid is kept. The crown, its provinces, its lords and its churches count only what was paid.
