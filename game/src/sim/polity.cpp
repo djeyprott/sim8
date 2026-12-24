@@ -1118,32 +1118,55 @@ void Simulation::economy_year(int32_t yr) {
     std::vector<float> cell_rev(state_.fees.empty() ? 0 : w.n, 0.0f);   // (what each fee's land pays: feudal.cpp)
     std::vector<float> church(np, 0.0f);   // what the temples' lands pay them (faith.cpp)
     std::unordered_map<uint64_t, std::pair<float, float>> faithful;   // polity << 32 | religion + 1: its followers' farmers, and all of them
+    // What the faithful owe their priests, per farmer (a tithe) or per believer (offerings): by realm and faith.
+    std::unordered_map<uint64_t, std::pair<float, float>> owe_priests;
+    for (const uint32_t og_k : living_orgs())
+        if (const Organization& og = state_.orgs[og_k]; og.kind == OK_PRIESTHOOD && og.ended == kAlive && og.polity && og.polity <= np &&
+                                                         !(state_.polities[og.polity - 1].flags & PF_ENDED)) {
+            const float relig = state_.culture_traits[size_t(state_.polities[og.polity - 1].culture) * kTraits + T_RELIGIOSITY];
+            const bool levied = og.religion && og.religion <= state_.religions.size() &&
+                                state_.religions[og.religion - 1].doctrine[DO_HIERARCHY] > 30 && og.status == OS_SANCTIONED;
+            owe_priests[uint64_t(og.polity - 1) << 32 | og.religion] =
+                levied ? std::pair{kTithe * 0.5f * (1.0f + relig), 0.0f} : std::pair{0.0f, float(P.alms) * 0.5f * (1.0f + relig)};
+        }
+    // Everything owed is food out of the harvests (population.cpp takes it at next year's threshing); what is counted in
+    // is what the cell paid at the last.
+    const bool have_paid = state_.cell_paid.size() == w.n;
+    state_.cell_dues.assign(w.n, 0.0f);
+    state_.cell_dues_bond.assign(w.n, 0.0f);
     for (uint32_t c = 0; c < w.n; ++c) {
         const uint32_t o = state_.cell_owner[c];
         if (!o || cell_tilled_[c] <= 0) continue;
+        const float pf = have_paid ? state_.cell_paid[c] : 1.0f;
         const float ctl = state_.cell_control[c];
         const float tier = ctl >= kCoreControl ? 1.0f : ctl >= kProvinceControl ? 0.6f : 0.3f;
-        income[o - 1] += cell_tilled_[c] * float(P.income_rate) * tier;
+        const float bond = c < cell_bond_.size() ? std::min(cell_bond_[c], cell_tilled_[c]) : 0.0f, free = cell_tilled_[c] - bond;
+        const float take = cell_tilled_[c] * float(P.income_rate) * tier;
+        income[o - 1] += take * pf;
         // The enslaved yield their masters far more than a free farmer pays in dues: the surplus of the estates and
         // workshops of the great families, which the realm shares in.
-        const float sl = c < cell_bond_.size() && cell_bond_[c] > 0 ? cell_bond_[c] * float(P.income_rate) * kSlaveYield * tier : 0.0f;
-        slaves[o - 1] += sl;
+        const float sl = bond > 0 ? bond * float(P.income_rate) * kSlaveYield * tier : 0.0f;
+        slaves[o - 1] += sl * pf;
         // Serfs work their lord's demesne on top of their dues (serfdom.cpp): their land yields its holder more.
         const float sv = serf_share(c);
-        const float sd = sv > 0 ? sv * std::max(0.0f, cell_tilled_[c] - (c < cell_bond_.size() ? cell_bond_[c] : 0.0f)) *
-                                      float(P.income_rate) * kSerfYield * tier
-                                : 0.0f;
-        income[o - 1] += sd;
+        const float sd = sv > 0 ? sv * free * float(P.income_rate) * kSerfYield * tier : 0.0f;
+        income[o - 1] += sd * pf;
         if (c < state_.cell_church.size() && state_.cell_church[c] > 0)
-            church[o - 1] += state_.cell_church[c] * cell_tilled_[c] * float(P.income_rate) * tier;
+            church[o - 1] += state_.cell_church[c] * take * pf;
         if (c < state_.cell_province.size() && state_.cell_province[c])   // (what each province pays: provinces.cpp)
-            prov_rev[state_.cell_province[c] - 1] += cell_tilled_[c] * float(P.income_rate) * tier + sl + sd;
-        if (!cell_rev.empty()) cell_rev[c] = cell_tilled_[c] * float(P.income_rate) * tier + sl + sd;
+            prov_rev[state_.cell_province[c] - 1] += (take + sl + sd) * pf;
+        if (!cell_rev.empty()) cell_rev[c] = (take + sl + sd) * pf;
+        float priests = 0;
         if (cell_top_[c]) {   // (who the land's people pray with: their priests' tithes, below)
-            auto& fr = faithful[uint64_t(o - 1) << 32 | (state_.groups.faith[cell_top_[c] - 1] + 1)];
-            fr.first += cell_tilled_[c];   // (their harvests: about a person-year of food a farmer)
-            fr.second += c < cell_people_.size() ? cell_people_[c] : 0.0f;
+            const uint64_t key = uint64_t(o - 1) << 32 | (state_.groups.faith[cell_top_[c] - 1] + 1);
+            auto& fr = faithful[key];
+            const float people = c < cell_people_.size() ? cell_people_[c] : 0.0f;
+            fr.first += free * pf;   // (their harvests: about a person-year of food a farmer)
+            fr.second += people * pf;
+            if (const auto it = owe_priests.find(key); it != owe_priests.end()) priests = it->second.first * free + it->second.second * people;
         }
+        if (free > 0) state_.cell_dues[c] = (take * free / cell_tilled_[c] + sd + priests) / free;
+        if (bond > 0) state_.cell_dues_bond[c] = (take * bond / cell_tilled_[c] + sl) / bond;
     }
     for (uint32_t p = 0; p < np; ++p) income[p] += slaves[p];
     // The temples' lands pay the priesthood of the realm's faith, not the crown.
