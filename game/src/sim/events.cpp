@@ -32,7 +32,6 @@ const char* event_type_name(uint16_t type) {
         case EV_CULTURE_ENDS: return "Culture ends";
         case EV_LANGUAGE_SWITCH: return "Language switch";
         case EV_LANGUAGE_DIED: return "Language dies";
-        case EV_TOWN_NAME: return "A town's name passes into another tongue";
         case EV_RAID: return "Raid";
         case EV_FEUD_BEGINS: return "Feud begins";
         case EV_FEUD_ENDS: return "Feud ends";
@@ -872,18 +871,6 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_LANGUAGE_DIED:
             std::snprintf(b, sizeof b, "The %s language dies out (once spoken by %.0f people)", lang(e.culture2).c_str(),
                           e.amount);
-            break;
-        case EV_TOWN_NAME:
-            if (nb) {
-                const std::string was = nb->settlement(e.culture2, 0xFFFFFFFFu, when - 1), now = nb->settlement(e.culture2, 0xFFFFFFFFu, when);
-                if (was == now)
-                    std::snprintf(b, sizeof b, "The people of %s now speak %s, and the name fits their tongue as it is", was.c_str(),
-                                  lang(e.culture).c_str());
-                else
-                    std::snprintf(b, sizeof b, "The people of %s now speak %s, and call it %s", was.c_str(), lang(e.culture).c_str(), now.c_str());
-            }
-            else
-                std::snprintf(b, sizeof b, "Settlement %u's name passes into language %u", e.culture2, e.culture);
             break;
         default: std::snprintf(b, sizeof b, "Event %u", e.type);
     }

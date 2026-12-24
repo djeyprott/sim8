@@ -477,7 +477,7 @@ struct NameLayer {           // 16 bytes, no padding
     uint32_t settlement = 0;
     int32_t year = 0;
     uint32_t language = 0;
-    uint32_t event = 0;      // index + 1
+    uint32_t pad = 0;
 };
 
 struct Settlement {         // a village or town past ~1,000 people (36 bytes, no padding)

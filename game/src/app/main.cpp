@@ -1783,7 +1783,7 @@ int main(int argc, char** argv) {
                                          snap->languages, snap->changes, snap->settlements, snap->religions,
                                          snap->polities, snap->figures, snap->orgs, snap->relations,
                                          snap->culture_tech, snap->org_tech, snap->org_script, snap->scripts, snap->tech_first,
-                                         cd.entity_stats, int32_t(snap->map.year), snap->map.day, cd.version};
+                                         cd.entity_stats, int32_t(snap->map.year), snap->map.day, cd.version, &snap->name_layers};
                 chronicle.draw(in);
             }
             ImGui::End();

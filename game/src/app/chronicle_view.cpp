@@ -662,6 +662,19 @@ void ChronicleView::draw_settlement(const ChronicleInputs& in, uint32_t s) {
     entity_link(in, {ET_LANGUAGE, st.name_language});
     ImGui::SameLine();
     ImGui::TextDisabled("in %s", format_year(st.name_year).c_str());
+    if (in.name_layers) {   // its name passing into the tongues its people came to speak
+        bool any = false;
+        for (const NameLayer& nl : *in.name_layers) {
+            if (nl.settlement != s) continue;
+            if (!any) ImGui::SeparatorText("Its names");
+            any = true;
+            ImGui::Text("%s: its people now speak", format_year(nl.year).c_str());
+            ImGui::SameLine();
+            entity_link(in, {ET_LANGUAGE, nl.language});
+            ImGui::SameLine();
+            ImGui::Text("and call it %s", in.names.settlement(s, 0xFFFFFFFFu, nl.year).c_str());
+        }
+    }
     if (st.cell < in.world.n && ImGui::SmallButton("Show on map")) map_request_.cell = int32_t(st.cell);
     draw_population(in, {ET_SETTLEMENT, s}, "people");
     draw_timeline(in, {ET_SETTLEMENT, s});

@@ -268,14 +268,8 @@ void Simulation::town_tongues(int32_t yr) {
             continue;
         }
         if (yr - state_.town_tongue_since[s] < kGeneration || language_descends(tongue, named[s])) continue;
-        Event e;
-        e.year = yr;
-        e.type = EV_TOWN_NAME;
-        e.culture = tongue;
-        e.culture2 = s;
-        e.cell = st.cell;
-        const uint32_t ev = log_event(e);
-        state_.name_layers.push_back({s, yr, tongue, ev});
+        // (recorded beside the chronicle, not in it: what a town is called changes nothing that happens)
+        state_.name_layers.push_back({s, yr, tongue, 0});
         named[s] = tongue;
     }
 }

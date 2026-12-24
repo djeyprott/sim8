@@ -36,6 +36,7 @@ struct ChronicleInputs {
     int32_t now;        // current year
     int day;            // and day of the year
     uint64_t version;   // changes whenever the chronicle data does
+    const std::vector<NameLayer>* name_layers = nullptr;   // towns whose names passed into another tongue
 };
 
 // Something the user asked to see on the map.
