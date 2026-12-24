@@ -32,6 +32,7 @@ const char* event_type_name(uint16_t type) {
         case EV_CULTURE_ENDS: return "Culture ends";
         case EV_LANGUAGE_SWITCH: return "Language switch";
         case EV_LANGUAGE_DIED: return "Language dies";
+        case EV_TOWN_NAME: return "A town's name passes into another tongue";
         case EV_RAID: return "Raid";
         case EV_FEUD_BEGINS: return "Feud begins";
         case EV_FEUD_ENDS: return "Feud ends";
@@ -247,7 +248,7 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_BATTLE: {
             const bool aw = e.flags & 1;
             const std::string winner = aw ? Pol(e.culture) : Pol(e.culture2), loser = aw ? pol(e.culture2) : pol(e.culture);
-            const std::string name = e.spare && nb ? "The battle of " + nb->settlement(e.spare - 1) : "A battle " + at;
+            const std::string name = e.spare && nb ? "The battle of " + nb->settlement(e.spare - 1, 0xFFFFFFFFu, when) : "A battle " + at;
             const std::string led = e.cell2 ? ", led by " + fig(e.cell2 - 1) + "," : "";
             char slaves[64] = "";
             if (e.flags >> 4) std::snprintf(slaves, sizeof slaves, "; about %d of the beaten are led away as slaves", int(e.flags >> 4) * 100);
@@ -259,7 +260,7 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_SIEGE: {
             static const char* sack[] = {"plunders it", "massacres %.0f of its people", "carries %.0f of its people off as slaves",
                                          "spares it"};
-            const std::string city = e.spare && nb ? nb->settlement(e.spare - 1) : "the capital " + at;
+            const std::string city = e.spare && nb ? nb->settlement(e.spare - 1, 0xFFFFFFFFu, when) : "the capital " + at;
             char what[96];
             std::snprintf(what, sizeof what, sack[(e.flags >> 2) & 3], e.amount);
             if (e.flags & 1)
@@ -318,7 +319,7 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
                               e.flags & 1 ? "flees its grazing" : "strikes camp", e.amount, at.c_str(), where(w, e.cell2).c_str());
             break;
         case EV_PESTILENCE: {
-            const std::string town = e.spare && nb ? nb->settlement(e.spare - 1) : "the capital " + at;
+            const std::string town = e.spare && nb ? nb->settlement(e.spare - 1, 0xFFFFFFFFu, when) : "the capital " + at;
             std::snprintf(b, sizeof b, "Sickness spreads in %s, capital of %s, besieged by %s for %.0f months: %.0f die", town.c_str(),
                           pol(e.culture2).c_str(), pol(e.culture).c_str(), e.amount2, e.amount);
             break;
@@ -328,7 +329,7 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
                           e.flags & 1 ? "pays to be spared" : "refuses");
             break;
         case EV_PILLAGE: {
-            const std::string near = e.spare && nb ? "around " + nb->settlement(e.spare - 1) : "near " + at;
+            const std::string near = e.spare && nb ? "around " + nb->settlement(e.spare - 1, 0xFFFFFFFFu, when) : "near " + at;
             if (e.amount2 >= 1)
                 std::snprintf(b, sizeof b, "The warriors of %s ravage the land of %s %s, kill %.0f and carry %.0f off as slaves",
                               pol(e.culture).c_str(), pol(e.culture2).c_str(), near.c_str(), e.amount, e.amount2);
@@ -871,6 +872,18 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_LANGUAGE_DIED:
             std::snprintf(b, sizeof b, "The %s language dies out (once spoken by %.0f people)", lang(e.culture2).c_str(),
                           e.amount);
+            break;
+        case EV_TOWN_NAME:
+            if (nb) {
+                const std::string was = nb->settlement(e.culture2, 0xFFFFFFFFu, when - 1), now = nb->settlement(e.culture2, 0xFFFFFFFFu, when);
+                if (was == now)
+                    std::snprintf(b, sizeof b, "The people of %s now speak %s, and the name fits their tongue as it is", was.c_str(),
+                                  lang(e.culture).c_str());
+                else
+                    std::snprintf(b, sizeof b, "The people of %s now speak %s, and call it %s", was.c_str(), lang(e.culture).c_str(), now.c_str());
+            }
+            else
+                std::snprintf(b, sizeof b, "Settlement %u's name passes into language %u", e.culture2, e.culture);
             break;
         default: std::snprintf(b, sizeof b, "Event %u", e.type);
     }

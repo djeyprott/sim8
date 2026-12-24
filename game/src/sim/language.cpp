@@ -5,6 +5,8 @@
 
 #include "core/rng.h"
 
+#include <cstring>
+
 namespace sim8 {
 
 namespace {
@@ -268,6 +270,109 @@ std::string Lexicon::word(uint32_t language, uint16_t idea, int32_t year) const 
 }
 
 std::string Lexicon::name(uint32_t language, uint16_t a, uint16_t b, int32_t year) const {
+    return spell_name(name_sounds(language, a, b, year));
+}
+
+std::string spell_name(const std::string& sounds) {
+    std::string s = spell(sounds);
+    if (!s.empty()) s[0] = char(std::toupper(static_cast<unsigned char>(s[0])));
+    return s;
+}
+
+std::vector<uint16_t> Lexicon::rules_between(uint32_t language, int32_t from, int32_t to) const {
+    const std::vector<uint16_t> all = rules(language, to), before = rules(language, from);
+    // (the changes before `from` lead the list: the same line of ancestors, cut earlier)
+    size_t k = 0;
+    while (k < before.size() && k < all.size() && before[k] == all[k]) ++k;
+    return std::vector<uint16_t>(all.begin() + std::ptrdiff_t(k), all.end());
+}
+
+const Phonology& Lexicon::phonology(uint32_t language, int32_t year) const {
+    const uint64_t key = uint64_t(language) << 32 | uint32_t(rules(language, year).size());
+    for (const auto& [k, ph] : phon_cache_)
+        if (k == key) return ph;
+    // Its words for the first hundred ideas show what it says.
+    Phonology ph;
+    int vowels[128] = {};
+    for (uint16_t idea = 0; idea < std::min<uint16_t>(100, C_COUNT); ++idea) {
+        const std::string w = word(language, idea, year);
+        for (size_t i = 0; i < w.size(); ++i) {
+            const char c = w[i];
+            if (ph.sounds.find(c) == std::string::npos) ph.sounds += c;
+            if (is_vowel(c)) ++vowels[size_t(uint8_t(c)) & 127];
+            else if (i + 1 < w.size() && !is_vowel(w[i + 1])) ph.clusters = true;
+            else if (i + 1 == w.size()) ph.codas = true;
+        }
+    }
+    int best = 0;
+    for (char v : std::string("aeiou"))
+        if (vowels[size_t(v)] > best) { best = vowels[size_t(v)]; ph.vowel = v; }
+    phon_cache_.push_back({key, ph});
+    if (phon_cache_.size() > 4096) phon_cache_.erase(phon_cache_.begin(), phon_cache_.begin() + 2048);
+    for (const auto& [k, p] : phon_cache_)
+        if (k == key) return p;
+    return phon_cache_.back().second;
+}
+
+namespace {
+// Where and how a consonant is made, for finding a language's nearest sound to one it lacks.
+struct Feat { int place, manner, voiced; };   // place: 0 lips, 1 teeth, 2 palate, 3 velum, 4 throat;
+                                              // manner: 0 stop, 1 nasal, 2 fricative, 3 affricate, 4 approximant
+bool feat_of(char c, Feat& f) {
+    switch (c) {
+        case 'p': f = {0, 0, 0}; return true; case 'b': f = {0, 0, 1}; return true; case 'm': f = {0, 1, 1}; return true;
+        case 'f': f = {0, 2, 0}; return true; case 'v': f = {0, 2, 1}; return true; case 'w': f = {0, 4, 1}; return true;
+        case 't': f = {1, 0, 0}; return true; case 'd': f = {1, 0, 1}; return true; case 'n': f = {1, 1, 1}; return true;
+        case 's': f = {1, 2, 0}; return true; case 'z': f = {1, 2, 1}; return true; case 'T': f = {1, 2, 0}; return true;
+        case 'l': f = {1, 4, 1}; return true; case 'r': f = {1, 4, 1}; return true;
+        case 'S': f = {2, 2, 0}; return true; case 'C': f = {2, 3, 0}; return true; case 'j': f = {2, 4, 1}; return true;
+        case 'k': f = {3, 0, 0}; return true; case 'g': f = {3, 0, 1}; return true; case 'N': f = {3, 1, 1}; return true;
+        case 'X': f = {3, 2, 0}; return true; case 'G': f = {3, 2, 1}; return true;
+        case 'h': f = {4, 2, 0}; return true;
+        default: return false;
+    }
+}
+int vowel_dist(char a, char b) {
+    static const char* order = "ieaou";   // front to back, high to low and round
+    const char* pa = std::strchr(order, a);
+    const char* pb = std::strchr(order, b);
+    if (!pa || !pb) return 9;
+    return std::abs(int(pa - order) - int(pb - order));
+}
+char nearest(char c, const std::string& sounds) {
+    if (sounds.find(c) != std::string::npos) return c;
+    char best = 0;
+    int bd = 1 << 20;
+    if (is_vowel(c)) {
+        for (char s : sounds)
+            if (is_vowel(s) && vowel_dist(c, s) < bd) { bd = vowel_dist(c, s); best = s; }
+        return best ? best : c;
+    }
+    Feat f;
+    if (!feat_of(c, f)) return c;
+    for (char s : sounds) {
+        Feat g;
+        if (is_vowel(s) || !feat_of(s, g)) continue;
+        const int d = 3 * std::abs(f.place - g.place) + 2 * (f.manner != g.manner) + (f.voiced != g.voiced);
+        if (d < bd) { bd = d; best = s; }
+    }
+    return best ? best : c;
+}
+}  // namespace
+
+std::string borrow(const std::string& sounds, const Phonology& into) {
+    std::string w;
+    for (char c : sounds) w += nearest(c, into.sounds);
+    std::string r;
+    for (size_t i = 0; i < w.size(); ++i) {
+        r += w[i];
+        if (!into.clusters && !is_vowel(w[i]) && i + 1 < w.size() && !is_vowel(w[i + 1])) r += into.vowel;
+    }
+    if (!into.codas && !r.empty() && !is_vowel(r.back())) r += into.vowel;
+    return r;
+}
+
+std::string Lexicon::name_sounds(uint32_t language, uint16_t a, uint16_t b, int32_t year) const {
     std::string w1 = word(language, a, year);
     std::string w = w1;
     if (b < C_COUNT) {
@@ -278,9 +383,7 @@ std::string Lexicon::name(uint32_t language, uint16_t a, uint16_t b, int32_t yea
     } else if (w1.size() < 4) {
         w = w1 + word(language, C_PEOPLE, year).substr(0, 2);   // a short name takes a people-suffix
     }
-    std::string s = spell(w);
-    if (!s.empty()) s[0] = char(std::toupper(static_cast<unsigned char>(s[0])));
-    return s;
+    return w;
 }
 
 std::string Lexicon::meaning(uint16_t a, uint16_t b) const {

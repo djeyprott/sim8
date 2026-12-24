@@ -59,6 +59,10 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_LANGUAGE, e.culture2, "adopted");
             add(ET_LANGUAGE, e.cell2, "given up");
             break;
+        case EV_TOWN_NAME:
+            add(ET_LANGUAGE, e.culture, "taken into");
+            add(ET_SETTLEMENT, e.culture2, "renamed");
+            break;
         case EV_LANGUAGE_DIED:
             add(ET_LANGUAGE, e.culture2, "language");
             add(ET_CULTURE, e.culture, "first speakers");

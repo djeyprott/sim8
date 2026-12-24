@@ -28,7 +28,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 33;
+constexpr uint32_t kSaveVersion = 34;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -471,6 +471,15 @@ struct Religion {          // a folk religion that follows its culture, or a fai
 static_assert(sizeof(Religion) == 64, "Religion must stay 64 bytes with no padding");
 const char* religion_kind_name(uint16_t kind);   // "the sky father"
 
+// A town's name passing into another language: its people came to speak `language`, and took the name over into it as
+// it was said in `year` (from then on it changes with their speech). Lugdunum, Lyon.
+struct NameLayer {           // 16 bytes, no padding
+    uint32_t settlement = 0;
+    int32_t year = 0;
+    uint32_t language = 0;
+    uint32_t event = 0;      // index + 1
+};
+
 struct Settlement {         // a village or town past ~1,000 people (36 bytes, no padding)
     uint32_t cell = 0, culture = 0;
     int32_t founded = 0;
@@ -549,6 +558,9 @@ struct SimState {
     std::vector<float> dom_progress;                  // per culture x 64 species: progress toward domestication
     uint64_t world_domesticated = 0;                  // species domesticated anywhere so far
     std::vector<Settlement> settlements;
+    std::vector<NameLayer> name_layers;               // in the order taken up
+    std::vector<uint32_t> town_tongue;                // per settlement: the language most of its people speak + 1
+    std::vector<int32_t> town_tongue_since;           // ...since when
     std::vector<float> culture_traits;                // kTraits per culture: its average
     std::vector<Language> languages;
     std::vector<SoundChange> sound_changes;
@@ -752,7 +764,9 @@ private:
     float merc_men(uint32_t war, int side) const;         // hired men on a side
     void merc_release(uint32_t war, uint8_t result);      // the war is over: the companies go
     void fill_officers(uint32_t o);        // court.cpp
-    float willing_men(uint32_t g) const;   // mercenaries.cpp: its young men who would sign on with a company
+    float willing_men(uint32_t g) const;
+    void town_tongues(int32_t yr);                         // culture.cpp: towns whose people change their speech
+    bool language_descends(uint32_t l, uint32_t ancestor) const;   // mercenaries.cpp: its young men who would sign on with a company
     uint32_t found_company(uint32_t culture, uint32_t captain, float men, float chest, uint32_t cell, std::vector<CauseLink> causes);
     // Tribes (tribes.cpp): the kin a confederation is made of, their chiefs and loyalty; who follows a migration,
     // who holds to a new leader.

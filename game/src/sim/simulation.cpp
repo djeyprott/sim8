@@ -472,6 +472,9 @@ uint64_t Simulation::hash() const {
     h.vec(state_.dom_progress);
     h.value(state_.world_domesticated);
     h.vec(state_.settlements);
+    h.vec(state_.name_layers);
+    h.vec(state_.town_tongue);
+    h.vec(state_.town_tongue_since);
     h.vec(state_.culture_traits);
     h.vec(state_.languages);
     h.vec(state_.sound_changes);
@@ -596,6 +599,9 @@ void Simulation::save(const std::string& path) const {
     w.put("DPRG", state_.dom_progress);
     w.put_value("WDOM", state_.world_domesticated);
     w.put("STLM", state_.settlements);
+    w.put("NLAY", state_.name_layers);
+    w.put("TTNG", state_.town_tongue);
+    w.put("TTSN", state_.town_tongue_since);
     w.put("CTRT", state_.culture_traits);
     w.put("LANG", state_.languages);
     w.put("SNDC", state_.sound_changes);
@@ -723,6 +729,9 @@ void Simulation::load(const std::string& path) {
     s.dom_progress = r.get<float>("DPRG");
     s.world_domesticated = r.get_value<uint64_t>("WDOM");
     s.settlements = r.get<Settlement>("STLM");
+    if (r.has("NLAY")) s.name_layers = r.get<NameLayer>("NLAY");
+    if (r.has("TTNG")) s.town_tongue = r.get<uint32_t>("TTNG");
+    if (r.has("TTSN")) s.town_tongue_since = r.get<int32_t>("TTSN");
     s.culture_traits = r.get<float>("CTRT");
     s.languages = r.get<Language>("LANG");
     s.sound_changes = r.get<SoundChange>("SNDC");

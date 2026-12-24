@@ -55,6 +55,7 @@ struct Snapshot {
     std::vector<GroupRow> groups;
     std::shared_ptr<const ChronicleData> chron;
     std::vector<Settlement> settlements;
+    std::vector<NameLayer> name_layers;   // towns whose names passed into another tongue
     std::vector<Culture> culture_list;
     std::vector<float> culture_traits;
     std::vector<Language> languages;
@@ -259,6 +260,7 @@ private:
                 }
         }
         s->settlements = st.settlements;
+        s->name_layers = st.name_layers;
         s->culture_list = st.cultures;
         s->culture_traits = st.culture_traits;
         s->languages = st.languages;
@@ -567,6 +569,7 @@ int main(int argc, char** argv) {
             names.set_powers(&snap->polities, &snap->figures, &snap->orgs);
             names.set_events(&snap->chron->events);
             names.set_traits(&snap->culture_traits);
+            names.set_name_layers(&snap->name_layers);
             if (snap->version != drawn_version || mode != drawn_mode) {
                 map->cell_colours(mode, snap->map, cell_cols);
                 MapView::fill(map->coarse_lookup(), cell_cols, rgba);

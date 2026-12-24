@@ -236,6 +236,50 @@ void Simulation::culture_init() {
 
 // ---------------------------------------------------------------- every 5 years
 
+bool Simulation::language_descends(uint32_t l, uint32_t ancestor) const {
+    for (int guard = 0; guard < 256 && l < state_.languages.size(); ++guard) {
+        if (l == ancestor) return true;
+        const uint32_t p = state_.languages[l].parent;
+        if (!p) return false;
+        l = p - 1;
+    }
+    return false;
+}
+
+// A town keeps the name its founders gave it as long as its people speak their tongue or one descended from it. When
+// most of its people have spoken another for a generation (25 years), the name passes into that tongue, said as its
+// speakers say foreign words (the chronicle's names follow: names.cpp).
+void Simulation::town_tongues(int32_t yr) {
+    constexpr int32_t kGeneration = 25;
+    const size_t ns = state_.settlements.size();
+    state_.town_tongue.resize(ns, 0);
+    state_.town_tongue_since.resize(ns, yr);
+    std::vector<uint32_t> named(ns);   // the language each town's name is in now
+    for (size_t s = 0; s < ns; ++s) named[s] = state_.settlements[s].name_language;
+    for (const NameLayer& nl : state_.name_layers)
+        if (nl.settlement < ns) named[nl.settlement] = nl.language;
+    for (uint32_t s = 0; s < ns; ++s) {
+        const Settlement& st = state_.settlements[s];
+        if (!st.alive || st.cell >= cell_top_.size() || !cell_top_[st.cell]) continue;
+        const uint32_t tongue = state_.groups.language[cell_top_[st.cell] - 1];
+        if (state_.town_tongue[s] != tongue + 1) {
+            state_.town_tongue[s] = tongue + 1;
+            state_.town_tongue_since[s] = yr;
+            continue;
+        }
+        if (yr - state_.town_tongue_since[s] < kGeneration || language_descends(tongue, named[s])) continue;
+        Event e;
+        e.year = yr;
+        e.type = EV_TOWN_NAME;
+        e.culture = tongue;
+        e.culture2 = s;
+        e.cell = st.cell;
+        const uint32_t ev = log_event(e);
+        state_.name_layers.push_back({s, yr, tongue, ev});
+        named[s] = tongue;
+    }
+}
+
 void Simulation::culture_step() {
     const World& w = world_;
     const int64_t yr = year();
@@ -639,6 +683,7 @@ void Simulation::culture_step() {
         lg.peak = -lg.peak;   // reported once
         log_event(e);
     }
+    town_tongues(int32_t(yr));   // (towns whose people changed their speech)
 }
 
 }  // namespace sim8

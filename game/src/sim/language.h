@@ -58,6 +58,14 @@ int sound_change_count();
 const char* sound_change_name(uint16_t rule);   // "p > f", "final vowels lost"
 
 // Read-only view of the language data (the simulation's, or a snapshot's) that can spell words.
+// What sounds a language has and how it puts them together, as found in its own words (for borrowing names).
+struct Phonology {
+    std::string sounds;         // the phonemes its words use
+    bool clusters = false;      // two consonants together
+    bool codas = false;         // a word may end in a consonant
+    char vowel = 'a';           // its commonest vowel (the one it slips between consonants it cannot say together)
+};
+
 class Lexicon {
 public:
     Lexicon(uint64_t seed, const std::vector<Language>* langs, const std::vector<SoundChange>* changes);
@@ -66,6 +74,11 @@ public:
     // A compound name ("Akhtuvan") of up to two concepts, capitalised.
     std::string name(uint32_t language, uint16_t a, uint16_t b, int32_t year = INT32_MAX) const;
     std::string meaning(uint16_t a, uint16_t b) const;   // "red ford"
+    // The same before spelling: one char per sound (see spell()).
+    std::string name_sounds(uint32_t language, uint16_t a, uint16_t b, int32_t year = INT32_MAX) const;
+    // Sound changes the language took up from `from` (inclusive) to `to` (exclusive), in order.
+    std::vector<uint16_t> rules_between(uint32_t language, int32_t from, int32_t to) const;
+    const Phonology& phonology(uint32_t language, int32_t year) const;   // (cached)
     std::vector<uint16_t> rules(uint32_t language, int32_t year = INT32_MAX) const;   // in the order applied
     uint32_t family(uint32_t language) const;
 
@@ -75,7 +88,14 @@ private:
     const std::vector<Language>* langs_;
     const std::vector<SoundChange>* changes_;
     std::vector<std::vector<uint32_t>> by_language_;   // indices into changes_, per language
+    mutable std::vector<std::pair<uint64_t, Phonology>> phon_cache_;   // (language << 32 | rules applied, its phonology)
 };
+
+// A foreign word as a language takes it in: each sound it lacks becomes its nearest own sound, and consonants it
+// cannot say together, or at a word's end, get its commonest vowel slipped in (Latin Londinium, Arabic Iflatun).
+std::string borrow(const std::string& sounds, const Phonology& into);
+// Spelled and capitalised, as names are written.
+std::string spell_name(const std::string& sounds);
 
 // Phoneme strings use one char per sound; this spells them in Latin letters (S = sh, C = ch...).
 std::string spell(const std::string& phonemes);

@@ -18,6 +18,7 @@ NameBook::NameBook(const Simulation& sim)
     set_powers(&sim.state().polities, &sim.state().figures, &sim.state().orgs);
     set_events(&sim.state().events);
     set_traits(&sim.state().culture_traits);
+    set_name_layers(&sim.state().name_layers);
 }
 
 std::string NameBook::culture(uint32_t c, int32_t year) const {
@@ -58,11 +59,52 @@ bool NameBook::descends(uint32_t l, uint32_t ancestor) const {
     return false;
 }
 
+std::string NameBook::town_sounds(uint32_t s, int32_t year, uint32_t& language, size_t limit) const {
+    const Settlement& st = settlements_[s];
+    // The last time its name passed into another tongue, by then (among the first `limit` such changes).
+    const NameLayer* last = nullptr;
+    size_t at = 0;
+    if (layers_)
+        for (size_t k = 0; k < std::min(limit, layers_->size()); ++k) {
+            const NameLayer& nl = (*layers_)[k];
+            if (nl.settlement == s && nl.year <= year) { last = &nl; at = k; }
+        }
+    if (!last) {
+        language = st.name_language;
+        return lex_.name_sounds(st.name_language, st.name_a, st.name_b, year);
+    }
+    // As the people before them said it then, taken into their tongue, and changed with it since.
+    uint32_t before = 0;
+    std::string w = town_sounds(s, last->year, before, at);
+    language = last->language;
+    w = borrow(w, lex_.phonology(language, last->year));
+    for (uint16_t r : lex_.rules_between(language, last->year, year)) w = apply_sound_change(r, w);
+    return w;
+}
+
 std::string NameBook::settlement(uint32_t s, uint32_t speaker, int32_t year) const {
     if (s >= settlements_.size()) return "?";
-    const Settlement& st = settlements_[s];
-    const uint32_t l = speaker < languages_.size() && descends(speaker, st.name_language) ? speaker : st.name_language;
-    return lex_.name(l, st.name_a, st.name_b, year);
+    uint32_t own = 0;
+    const std::string w = town_sounds(s, year, own, SIZE_MAX);
+    // Its own people's name for it; a speaker of their tongue or one descended from it says it as they do, with his
+    // own tongue's later changes; a stranger says it as his tongue takes in foreign words.
+    if (speaker >= languages_.size() || speaker == own) return spell_name(w);
+    if (descends(speaker, own)) {
+        const NameLayer* last = nullptr;
+        if (layers_)
+            for (const NameLayer& nl : *layers_)
+                if (nl.settlement == s && nl.year <= year) last = &nl;
+        if (!last) return lex_.name(speaker, settlements_[s].name_a, settlements_[s].name_b, year);
+        return spell_name(w);   // (a borrowed name in the parent tongue: close enough)
+    }
+    return spell_name(borrow(w, lex_.phonology(speaker, year)));
+}
+
+std::string NameBook::culture_as(uint32_t c, uint32_t speaker, int32_t year) const {
+    if (c >= cultures_.size()) return "?";
+    const Culture& cu = cultures_[c];
+    if (speaker >= languages_.size() || descends(speaker, cu.language) || descends(cu.language, speaker)) return culture(c, year);
+    return spell_name(borrow(lex_.name_sounds(cu.language, cu.name_a, cu.name_b, year), lex_.phonology(speaker, year)));
 }
 
 std::string NameBook::settlement_meaning(uint32_t s) const {
