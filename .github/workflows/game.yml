@@ -33,9 +33,11 @@ jobs:
       - name: "Same history on every computer: fingerprints (GCC here, MSVC on Windows)"
         timeout-minutes: 15
         run: bash game/tests/check_fingerprints.sh world_f77.s8w ./build/sim8_headless
-      - name: "Batch runner: 8 seeds x 9,000 years against the calibration targets, then on to 1 CE (reported)"
-        timeout-minutes: 45
-        run: ./build/sim8_batch --world world_f77.s8w --seeds 8 --years 9000 --every 1500 --extend 1000 --csv batch.csv
+      # 16 seeds: with 8, a median check could land outside its band on an unlucky draw of histories (the writing
+      # check read 40.2% on seeds 1-8 and 29.2% on seeds 1-16).
+      - name: "Batch runner: 16 seeds x 9,000 years against the calibration targets, then on to 1 CE (reported)"
+        timeout-minutes: 90
+        run: ./build/sim8_batch --world world_f77.s8w --seeds 16 --years 9000 --every 1500 --extend 1000 --csv batch.csv
 
   windows:
     runs-on: windows-latest
