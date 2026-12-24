@@ -479,7 +479,7 @@ void Simulation::org_means(uint32_t o, const CourtCount& k, int32_t yr) {
             break;
         }
         case OK_PRIESTHOOD:
-            keep = float(pol_.temple_guard);   // (members and tithes: economy_year)
+            keep = float(pol_.temple_guard);   // (tithes and temple lands: economy_year)
             break;
         case OK_NOBLE_HOUSE:
         case OK_SCRIBES: {
@@ -512,6 +512,11 @@ void Simulation::org_means(uint32_t o, const CourtCount& k, int32_t yr) {
             break;
     }
     g.wealth += in - g.earned;   // (what was paid in through the year is in its chest already)
+    if (g.kind == OK_PRIESTHOOD) {
+        // Its clergy are as many as its income keeps, and their keep is spent first.
+        g.members = std::max(0.0f, g.members + 0.2f * (in / kClericKeep - g.members));
+        g.wealth -= std::min(g.members * kClericKeep, std::max(g.wealth, 0.0f));
+    }
     g.income = in;
     g.earned = 0;
     if (g.kind != OK_WARRIOR_BAND) {

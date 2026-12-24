@@ -88,13 +88,11 @@ struct PolityParams {
     double income_rate = 0.03;        // person-years of food taken per farmer or herder per year (in the core)
     double captains_cut = 0.05;       // what a warrior band's officers draw on top of their men's pay, per man
     double retinue_share = 0.5;       // of a house's income, what it spends on armed retainers
-    double temple_guard = 0.05;       // ...a priesthood's on temple guards
+    double temple_guard = 0.01;       // ...a priesthood's on temple guards
     double sect_guard = 0.05;
     double caravan_guard = 0.02;      // ...a merchant house's on its caravans' guards
-    double alms = 0.02;               // what a sect's followers give it, each, a year
+    double alms = 0.02;               // what a believer freely gives a sect, or priests who levy no tithe, a year (as devout)
     double skim = 0.2;                // the most a greedy governor's household skims of what his province sends the crown
-    double tithe = 0.04;              // what the faithful give their priests, against the crown's take (doubled by devotion)
-    double priests = 0.002;           // priests (and their temple folk) per believer, as devotion keeps them
     double tribute_share = 0.3;       // of a tributary's income
     double war_rate = 0.01;          // per neighbouring pair per year, before modifiers (a war is a campaign)
     int truce_years = 10;            // a war that ends with neither side beaten swears a peace of this many years...
@@ -371,6 +369,9 @@ constexpr int32_t kNoSickness = INT32_MIN;
 enum PrivateWarResult : uint8_t { PWR_TRUCE = 0, PWR_CROWN_PEACE = 1, PWR_FEES_TAKEN = 2, PWR_PROVINCE_TAKEN = 3, PWR_OVERTAKEN = 4 };
 constexpr float kFeeShare = 0.5f;   // what a knight keeps of his fee's revenue (and raises men with)
 constexpr float kKeptShare[3] = {0.15f, 0.45f, 0.6f};   // what a holder keeps of his province's revenue, by tenure
+constexpr float kTithe = 0.1f;             // a tithe: a tenth of the harvest (Israelite, Neo-Babylonian esru, medieval Christian)
+constexpr float kClericKeep = 5.0f;        // person-years of food a cleric costs his church: a tenth of the harvest kept the
+                                           // clergy at about 1.5-2% of medieval England's people
 constexpr float kFightingMen = 0.2f;       // men of fighting age (15-40) in a people
 constexpr float kMercRecruit = 0.15f;      // what a new man costs a company: his bounty and his kit (a quarter-year's pay)
 constexpr float kMercPay = 0.6f;            // a year's pay for one man (a levy costs a realm about 0.25-0.5 a year in the field)

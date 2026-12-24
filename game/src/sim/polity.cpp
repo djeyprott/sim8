@@ -1117,7 +1117,7 @@ void Simulation::economy_year(int32_t yr) {
     std::vector<float> income(np, 0.0f), slaves(np, 0.0f), prov_rev(state_.provinces.size(), 0.0f);
     std::vector<float> cell_rev(state_.fees.empty() ? 0 : w.n, 0.0f);   // (what each fee's land pays: feudal.cpp)
     std::vector<float> church(np, 0.0f);   // what the temples' lands pay them (faith.cpp)
-    std::unordered_map<uint64_t, std::pair<float, float>> faithful;   // polity << 32 | religion + 1: what its followers pay, and how many
+    std::unordered_map<uint64_t, std::pair<float, float>> faithful;   // polity << 32 | religion + 1: its followers' farmers, and all of them
     for (uint32_t c = 0; c < w.n; ++c) {
         const uint32_t o = state_.cell_owner[c];
         if (!o || cell_tilled_[c] <= 0) continue;
@@ -1141,7 +1141,7 @@ void Simulation::economy_year(int32_t yr) {
         if (!cell_rev.empty()) cell_rev[c] = cell_tilled_[c] * float(P.income_rate) * tier + sl + sd;
         if (cell_top_[c]) {   // (who the land's people pray with: their priests' tithes, below)
             auto& fr = faithful[uint64_t(o - 1) << 32 | (state_.groups.faith[cell_top_[c] - 1] + 1)];
-            fr.first += cell_tilled_[c] * float(P.income_rate) * tier;
+            fr.first += cell_tilled_[c];   // (their harvests: about a person-year of food a farmer)
             fr.second += c < cell_people_.size() ? cell_people_[c] : 0.0f;
         }
     }
@@ -1159,22 +1159,22 @@ void Simulation::economy_year(int32_t yr) {
     state_.slave_income.assign(np, 0.0f);
     for (uint32_t p = 0; p < np; ++p) state_.slave_income[p] = slaves[p] * state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));
     for (uint32_t p = 0; p < np; ++p) income[p] *= state_.polities[p].tax * (1.0f + polity_mod(p, TE_INCOME));   // harder taxes, more taken
-    // Tithes: the faithful give their priests a share of what they would give the crown (the more devout, the more), and
-    // the crown takes that much less; a priesthood out of favour collects it from fewer. The priests are as many as their
-    // flock can keep.
+    // Tithes: a faith with an ordered priesthood levies a tenth of its followers' harvests, paid on top of the crown's
+    // dues and as fully as they are devout; a looser faith, or a priesthood out of favour, gets what is freely given.
+    // (The farmer's harvest is about a person-year of food: the crown's take is a thirtieth of it.)
     for (const uint32_t og_k : living_orgs())
         if (Organization& og = state_.orgs[og_k]; og.kind == OK_PRIESTHOOD && og.ended == kAlive && og.polity && og.polity <= np) {
             const uint32_t p = og.polity - 1;
             if (state_.polities[p].flags & PF_ENDED) continue;
             const auto it = faithful.find(uint64_t(p) << 32 | og.religion);
             if (it == faithful.end()) continue;
-            const float dev = 1.0f + state_.culture_traits[size_t(state_.polities[p].culture) * kTraits + T_RELIGIOSITY];
-            const float tithe = std::min(float(P.tithe) * dev * (og.status == OS_SANCTIONED ? 1.0f : 0.3f) * it->second.first *
-                                             state_.polities[p].tax, 0.5f * std::max(income[p], 0.0f));
-            income[p] -= tithe;
-            og.wealth += tithe;
-            og.earned += tithe;
-            og.members = float(P.priests) * dev * it->second.second;
+            const float relig = state_.culture_traits[size_t(state_.polities[p].culture) * kTraits + T_RELIGIOSITY];
+            const bool levied = og.religion && og.religion <= state_.religions.size() &&
+                                state_.religions[og.religion - 1].doctrine[DO_HIERARCHY] > 30 && og.status == OS_SANCTIONED;
+            const float given = levied ? kTithe * 0.5f * (1.0f + relig) * it->second.first
+                                       : float(P.alms) * 0.5f * (1.0f + relig) * it->second.second;
+            og.wealth += given;
+            og.earned += given;
         }
     // The holders of provinces keep part of what their land pays, by their tenure; those who hold for service or by
     // birth raise men with it, who march for the king as far as their lords are loyal (provinces.cpp).
