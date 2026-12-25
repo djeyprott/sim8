@@ -551,6 +551,7 @@ void Simulation::end_polity(uint32_t p, uint32_t conqueror1, std::vector<CauseLi
     const uint32_t capital = po.capital, ruling = po.culture;
     const uint8_t level = po.level;
     const float stores = std::max(po.treasury, 0.0f), all = std::max(po.pop, 1.0f);   // (new realms move the polity list)
+    std::vector<uint32_t> heirs;
     if (!conqueror1 && level >= 2) {
         const int32_t yr = int32_t(year());
         for (uint32_t s = 0; s < state_.settlements.size(); ++s) {
@@ -587,12 +588,21 @@ void Simulation::end_polity(uint32_t p, uint32_t conqueror1, std::vector<CauseLi
             const uint32_t sp = new_polity(cu, s, leader, p + 1, 3, {{ev, 1.0f}}, uint8_t(std::max(1, level - 1)));
             state_.polities[sp].army = men;
             state_.polities[sp].treasury = chest;
+            heirs.push_back(sp);
         }
     }
-    // Its land is free until someone else's control reaches it.
+    // Its land passes to the nearest of its successors (the satraps and generals who carve it up), to hold if they can;
+    // with none, it is free until someone else's control reaches it.
     for (uint32_t c = 0; c < state_.cell_owner.size(); ++c)
         if (state_.cell_owner[c] == p + 1) {
-            state_.cell_owner[c] = 0;
+            uint32_t to = 0;
+            double best = 1e30;
+            for (const uint32_t h : heirs)
+                if (const double km = km_between(c, state_.polities[h].capital_cell); km < best) {
+                    best = km;
+                    to = h + 1;
+                }
+            state_.cell_owner[c] = to;
             state_.cell_control[c] = 0;
         }
 }
