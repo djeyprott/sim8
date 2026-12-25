@@ -599,6 +599,7 @@ void Simulation::population_year() {
     cell_pfor_.assign(n, 0.0f);
     cell_pfarm_.assign(n, 0.0f);
     cell_firon_.assign(n, 0.0f);   // the farmers' skill with iron, weighted by their numbers (summed, then divided)
+    cell_price_.assign(n, 0.0f);   // farmers whose staple is wet rice
     const int iron_slot = techs().iron >= 0 ? techs()[size_t(techs().iron)].slot : -1;
     for (size_t g = 0; g < slots; ++g) {
         const float p = G.pop[g];
@@ -608,6 +609,9 @@ void Simulation::population_year() {
             cell_u_[c] += p / farm_cap_[g];
             cell_pfarm_[c] += p;
             if (iron_slot >= 0) cell_firon_[c] += p * float(G.tech[g * kMaxCommonTech + size_t(iron_slot)]) / 255.0f;
+            // (paddies where the rains water them: monsoon Asia; a flood valley's rice is one flood crop)
+            if (staple_next_[g] >= 0 && species_[size_t(staple_next_[g])].irrigable && state_.precip[c] >= species_[size_t(staple_next_[g])].pmin)
+                cell_price_[c] += p;
         } else if (G.livelihood[g] != LV_HERDING || herd_cap_[g] <= 0) {
             cell_pfor_[c] += p;
         }
@@ -627,7 +631,9 @@ void Simulation::population_year() {
         const float pressure = std::min(cell_u_[c], 1.0f);
         // How far the land can be worked: with iron (axes for the woods and the heavy soils, ploughshares, spades
         // for drains and terraces) farmers pressed for land go on past the best of the bronze-age field.
-        const float most = 1.0f + float(P.field_iron) * cell_firon_[c] / cell_pfarm_[c];
+        // Paddies take rice fields further still, iron or none (the works are earth, water and labour).
+        const float paddy = c < cell_price_.size() ? cell_price_[c] / cell_pfarm_[c] : 0.0f;
+        const float most = (1.0f + float(P.field_iron) * cell_firon_[c] / cell_pfarm_[c]) * (1.0f + float(farm_.paddy_extra) * paddy);
         if (fl > most) {   // (the skill was lost: the works fall back as abandoned land does)
             fl = std::max(most, fl * (1.0f - float(P.field_decay)));
             continue;

@@ -929,6 +929,7 @@ private:
     std::vector<int8_t> staple_next_;
     std::vector<float> pop_start_;                    // per group, people at the start of pass 2
     std::vector<float> cell_u_, cell_v_, cell_pfor_, cell_pfarm_, cell_firon_;   // per cell: farmland and pasture in use, people
+    std::vector<float> cell_price_;   // per cell: farmers whose staple is wet rice (paddies)
     // Phase 6 scratch, rebuilt every year by raids_year before polity_year uses it
     std::vector<uint32_t> cell_top_;      // per cell: the largest group (+1), 0 = empty
     std::vector<float> cell_people_, cell_tilled_;   // per cell: people; farmers and herders

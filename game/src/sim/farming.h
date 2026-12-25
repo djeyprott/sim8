@@ -34,6 +34,8 @@ struct SpeciesInfo {
     bool start_known = false;       // already domesticated in 10,000 BCE (dog)
     bool needs_farmers = false;     // only people who already farm or herd tame it (most livestock)
     bool cool_season = false;       // grows in the cool, wet season (wheat, barley): fails in the lowland tropics
+    float topt = -50;               // mean annual temperature from which its season is long enough to yield fully
+    float hill = 0;                 // share of rough ground it brings into use, on terraces and slopes (olive, vine)
 };
 
 class SpeciesTable {
@@ -75,6 +77,18 @@ struct FarmParams {
     double tsetse = 0.85;            // share of pasture lost to sleeping sickness in hot, wet tropical lowlands
     double side_bonus = 0.12;        // per complementary crop
     double animal_bonus = 0.15;      // farm animals kept alongside crops
+    // A crop yields less the shorter its season: from its cold limit, where it barely ripens in a short summer, to the
+    // warmth at which its season is long enough (SpeciesInfo::topt). Russia's four-to-five-month season against
+    // western Europe's eight or nine held its farmers to about half the harvest (Milov).
+    double season_floor = 0.5;
+    // Wet rice in paddies (levelled, bunded, flooded fields, dykes and terraces) yields two to three times what dry
+    // grain does on the same land once the works are built (Bray, The Rice Economies): rice fields improve this much
+    // further than other fields (population.cpp).
+    double paddy_extra = 1.0;
+    // A second rice crop a year where the monsoon waters it and the warm season is long enough (early-ripening rice
+    // in southern China, the Ganges, Bengal), from a mean of 18C to full at 22C. Paddies too are of the rain-watered
+    // lands: a dry flood valley (the Nile) gives one crop a year on the flood.
+    double double_crop = 0.8;
 };
 
 // What a group knowing `known` could feed if it had the whole cell (people).
@@ -83,6 +97,8 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
                     float precip, float land, float ice, uint64_t known, int* best_staple = nullptr);
 float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
                     float precip, float land, float ice, uint64_t known, int* best_animal = nullptr);
+// How long a crop's season is here, relative to a full one (1 from its best warmth up).
+float season(const SpeciesTable& sp, const FarmParams& fp, size_t bit, float temp);
 // How well a herd animal does on riverside pasture in a dry land (temperature and bred-for latitude only).
 float herd_river_fit(const SpeciesTable& sp, size_t bit, float temp, float lat);
 // The crops and animals in `known` that could be raised in this cell at all (rain-fed, on a floodplain or as

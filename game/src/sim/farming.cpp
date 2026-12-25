@@ -100,6 +100,17 @@ SpeciesTable::SpeciesTable(const World& world) {
             {   // Near Eastern winter crops: their rain comes in the cool season.
                 const std::string k = r.key;
                 s.cool_season = k == "wheat" || k == "barley" || k == "legumes" || k == "flax";
+                // The warmth from which a staple's season is long enough to yield fully (mean annual C): temperate
+                // grains ripen in a few warm months, tropical roots and grains want warmth all year.
+                static const std::pair<const char*, float> kFull[] = {
+                    {"wheat", 12}, {"barley", 10}, {"rice", 16}, {"millet", 12}, {"maize", 18}, {"potato", 8},
+                    {"manioc", 24}, {"sorghum", 24}, {"pearl millet", 25}, {"african rice", 25}, {"yams", 24},
+                    {"taro & banana", 24}, {"sunflower", 12}};
+                s.topt = r.tmin;
+                for (const auto& [key, t] : kFull)
+                    if (k == key) s.topt = t;
+                // Tree and vine crops of the Mediterranean, grown on slopes and terraces where grain will not grow.
+                s.hill = k == "olive" ? 0.5f : k == "grape" ? 0.35f : 0.0f;
             }
             // Livestock was tamed by people who already farmed; horse and reindeer are the exceptions.
             s.needs_farmers = (r.role == ROLE_HERD || r.role == ROLE_FARM_ANIMAL) &&
@@ -137,6 +148,13 @@ float SpeciesTable::fit(size_t b, float temp, float precip, float elev, float la
     return f;
 }
 
+float season(const SpeciesTable& sp, const FarmParams& fp, size_t bit, float temp) {
+    const SpeciesInfo& s = sp[bit];
+    if (s.topt <= s.tmin) return 1.0f;
+    const float f = std::clamp((temp - s.tmin) / (s.topt - s.tmin), 0.0f, 1.0f);
+    return float(fp.season_floor) + (1.0f - float(fp.season_floor)) * f;
+}
+
 float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
                     float precip, float land, float ice, uint64_t known, int* best_staple) {
     if (best_staple) *best_staple = -1;
@@ -149,12 +167,16 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
     float best = 0, flood = 0;
     for (uint64_t m = staples; m; m &= m - 1) {
         const int b = std::countr_zero(m);
-        const float f = sp.fit(size_t(b), temp, precip, elev, lat) * sp[size_t(b)].yield;
+        // (a second crop where the monsoon waters rice and its warm season is long enough; a flood valley gives one)
+        const float twice = sp[size_t(b)].irrigable && precip >= sp[size_t(b)].pmin
+                                ? 1.0f + float(fp.double_crop) * std::clamp((temp - 18.0f) / 4.0f, 0.0f, 1.0f) : 1.0f;
+        const float f = sp.fit(size_t(b), temp, precip, elev, lat) * sp[size_t(b)].yield * season(sp, fp, size_t(b), temp) * twice;
         if (f > best) { best = f; if (best_staple) *best_staple = b; }
         if (big_river) {   // floodplains are farmed whatever the rain, if it is warm enough
             const SpeciesInfo& s = sp[size_t(b)];
             // Flood farming belongs to warm valleys (Nile, Mesopotamia, Indus); cold steppe rivers give little.
             float fl = soft(temp, s.tmin, s.tmax, 3.0f) * s.yield * (s.irrigable ? 1.3f : 1.0f) * sp.adapted(size_t(b), lat) *
+                       season(sp, fp, size_t(b), temp) *
                        (s.cool_season ? 1.0f - lowland_tropics(lat, elev) : 1.0f) *
                        std::clamp((temp - 6.0f) / 8.0f, 0.0f, 1.0f);
             if (fl > flood) { flood = fl; if (best_staple && best <= 0) *best_staple = b; }
@@ -167,7 +189,16 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
     bonus = std::min(bonus, 1.0f + 3 * float(fp.side_bonus));
     for (uint64_t m = known & (sp.mask(ROLE_FARM_ANIMAL) | sp.mask(ROLE_HERD)); m; m &= m - 1)
         if (sp.fit(size_t(std::countr_zero(m)), temp, precip, elev, lat) > 0.5f) { bonus += float(fp.animal_bonus); break; }
-    const float arable = std::clamp(1.0f - float(w.rugg[c]) / 600.0f, 0.05f, 1.0f) * usable * float(fp.arable_share);
+    float flat = std::clamp(1.0f - float(w.rugg[c]) / 600.0f, 0.05f, 1.0f);
+    {   // Olives and vines bring slopes into use that grain cannot (terraced hillsides of the Mediterranean).
+        float hill = 0;
+        for (uint64_t m = known & ~(sp.mask(ROLE_STAPLE) | sp.mask(ROLE_SIDE) | sp.mask(ROLE_HERD) | sp.mask(ROLE_FARM_ANIMAL)); m; m &= m - 1) {
+            const int hb = std::countr_zero(m);
+            if (sp[size_t(hb)].hill > 0 && sp.fit(size_t(hb), temp, precip, elev, lat) > 0.5f) hill = std::max(hill, sp[size_t(hb)].hill);
+        }
+        flat += (1.0f - flat) * hill;
+    }
+    const float arable = flat * usable * float(fp.arable_share);
     const float soil = std::clamp(float(w.soil[2 * c + 1]) / 150.0f, 0.4f, 1.4f);
     // The wet tropics feed fewer farmers than their warmth promises: leached soils, malaria, tsetse.
     const float wet_tropics = std::clamp((temp - 21.0f) / 4.0f, 0.0f, 1.0f) * std::clamp((precip - 600.0f) / 600.0f, 0.0f, 1.0f);
