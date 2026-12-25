@@ -167,10 +167,7 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
     float best = 0, flood = 0;
     for (uint64_t m = staples; m; m &= m - 1) {
         const int b = std::countr_zero(m);
-        // (a second crop where the monsoon waters rice and its warm season is long enough; a flood valley gives one)
-        const float twice = sp[size_t(b)].irrigable && precip >= sp[size_t(b)].pmin
-                                ? 1.0f + float(fp.double_crop) * std::clamp((temp - 18.0f) / 4.0f, 0.0f, 1.0f) : 1.0f;
-        const float f = sp.fit(size_t(b), temp, precip, elev, lat) * sp[size_t(b)].yield * season(sp, fp, size_t(b), temp) * twice;
+        const float f = sp.fit(size_t(b), temp, precip, elev, lat) * sp[size_t(b)].yield * season(sp, fp, size_t(b), temp);
         if (f > best) { best = f; if (best_staple) *best_staple = b; }
         if (big_river) {   // floodplains are farmed whatever the rain, if it is warm enough
             const SpeciesInfo& s = sp[size_t(b)];

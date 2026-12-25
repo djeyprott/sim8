@@ -83,12 +83,9 @@ struct FarmParams {
     double season_floor = 0.5;
     // Wet rice in paddies (levelled, bunded, flooded fields, dykes and terraces) yields two to three times what dry
     // grain does on the same land once the works are built (Bray, The Rice Economies): rice fields improve this much
-    // further than other fields (population.cpp).
+    // further than other fields, where the rains water them (population.cpp; a dry flood valley's rice is one flood
+    // crop). (A second crop a year came only with early-ripening rice, about 1000 CE: not yet.)
     double paddy_extra = 1.0;
-    // A second rice crop a year where the monsoon waters it and the warm season is long enough (early-ripening rice
-    // in southern China, the Ganges, Bengal), from a mean of 18C to full at 22C. Paddies too are of the rain-watered
-    // lands: a dry flood valley (the Nile) gives one crop a year on the flood.
-    double double_crop = 0.8;
 };
 
 // What a group knowing `known` could feed if it had the whole cell (people).
