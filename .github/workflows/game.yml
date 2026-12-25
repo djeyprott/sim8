@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths: ["game/**", ".github/workflows/game.yml"]
   workflow_dispatch:
+    inputs:
+      first_seed:
+        description: "First batch seed (blank: a random one), to rerun a draw that failed"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -34,10 +39,18 @@ jobs:
         timeout-minutes: 15
         run: bash game/tests/check_fingerprints.sh world_f77.s8w ./build/sim8_headless
       # 16 seeds: with 8, a median check could land outside its band on an unlucky draw of histories (the writing
-      # check read 40.2% on seeds 1-8 and 29.2% on seeds 1-16).
-      - name: "Batch runner: 16 seeds x 9,000 years against the calibration targets, then on to 1 CE (reported)"
+      # check read 40.2% on seeds 1-8 and 29.2% on seeds 1-16). A fresh random draw every run, so the targets are
+      # met by the model and not by one fixed set of histories; the first seed is printed (and kept in the job
+      # summary) so a failing draw can be rerun exactly with the first_seed input.
+      - name: "Batch runner: 16 random seeds x 9,000 years against the calibration targets, then on to 1 CE (reported)"
         timeout-minutes: 90
-        run: ./build/sim8_batch --world world_f77.s8w --seeds 16 --years 9000 --every 1500 --extend 1000 --csv batch.csv
+        env:
+          FIRST_SEED: ${{ github.event.inputs.first_seed }}
+        run: |
+          if [ -z "$FIRST_SEED" ]; then FIRST_SEED=$(( (RANDOM << 15 | RANDOM) + 1 )); fi
+          echo "Batch seeds $FIRST_SEED to $((FIRST_SEED + 15))"
+          echo "Batch seeds: **$FIRST_SEED to $((FIRST_SEED + 15))** (rerun with first_seed=$FIRST_SEED)" >> "$GITHUB_STEP_SUMMARY"
+          ./build/sim8_batch --world world_f77.s8w --seeds 16 --first-seed "$FIRST_SEED" --years 9000 --every 1500 --extend 1000 --csv batch.csv
 
   windows:
     runs-on: windows-latest

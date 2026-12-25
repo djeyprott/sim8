@@ -551,6 +551,7 @@ void Simulation::end_polity(uint32_t p, uint32_t conqueror1, std::vector<CauseLi
     const uint32_t capital = po.capital, ruling = po.culture;
     const uint8_t level = po.level;
     const float stores = std::max(po.treasury, 0.0f), all = std::max(po.pop, 1.0f);   // (new realms move the polity list)
+    std::vector<uint32_t> heirs;
     if (!conqueror1 && level >= 2) {
         const int32_t yr = int32_t(year());
         for (uint32_t s = 0; s < state_.settlements.size(); ++s) {
@@ -587,12 +588,21 @@ void Simulation::end_polity(uint32_t p, uint32_t conqueror1, std::vector<CauseLi
             const uint32_t sp = new_polity(cu, s, leader, p + 1, 3, {{ev, 1.0f}}, uint8_t(std::max(1, level - 1)));
             state_.polities[sp].army = men;
             state_.polities[sp].treasury = chest;
+            heirs.push_back(sp);
         }
     }
-    // Its land is free until someone else's control reaches it.
+    // Its land passes to the nearest of its successors (the satraps and generals who carve it up), to hold if they can;
+    // with none, it is free until someone else's control reaches it.
     for (uint32_t c = 0; c < state_.cell_owner.size(); ++c)
         if (state_.cell_owner[c] == p + 1) {
-            state_.cell_owner[c] = 0;
+            uint32_t to = 0;
+            double best = 1e30;
+            for (const uint32_t h : heirs)
+                if (const double km = km_between(c, state_.polities[h].capital_cell); km < best) {
+                    best = km;
+                    to = h + 1;
+                }
+            state_.cell_owner[c] = to;
             state_.cell_control[c] = 0;
         }
 }
@@ -959,10 +969,83 @@ const std::vector<uint32_t>& Simulation::sea_lanes(uint32_t c) {
     return out;
 }
 
+// How many days' march each cell lies from its realm's capital: along the cheapest way through the realm's own land
+// (the travel costs of way_cost, each a neighbour's distance on flat ground; roads and rivers speed it) and, for a realm
+// that sails, over its sea lanes. A cell it cannot reach so counts its straight-line distance, half again over.
+void Simulation::realm_days(const std::vector<uint32_t>& owner) {
+    const World& w = world_;
+    const uint32_t n = w.n;
+    if (step_km_ <= 0) {
+        double sum = 0;
+        uint64_t cnt = 0;
+        for (uint32_t c = 0; c < n; ++c)
+            for (int k = 0; k < w.neighbour_count(c); ++k)
+                if (const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)]; m >= 0) {
+                    sum += km_between(c, uint32_t(m));
+                    ++cnt;
+                }
+        step_km_ = cnt ? sum / double(cnt) : 100.0;
+    }
+    cell_days_.assign(n, -1.0f);
+    days_owner_ = owner;
+    auto land = [&](uint32_t c) { return state_.land[c] >= 0.5f && state_.ice[c] < 0.5f; };
+    const float per = float(step_km_ / pol_.march_km);   // days for one unit of travel cost
+    using Item = std::pair<float, uint32_t>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> q;
+    std::vector<float> sea(state_.polities.size(), 0.0f);
+    for (uint32_t p = 0; p < state_.polities.size(); ++p) {
+        const Polity& po = state_.polities[p];
+        if (po.flags & PF_ENDED) continue;
+        sea[p] = polity_mod(p, TE_SEA);
+        const uint32_t c = po.capital_cell;
+        if (c < n && owner[c] == p + 1) {
+            cell_days_[c] = 0;
+            q.push({0.0f, c});
+        }
+    }
+    std::vector<uint8_t> done(n, 0);
+    while (!q.empty()) {
+        const auto [dd, c] = q.top();
+        q.pop();
+        if (done[c]) continue;
+        done[c] = 1;
+        const uint32_t o = owner[c];
+        bool coast = false;
+        auto go = [&](uint32_t m, float nd) {
+            if (done[m] || owner[m] != o) return;
+            if (cell_days_[m] >= 0 && cell_days_[m] <= nd) return;
+            cell_days_[m] = nd;
+            q.push({nd, m});
+        };
+        for (int k = 0; k < w.neighbour_count(c); ++k) {
+            const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+            if (m < 0) continue;
+            if (!land(uint32_t(m))) { coast = coast || state_.ice[m] < 0.5f; continue; }
+            go(uint32_t(m), dd + per * way_cost(c, uint32_t(m), k));
+        }
+        if (coast && o && sea[o - 1] >= float(pol_.sea_lane_skill)) {
+            const float hop = float(pol_.sea_lane_hop) / sea[o - 1];
+            for (const uint32_t e : sea_lanes(c))
+                go(e >> 4, dd + per * (hop * float(e & 15u) + float(pol_.sea_lane_landing)));
+        }
+    }
+}
+
+float Simulation::capital_days(uint32_t cell, uint32_t p) const {
+    const Polity& po = state_.polities[p];
+    if (cell < cell_days_.size() && days_owner_[cell] == p + 1 && cell_days_[cell] >= 0) return cell_days_[cell];
+    return float(1.5 * km_between(cell, po.capital_cell) / pol_.march_km);
+}
+
+float Simulation::reach_share(uint32_t cell, uint32_t p) const {
+    return float(1.0 / (1.0 + capital_days(cell, p) / pol_.campaign_days));
+}
+
 void Simulation::territory_year() {
     const World& w = world_;
     const uint32_t n = w.n;
     const std::vector<uint32_t> was = state_.cell_owner;   // (who held what until today, conquests included)
+    realm_days(was);
     std::fill(state_.cell_owner.begin(), state_.cell_owner.end(), 0u);
     std::fill(state_.cell_control.begin(), state_.cell_control.end(), 0.0f);
     if (dist_.size() != n) dist_.assign(n, 1e30f);
@@ -1022,7 +1105,7 @@ void Simulation::territory_year() {
             const uint32_t p = was[st.cell] - 1;
             const Polity& po = state_.polities[p];
             if ((po.flags & (PF_ENDED | PF_NOMAD)) || po.level < 2 || po.capital == s) continue;
-            const float far = float(1.0 / (1.0 + km_between(st.cell, po.capital_cell) / pol_.seat_rule_km));
+            const float far = reach_share(st.cell, p);
             const float ctl = std::max(held[s], float(pol_.garrison_rule)) * far * float(po.level >= 3 ? 1.0 : pol_.kingdom_seat_rule);
             if (ctl >= kHeldControl) q.push({ctl, 0.0f, ctl, st.cell, p});
         }
@@ -2136,7 +2219,8 @@ void Simulation::unrest_year(int32_t yr) {
                         in_army += state_.orgs[follow - 1].men * std::clamp((state_.orgs[follow - 1].loyalty - 0.2f) / 0.5f, 0.0f, 1.0f);
                     }
                     // (his chance in the field, as a battle is decided: numbers squared)
-                    const double crown = std::max(state_.polities[p].army - in_army, 1.0f);
+                    // (the crown's host, as far as it can march on him and back within a season)
+                    const double crown = std::max((state_.polities[p].army - in_army) * reach_share(st.cell, p), 1.0f);
                     if (rng.uniform() >= double(his) * his / (double(his) * his + crown * crown)) continue;
                 }
                 if (province_breaks_away(k, 0, yr)) break;   // one a year
