@@ -113,7 +113,11 @@ struct PolityParams {
     double seat_rule = 0.35;          // how strongly a province's seat rules the land around it (polity.cpp: territory)
     double seat_rule_admin = 0.2;     // ...and more, up to this, as the realm's officials can run its governors
     double garrison_rule = 0.3;       // a town held but not yet a province
-    double seat_rule_km = 3000;       // ...all of it halved this far from the capital
+    // ...all of it halved this many days' march from the capital (along the realm's own ways: territory_year): an army
+    // can march out, put a rising down and be home again within one campaigning season, about April to October
+    // (campaigning() in war.cpp: some 210 days, half of it each way). Beyond that the crown cannot answer in a year.
+    double campaign_days = 105;
+    double march_km = 22;             // a day's march of a whole army with its baggage (Engels 1978: 20-24 km)
     double road_build = 0.02;         // a year's work on the road from capital to a province seat, at full strength (polity.cpp: roads)
     double road_decay = 0.003;        // what an unkept road loses a year (a half-life of about 230 years)
     double road_unpaved = 0.5;        // the best road without paved roads (beaten and graded tracks, posts)
@@ -835,6 +839,9 @@ private:
     void build_cell_people();
     void territory_year();
     void roads_year(int32_t yr);                           // states make and keep roads to their provinces
+    void realm_days(const std::vector<uint32_t>& owner);   // days' march from each cell to its realm's capital
+    float capital_days(uint32_t cell, uint32_t p) const;      // ...for a cell of realm p (straight-line if unreached)
+    float reach_share(uint32_t cell, uint32_t p) const;       // 1 / (1 + days / campaign_days): how far the crown's arm carries
     float way_cost(uint32_t a, uint32_t b, int k) const;   // the cost of going overland from a to its k-th neighbour b
     void economy_year(int32_t yr);
     void figures_year(int32_t yr);
@@ -934,6 +941,9 @@ private:
     std::vector<uint32_t> cell_top_;      // per cell: the largest group (+1), 0 = empty
     std::vector<float> cell_people_, cell_tilled_;   // per cell: people; farmers and herders
     std::vector<float> dist_;             // territory search
+    std::vector<float> cell_days_;        // days' march from the realm's capital (realm_days; this year's land)
+    std::vector<uint32_t> days_owner_;   // ...whose capital
+    double step_km_ = 0;                  // the mean distance between neighbouring cells
     std::vector<uint32_t> touched_;
     std::vector<float> income_;           // per polity: this year's take (rebuilt by economy_year)
     std::vector<std::vector<uint32_t>> org_members_;   // per organization: its living members (rebuilt when needed)

@@ -223,15 +223,15 @@ void Simulation::provinces_year(int32_t yr) {
         return !(po.flags & (PF_ENDED | PF_NOMAD)) && po.level >= 2;
     };
 
-    // Whether the crown can send a governor of its own: the more provinces it has and the farther this one lies, the
-    // more running them takes (beyond that, it pays men with the land instead).
+    // Whether the crown can send a governor of its own: the more provinces it has and the farther this one lies (in
+    // days' march), the more running them takes (beyond that, it pays men with the land instead).
     std::vector<uint32_t> nprov(state_.polities.size(), 0);
     for (const Province& pr : PR)
         if (pr.polity) ++nprov[pr.polity - 1];
     auto can_appoint = [&](uint32_t p, uint32_t town) {
         const Polity& po = state_.polities[p];
-        const double km = km_between(S[town].cell, po.capital_cell);
-        const double need = 0.3 + 0.02 * nprov[p] + 0.5 * std::min(1.5, km / 1500.0);
+        const double far = capital_days(S[town].cell, p) / pol_.campaign_days;   // (in seasons' half-marches)
+        const double need = 0.3 + 0.02 * nprov[p] + 0.5 * std::min(1.5, far);
         return admin_capacity(p) >= need && po.treasury > 0;
     };
     // End provinces whose seat is gone, lost, or has become its realm's capital; found new ones.
@@ -362,7 +362,7 @@ void Simulation::provinces_year(int32_t yr) {
         const double km = km_between(S[pr.town].cell, po.capital_cell);
         const float like = po.ruler ? std::clamp(opinion(pr.holder - 1, po.ruler - 1) / 100.0f, -1.0f, 1.0f) : 0.0f;
         const float target = std::clamp(0.55f + 0.5f * (leg - 0.5f) + 0.2f * like - (pr.tenure == TEN_HEREDITARY ? 0.15f : pr.tenure == TEN_SERVICE ? 0.05f : 0.0f) -
-                                            0.2f * float(std::min(1.0, km / 1500.0)) - (hf.culture != po.culture ? 0.1f : 0.0f), 0.0f, 1.0f);
+                                            0.2f * std::min(1.0f, capital_days(S[pr.town].cell, p) / float(pol_.campaign_days)) - (hf.culture != po.culture ? 0.1f : 0.0f), 0.0f, 1.0f);
         pr.loyalty += 0.25f * (target - pr.loyalty);
         // Short of silver at war: provinces go to warriors for their service.
         if (pr.tenure == TEN_APPOINTED && at_war[p] && po.treasury < 0 && rng.uniform() < 0.15) {
