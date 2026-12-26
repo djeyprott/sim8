@@ -91,6 +91,17 @@ def main(path):
         print(f"{name:28s} {Q[c]:9.0f} {DISCHARGE[name]:9d} {r:6.2f}{'' if good else '  <-- off'}")
     print()
     check(f"{within}/{len(DISCHARGE)} rivers within 0.5-2x of observed discharge", within >= len(DISCHARGE) - 4)
+
+    if "FSUM" in s:   # when rivers flood: summer-fed (basin irrigation) or winter-fed (perennial canals)
+        F = s["FSUM"] / 255.0
+
+        def river(lon, lat):
+            near = tree.query_ball_point(lonlat_to_xyz(np.array([lon]), np.array([lat]))[0], radius)
+            return max(near, key=lambda c: U[c])
+        nile, euph, tigr, ganges = river(31.2, 30.0), river(46.0, 31.0), river(44.4, 33.3), river(85.1, 25.6)
+        check(f"the Nile is summer-fed ({F[nile]:.2f}), the Euphrates ({F[euph]:.2f}) and Tigris ({F[tigr]:.2f}) are not",
+              F[nile] > 0.6 and F[euph] < 0.5 and F[tigr] < 0.5)
+        check(f"the Ganges is summer-fed ({F[ganges]:.2f})", F[ganges] > 0.6)
     return ok
 
 

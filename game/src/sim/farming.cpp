@@ -2,6 +2,7 @@
 #include "sim/farming.h"
 
 #include <algorithm>
+#include <tuple>
 #include <bit>
 #include <cmath>
 
@@ -111,6 +112,13 @@ SpeciesTable::SpeciesTable(const World& world) {
                     if (k == key) s.topt = t;
                 // Tree and vine crops of the Mediterranean, grown on slopes and terraces where grain will not grow.
                 s.hill = k == "olive" ? 0.5f : k == "grape" ? 0.35f : 0.0f;
+                // Salt tolerance: threshold dS/m and % lost per dS/m above it (USDA Salinity Laboratory; Maas and
+                // Hoffman 1977). The rest keep wheat's (a guess).
+                static const std::tuple<const char*, float, float> kSalt[] = {
+                    {"wheat", 6.0f, 7.1f}, {"barley", 8.0f, 5.0f}, {"rice", 3.0f, 12.0f}, {"african rice", 3.0f, 12.0f},
+                    {"maize", 1.7f, 12.0f}, {"sorghum", 6.8f, 16.0f}, {"rye", 11.4f, 10.8f}};
+                for (const auto& [key, a, b] : kSalt)
+                    if (k == key) { s.salt_a = a; s.salt_b = b; }
             }
             // Livestock was tamed by people who already farmed; horse and reindeer are the exceptions.
             s.needs_farmers = (r.role == ROLE_HERD || r.role == ROLE_FARM_ANIMAL) &&
@@ -155,8 +163,12 @@ float season(const SpeciesTable& sp, const FarmParams& fp, size_t bit, float tem
     return float(fp.season_floor) + (1.0f - float(fp.season_floor)) * f;
 }
 
+float salt_yield(const SpeciesInfo& s, float salt) {
+    return std::clamp(1.0f - s.salt_b / 100.0f * std::max(0.0f, salt - s.salt_a), 0.0f, 1.0f);
+}
+
 float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
-                    float precip, float land, float ice, uint64_t known, int* best_staple) {
+                    float precip, float land, float ice, uint64_t known, int* best_staple, float salt) {
     if (best_staple) *best_staple = -1;
     const uint64_t staples = known & sp.mask(ROLE_STAPLE);
     if (!staples) return 0.0f;
@@ -175,7 +187,7 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
             float fl = soft(temp, s.tmin, s.tmax, 3.0f) * s.yield * (s.irrigable ? 1.3f : 1.0f) * sp.adapted(size_t(b), lat) *
                        season(sp, fp, size_t(b), temp) *
                        (s.cool_season ? 1.0f - lowland_tropics(lat, elev) : 1.0f) *
-                       std::clamp((temp - 6.0f) / 8.0f, 0.0f, 1.0f);
+                       std::clamp((temp - 6.0f) / 8.0f, 0.0f, 1.0f) * salt_yield(s, salt);
             if (fl > flood) { flood = fl; if (best_staple && best <= 0) *best_staple = b; }
         }
     }

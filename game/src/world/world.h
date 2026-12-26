@@ -51,6 +51,7 @@ struct World {
     std::vector<int16_t> tmea, tamp;
     std::vector<uint16_t> pann;
     std::vector<uint8_t> psea;
+    std::vector<uint8_t> fsum;   // one layer: the share of a cell's river water from warm-season rain, 0-255 (empty: none)
 
     // ice and sea level [KI][N]
     std::vector<int32_t> icyr, slyr;

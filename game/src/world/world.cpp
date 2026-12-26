@@ -128,6 +128,7 @@ World World::load(const std::string& path) {
     w.tamp = s.get<int16_t>("TAMP", 4);
     w.pann = s.get<uint16_t>("PANN", 3);
     w.psea = s.get<uint8_t>("PSEA", 1);
+    w.fsum = s.get<uint8_t>("FSUM", 1, false);
     w.icyr = s.get<int32_t>("ICYR", 6, false);
     w.icef = s.get<uint8_t>("ICEF", 1, false);
     w.slyr = s.get<int32_t>("SLYR", 6, false);
@@ -138,6 +139,7 @@ World World::load(const std::string& path) {
     if (w.pos.size() != size_t(w.n) * 3 || w.nbrs.size() != size_t(w.n) * 6 || w.hyps.size() != size_t(w.n) * 17)
         throw std::runtime_error("world file sections disagree on the cell count");
     if (w.tmea.size() != w.cyrs.size() * w.n) throw std::runtime_error("climate sections have the wrong size");
+    if (!w.fsum.empty() && w.fsum.size() != w.n) throw std::runtime_error("FSUM has the wrong size");
 
     w.lon.resize(w.n);
     w.lat.resize(w.n);

@@ -90,6 +90,7 @@ void Simulation::compute_capacity() {
     const uint32_t n = world_.n;
     state_.capacity.resize(n);
     if (state_.cell_fields.size() != n) state_.cell_fields.assign(n, 0.0f);
+    if (state_.cell_salt.size() != n) state_.cell_salt.assign(n, 0.0f);
     cell_aquatic_.resize(n);
     jobs_.parallel_for(n, kCellChunk, [&](size_t b, size_t e, size_t) {
         for (size_t c = b; c < e; ++c) {
@@ -463,7 +464,8 @@ void Simulation::population_year() {
             int crop = -1, animal = -1;
             // What the group knows (ploughs, irrigation, terraces) raises what the land yields.
             const float fields = float(P.field_start) + float(P.field_full - P.field_start) * state_.cell_fields[c];
-            const float fc = farm_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &crop) * (1.0f + group_mod(uint32_t(g), TE_FARM)) * fields;
+            const float fc = farm_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &crop, state_.cell_salt[c]) *
+                             (1.0f + group_mod(uint32_t(g), TE_FARM)) * fields;
             const float hc = herd_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &animal) * (1.0f + group_mod(uint32_t(g), TE_HERD));
             const float wild = state_.capacity[c];
             farm_cap_[g] = fc;
@@ -617,6 +619,19 @@ void Simulation::population_year() {
         }
     }
     state_.cell_crowd = cell_u_;
+    // Salt on irrigated floodplains (FarmParams::salt_in): it builds where a winter-fed river's water is led to fields
+    // all year in a dry land, as much as the land is worked and as far as its canals are built (the fields' improvement:
+    // the early villages' flood-recession plots little, a state's canal network fully), and leaches slowly away everywhere.
+    for (uint32_t c = 0; c < n; ++c) {
+        float& s = state_.cell_salt[c];
+        float add = 0;
+        if (cell_pfarm_[c] > 0 && w.upar[c] >= float(farm_.flood_catchment) && !w.fsum.empty()) {
+            const float winter = std::clamp((float(farm_.salt_summer_full) - w.fsum[c] / 255.0f) / float(farm_.salt_summer_span), 0.0f, 1.0f);
+            const float dry = std::clamp((1000.0f - state_.precip[c]) / 700.0f, 0.0f, 1.0f);
+            add = float(farm_.salt_in) * std::min(cell_u_[c], 1.0f) * std::min(state_.cell_fields[c], 1.0f) * dry * winter;
+        }
+        s += add - float(farm_.salt_leach) * s;
+    }
     // Fields improve under the pressure of the farmers working them, faster under kings who muster labour.
     for (uint32_t c = 0; c < n; ++c) {
         float& fl = state_.cell_fields[c];
@@ -664,7 +679,7 @@ void Simulation::population_year() {
     auto pull = [&](uint32_t m, uint8_t lv, uint64_t known) -> float {
         const float T = state_.temp[m], R = state_.precip[m], L = state_.land[m], I = state_.ice[m];
         if (lv == LV_FARMING) {
-            const float f = farm_capacity(w, species_, farm_, m, T, R, L, I, known);
+            const float f = farm_capacity(w, species_, farm_, m, T, R, L, I, known, nullptr, state_.cell_salt[m]);
             return f > 0 ? std::max(0.02f, 1.0f - cell_u_[m]) : 0.0f;
         }
         if (lv == LV_HERDING) {

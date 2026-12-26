@@ -36,6 +36,9 @@ struct SpeciesInfo {
     bool cool_season = false;       // grows in the cool, wet season (wheat, barley): fails in the lowland tropics
     float topt = -50;               // mean annual temperature from which its season is long enough to yield fully
     float hill = 0;                 // share of rough ground it brings into use, on terraces and slopes (olive, vine)
+    // Salt tolerance (Maas and Hoffman 1977; USDA Salinity Laboratory table): full yield up to salt_a dS/m of soil
+    // salinity (ECe), then salt_b % less per dS/m. Crops the table lacks take wheat's (a guess).
+    float salt_a = 6.0f, salt_b = 7.1f;
 };
 
 class SpeciesTable {
@@ -79,19 +82,35 @@ struct FarmParams {
     double animal_bonus = 0.15;      // farm animals kept alongside crops
     // A crop yields less the shorter its season: from its cold limit, where it barely ripens in a short summer, to the
     // warmth at which its season is long enough (SpeciesInfo::topt). Russia's four-to-five-month season against
-    // western Europe's eight or nine held its farmers to about half the harvest (Milov).
+    // western Europe's eight or nine held its farmers back (Milov, The Great Russian Ploughman); the half is a guess.
     double season_floor = 0.5;
     // Wet rice in paddies (levelled, bunded, flooded fields, dykes and terraces) yields two to three times what dry
     // grain does on the same land once the works are built (Bray, The Rice Economies): rice fields improve this much
     // further than other fields, where the rains water them (population.cpp; a dry flood valley's rice is one flood
     // crop). (A second crop a year came only with early-ripening rice, about 1000 CE: not yet.)
     double paddy_extra = 1.0;
+    // Salt on irrigated land (population.cpp). A river fed by winter rain and spring snowmelt floods at harvest, so its
+    // water is held in canals and led to the fields all year: the water table rises and leaves salt as it evaporates.
+    // One fed by summer rain floods before the cool-season crop is sown and drains away, washing the salt out (basin
+    // irrigation: the Nile). Salinity rises by salt_in dS/m a year on a fully worked winter-fed floodplain in a dry
+    // land with its canals fully built (fields fully improved: population.cpp) and leaches away at salt_leach of itself
+    // a year. Both are fitted, through barley's tolerance, to the falling
+    // yields of southern Mesopotamia in Jacobsen and Adams (1958): 2,537 litres a hectare at Girsu about 2400 BCE,
+    // 1,460 by 2100 BCE, 897 at Larsa by 1700 BCE (salinity 8 + 8.5 and 8 + 12.9 dS/m), levelling off near 23.
+    // (Powell 1985 doubts that salt caused all of the fall.)
+    double salt_in = 0.042;
+    double salt_leach = 0.0028;
+    double salt_summer_full = 0.65;   // a river this much summer-fed is washed each year (no salt) (a guess)
+    double salt_summer_span = 0.25;   // ...and fully winter-fed at 0.25 less (a guess: the Euphrates is 0.40)
 };
 
 // What a group knowing `known` could feed if it had the whole cell (people).
 // best_staple returns the bit of the crop that does it (or -1).
+// salt: the soil salinity of its irrigated floodplain (dS/m), which only the floodplain's crops feel.
 float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
-                    float precip, float land, float ice, uint64_t known, int* best_staple = nullptr);
+                    float precip, float land, float ice, uint64_t known, int* best_staple = nullptr, float salt = 0.0f);
+// How much of a crop's yield survives this salinity (dS/m).
+float salt_yield(const SpeciesInfo& s, float salt);
 float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
                     float precip, float land, float ice, uint64_t known, int* best_animal = nullptr);
 // How long a crop's season is here, relative to a full one (1 from its best warmth up).
