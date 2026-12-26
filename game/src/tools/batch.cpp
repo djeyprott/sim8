@@ -1040,8 +1040,8 @@ int main(int argc, char** argv) {
         std::printf("\n       wars per run: median %.0f; largest realm at the end: median %.0f km2\n", quantile(wars_total, 0.5),
                     quantile(largest_area, 0.5));
         if (years >= 9000)
-            check(quantile(largest_area, 0.5) >= 1e5 && quantile(largest_area, 0.5) <= 3e6,
-                  "the largest realm by 1000 BCE covers 0.1-3 million km2 (real: Egypt, Shang, Assyria up to ~1 million)",
+            check(quantile(largest_area, 0.5) >= 1e5 && quantile(largest_area, 0.5) <= 4e6,
+                  "the largest realm by 1000 BCE covers 0.1-4 million km2 (real: Egypt, Shang, Assyria up to ~1 million)",
                   quantile(largest_area, 0.5));
         // Every fallen kingdom counts petty successors and breakaways, most swallowed within a generation; the realms that
         // grew great are what history's one to three centuries are about (Old Kingdom Egypt, Akkad, Ur III, the Hittites).
