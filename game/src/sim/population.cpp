@@ -675,12 +675,27 @@ void Simulation::population_year() {
         if ((f & 1) && !(f & 2)) cst += 0.3f;            // fording a large river
         return cst;
     };
+    // Grain shipped in for a capital's people (economy_year), shared by their numbers: food on top of their own.
+    const bool doled = state_.cell_dole.size() == n;
+    std::vector<float> cell_all;
+    if (doled) {
+        cell_all.assign(n, 0.0f);
+        for (size_t g = 0; g < slots; ++g)
+            if (G.pop[g] > 0) cell_all[G.cell[g]] += G.pop[g];
+    }
+    auto dole_of = [&](size_t g) {
+        const uint32_t c = G.cell[g];
+        return doled && state_.cell_dole[c] > 0 && cell_all[c] > 0 ? state_.cell_dole[c] * G.pop[g] / cell_all[c] : 0.0f;
+    };
     // How much room a destination offers to a group with this way of life and knowledge.
     auto pull = [&](uint32_t m, uint8_t lv, uint64_t known) -> float {
         const float T = state_.temp[m], R = state_.precip[m], L = state_.land[m], I = state_.ice[m];
         if (lv == LV_FARMING) {
             const float f = farm_capacity(w, species_, farm_, m, T, R, L, I, known, nullptr, state_.cell_salt[m]);
-            return f > 0 ? std::max(0.02f, 1.0f - cell_u_[m]) : 0.0f;
+            float u = cell_u_[m];
+            if (doled && state_.cell_dole[m] > 0 && u > 0)   // (a fed city has room for more: its fields and its grain)
+                u = cell_pfarm_[m] / (cell_pfarm_[m] / u + state_.cell_dole[m]);
+            return f > 0 ? std::max(0.02f, 1.0f - u) : 0.0f;
         }
         if (lv == LV_HERDING) {
             const float h = herd_capacity(w, species_, farm_, m, T, R, L, I, known);
@@ -732,6 +747,7 @@ void Simulation::population_year() {
             else if (lv == LV_HERDING && herd_cap_[g] > 0)
                 share = std::min(herd_cap_[g] * pasture_left(c), p / std::max(cell_v_[c], 1e-6f));
             else share = cell_pfor_[c] > 0 ? wild_left(c) * p / cell_pfor_[c] : 0.0f;
+            share += dole_of(g);   // (the capital's grain)
             share_[g] = share;
             const float growth_max = float(lv == LV_FARMING ? P.farm_max_growth : lv == LV_HERDING ? P.herd_max_growth
                                                                                                     : P.max_growth);

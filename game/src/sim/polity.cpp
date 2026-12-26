@@ -1037,6 +1037,63 @@ float Simulation::capital_days(uint32_t cell, uint32_t p) const {
     return float(1.5 * km_between(cell, po.capital_cell) / pol_.march_km);
 }
 
+// What carrying grain from each cell to its realm's capital costs, as a share of the grain's worth (PolityParams::
+// haul_land): the cheapest way through the realm's own land, down or up its navigable rivers, and over its sea lanes if
+// it sails. A cell it cannot reach so pays the land rate over its straight-line distance, half again over.
+void Simulation::realm_haul(std::vector<float>& lost) {
+    const World& w = world_;
+    const uint32_t n = w.n;
+    const std::vector<uint32_t>& owner = state_.cell_owner;
+    if (step_km_ <= 0) realm_days(owner);   // (the mean distance between cells)
+    lost.assign(n, -1.0f);
+    auto land = [&](uint32_t c) { return state_.land[c] >= 0.5f && state_.ice[c] < 0.5f; };
+    using Item = std::pair<float, uint32_t>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> q;
+    std::vector<float> sea(state_.polities.size(), 0.0f);
+    for (uint32_t p = 0; p < state_.polities.size(); ++p) {
+        const Polity& po = state_.polities[p];
+        if (po.flags & PF_ENDED) continue;
+        sea[p] = polity_mod(p, TE_SEA);
+        if (po.capital_cell < n && owner[po.capital_cell] == p + 1) {
+            lost[po.capital_cell] = 0;
+            q.push({0.0f, po.capital_cell});
+        }
+    }
+    const float km = float(step_km_), L = float(pol_.haul_land);
+    std::vector<uint8_t> done(n, 0);
+    while (!q.empty()) {
+        const auto [dd, c] = q.top();
+        q.pop();
+        if (done[c]) continue;
+        done[c] = 1;
+        if (dd >= 1.0f) continue;   // (nothing left of it to carry further)
+        const uint32_t o = owner[c];
+        bool coast = false;
+        auto go = [&](uint32_t m, float nd) {
+            if (done[m] || owner[m] != o || (lost[m] >= 0 && lost[m] <= nd)) return;
+            lost[m] = nd;
+            q.push({nd, m});
+        };
+        for (int k = 0; k < w.neighbour_count(c); ++k) {
+            const int32_t m = w.nbrs[6 * size_t(c) + size_t(k)];
+            if (m < 0) continue;
+            if (!land(uint32_t(m))) { coast = coast || state_.ice[m] < 0.5f; continue; }
+            const uint8_t f = w.eflg[size_t(w.nedg[6 * c + k])];
+            float rate = L;
+            if (f & 2)   // (grain goes from m toward the capital at c: downriver if c lies lower)
+                rate = L * float(w.elev[c] <= w.elev[uint32_t(m)] ? pol_.haul_down : pol_.haul_up);
+            go(uint32_t(m), dd + rate * float(km_between(c, uint32_t(m))));
+        }
+        if (coast && o && sea[o - 1] >= float(pol_.sea_lane_skill))
+            for (const uint32_t e : sea_lanes(c))
+                go(e >> 4, dd + L * float(pol_.haul_sea) * km * float((e & 15u) + 1));
+    }
+    for (uint32_t c = 0; c < n; ++c)
+        if (lost[c] < 0 && owner[c] && !(state_.polities[owner[c] - 1].flags & PF_ENDED))
+            lost[c] = float(1.5 * L * km_between(c, state_.polities[owner[c] - 1].capital_cell));
+    for (float& v : lost) v = std::clamp(v, 0.0f, 1.0f);
+}
+
 float Simulation::reach_share(uint32_t cell, uint32_t p) const {
     return float(1.0 / (1.0 + capital_days(cell, p) / pol_.campaign_days));
 }
@@ -1217,6 +1274,10 @@ void Simulation::economy_year(int32_t yr) {
     const bool have_paid = state_.cell_paid.size() == w.n;
     state_.cell_dues.assign(w.n, 0.0f);
     state_.cell_dues_bond.assign(w.n, 0.0f);
+    std::vector<float> haul;
+    realm_haul(haul);
+    state_.cell_dole.assign(w.n, 0.0f);
+    std::vector<double> grain_at(np, 0.0), grain_all(np, 0.0);   // the realm's dues, as they would arrive at the capital
     for (uint32_t c = 0; c < w.n; ++c) {
         const uint32_t o = state_.cell_owner[c];
         if (!o || cell_tilled_[c] <= 0) continue;
@@ -1226,6 +1287,8 @@ void Simulation::economy_year(int32_t yr) {
         const float bond = c < cell_bond_.size() ? std::min(cell_bond_[c], cell_tilled_[c]) : 0.0f, free = cell_tilled_[c] - bond;
         const float take = cell_tilled_[c] * float(P.income_rate) * tier;
         income[o - 1] += take * pf;
+        grain_all[o - 1] += take * pf;
+        grain_at[o - 1] += take * pf * (1.0f - haul[c]);
         // The enslaved yield their masters far more than a free farmer pays in dues: the surplus of the estates and
         // workshops of the great families, which the realm shares in.
         const float sl = bond > 0 ? bond * float(P.income_rate) * kSlaveYield * tier : 0.0f;
@@ -1360,6 +1423,21 @@ void Simulation::economy_year(int32_t yr) {
             po.army = std::max(po.army, 0.0f);
             court_pay_[p] = 0.1f * po.level * std::max(income[p], 0.0f);   // offices, stipends and gifts (shared out: org_means)
             po.treasury += in - std::max(0.0f, po.army - levies_[p]) - 0.1f * po.level * income[p];   // (the lords pay their own men)
+            // Grain for the capital (PolityParams::annona_share): a state feeds its capital's people beyond what its
+            // own fields give, as far as its treasury and the haul allow. The grain arrives at the share of its worth
+            // the realm's dues keep on the way (the realm's own provinces by its roads, rivers and seas).
+            const uint32_t c0 = po.capital_cell;
+            if (po.level >= 3 && c0 < w.n && po.treasury > 0 && grain_all[p] > 0 && c0 < state_.cell_crowd.size()) {
+                const float arrive = float(grain_at[p] / grain_all[p]);
+                const float people = cell_people_[c0], u = state_.cell_crowd[c0];
+                const float fields = u > 0 ? people / u : people;   // (what its own land feeds)
+                float need = std::max(0.0f, 1.25f * people - fields);
+                if (arrive > 0.01f && need > 0) {
+                    need = std::min({need, float(P.annona_share) * std::max(income[p], 0.0f) * arrive, po.treasury * arrive});
+                    state_.cell_dole[c0] = need;
+                    po.treasury -= need / arrive;
+                }
+            }
         }
         po.treasury = std::min(po.treasury, 5.0f * std::max(income[p], 1.0f) + 2.0f * tribute_in[p]);
         Rng rng(state_.seed, SYS_POLITY, uint64_t(p) * 7 + 2, uint64_t(yr - kStartYear));

@@ -28,7 +28,7 @@
 namespace sim8 {
 
 constexpr int64_t kStartYear = -9999;   // 10,000 BCE
-constexpr uint32_t kSaveVersion = 35;
+constexpr uint32_t kSaveVersion = 36;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
 constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
@@ -118,6 +118,17 @@ struct PolityParams {
     // (campaigning() in war.cpp: some 210 days, half of it each way). Beyond that the crown cannot answer in a year.
     double campaign_days = 105;
     double march_km = 22;             // a day's march of a whole army with its baggage (Engels 1978: 20-24 km)
+    // Grain for the capital (economy_year): a state buys and ships grain to its capital's people, enough for them to eat
+    // and to grow as farmers do on a good harvest (1.25 of their need), and pays for it from the treasury, at what the
+    // grain cost where it was raised plus the haul. The haul costs, as shares of the grain's worth per km: by land 0.0037
+    // (Duncan-Jones, The Economy of the Roman Empire, p. 368: carting wheat 100 Roman miles cost 55% of its value); by
+    // river and sea in proportion to Diocletian's Price Edict (Scheidel 2013, ORBIS: per kg of wheat and km 0.035
+    // denarii by wagon, 0.0034 downriver, 0.0068 upriver, 0.00067 by sea).
+    double haul_land = 0.0037;
+    double haul_down = 0.0034 / 0.035;   // ...downriver, as a share of the land rate
+    double haul_up = 0.0068 / 0.035;
+    double haul_sea = 0.00067 / 0.035;
+    double annona_share = 0.25;       // at most this share of the crown's income (a guess)
     double road_build = 0.02;         // a year's work on the road from capital to a province seat, at full strength (polity.cpp: roads)
     double road_decay = 0.003;        // what an unkept road loses a year (a half-life of about 230 years)
     double road_unpaved = 0.5;        // the best road without paved roads (beaten and graded tracks, posts)
@@ -613,6 +624,7 @@ struct SimState {
     std::vector<float> cell_church;                   // per cell: share of its land held by the temples
     std::vector<float> cell_fields;                   // per cell: how far its fields are improved (0 new .. 1 long worked)
     std::vector<float> cell_salt;                     // per cell: salinity of its irrigated floodplain, dS/m (FarmParams::salt_in)
+    std::vector<float> cell_dole;                     // per cell: grain shipped in for its people this year, person-years (annona)
     std::vector<float> cell_road;                     // per cell: how good a made road runs through it (0 none .. 1 paved highway)
     std::vector<float> cell_crowd;                    // per cell: share of its farmland in use, as of the last year (debt: slavery.cpp)
     std::vector<uint32_t> cell_church_faith;          // per cell: whose temples (religion + 1)
@@ -843,6 +855,7 @@ private:
     void realm_days(const std::vector<uint32_t>& owner);   // days' march from each cell to its realm's capital
     float capital_days(uint32_t cell, uint32_t p) const;      // ...for a cell of realm p (straight-line if unreached)
     float reach_share(uint32_t cell, uint32_t p) const;       // 1 / (1 + days / campaign_days): how far the crown's arm carries
+    void realm_haul(std::vector<float>& lost);           // share of grain's worth lost carrying it to its realm's capital
     float way_cost(uint32_t a, uint32_t b, int k) const;   // the cost of going overland from a to its k-th neighbour b
     void economy_year(int32_t yr);
     void figures_year(int32_t yr);

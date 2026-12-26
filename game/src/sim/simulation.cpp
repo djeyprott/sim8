@@ -534,6 +534,7 @@ uint64_t Simulation::hash() const {
     h.vec(state_.cell_church);
     h.vec(state_.cell_fields);
     h.vec(state_.cell_salt);
+    h.vec(state_.cell_dole);
     h.vec(state_.cell_crowd);
     h.vec(state_.cell_road);
     h.vec(state_.cell_church_faith);
@@ -662,6 +663,7 @@ void Simulation::save(const std::string& path) const {
     w.put("CCHU", state_.cell_church);
     w.put("CFLD", state_.cell_fields);
     w.put("CSLT", state_.cell_salt);
+    w.put("CDOL", state_.cell_dole);
     w.put("CCRW", state_.cell_crowd);
     w.put("ROAD", state_.cell_road);
     w.put("CCHF", state_.cell_church_faith);
@@ -793,6 +795,7 @@ void Simulation::load(const std::string& path) {
     s.cell_church = r.get<float>("CCHU");
     s.cell_fields = r.get<float>("CFLD");
     s.cell_salt = r.get<float>("CSLT");
+    s.cell_dole = r.get<float>("CDOL");
     s.cell_crowd = r.get<float>("CCRW");
     s.cell_road = r.get<float>("ROAD");
     s.cell_church_faith = r.get<uint32_t>("CCHF");
