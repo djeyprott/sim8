@@ -24,6 +24,8 @@ Per cell (area-weighted over the land pixels it contains):
     TAMP  i16  seasonal temperature amplitude, 0.01 C         ((bio_10 - bio_11) / 2)
     PANN  u16  annual precipitation, mm                        (bio_12)
     PSEA  u8   precipitation seasonality, coefficient of variation in %, capped at 255 (bio_15)
+    FSUM  u8   one layer, not per snapshot: the share of a cell's river water that comes from rain in
+               the warm half of the year, 0-255, from the Late Holocene snapshot (see summer_flood)
 
 All four are laid out [K][N]: snapshot-major. Cells with no land pixels in a
 period (open ocean, and shelves the source treats as sea) are filled from the
@@ -145,6 +147,43 @@ def bake(cell_pos, elev, data_dir):
     return tmea, tamp, pann, psea, info
 
 
+def summer_flood(cell_pos, elev, data_dir, area, hyps, down, topo):
+    """When a river floods: the share of its water that fell as rain in the warm (high-sun) half of the year.
+
+    A river fed by summer rain (the Nile from the Ethiopian monsoon, the Indus, the Ganges) floods in late summer,
+    before the cool-season crop is sown, and drains away: basin irrigation, washed of salt each year. A river fed by
+    winter rain and spring snowmelt (the Tigris and Euphrates) floods at harvest, so its water must be held in canals
+    and led to the fields all year: the water table rises and salt builds up (the game's salinity).
+
+    Per pixel, from the Late Holocene bioclimatic layers: outside the tropics, where the wettest quarter sits between
+    the coldest and warmest quarters (bio_8 against bio_11 and bio_10), scaled by how seasonal the rain is ((bio_16 -
+    bio_17) / bio_12); inside them (|lat| < 20, blended to 28) the rains follow the sun, so the wet season is the
+    summer one (the temperature test fails there: the Ethiopian rains are cooler than the dry months before them).
+    Then per cell, weighted by runoff, accumulated down the rivers."""
+    label, fname, year = next(x for x in SNAPSHOTS if x[2] == -300)
+    path = pathlib.Path(data_dir) / fname
+    lat, lon, t1 = read_bio(path, "bio_1")
+    L = {v: read_bio(path, v)[2] for v in ("bio_8", "bio_10", "bio_11", "bio_12", "bio_16", "bio_17")}
+    valid = np.isfinite(t1) & np.isfinite(L["bio_12"]) & np.isfinite(L["bio_8"]) & np.isfinite(L["bio_10"])
+    latg = np.broadcast_to(lat[:, None], t1.shape)
+    pos = np.clip((L["bio_8"] - L["bio_11"]) / np.maximum(L["bio_10"] - L["bio_11"], 1e-6), 0, 1)
+    contrast = np.clip((L["bio_16"] - L["bio_17"]) / np.maximum(L["bio_12"], 1e-6), 0, 1)
+    w = np.clip((np.abs(latg) - 20.0) / 8.0, 0, 1)
+    share = w * (0.5 + (pos - 0.5) * contrast) + (1 - w) * (0.5 + 0.5 * contrast)
+    amp = (L["bio_10"] - L["bio_11"]) / 20.0
+    (sh, tm, ta, pr), has = cell_means(cell_pos, [share, t1 / 10, amp, L["bio_12"]], lat, lon, valid)
+    sh, tm, ta, pr = fill_missing(cell_pos, elev, [sh, tm, ta, pr], has, temp_fields=(1,))
+    from bake_elevation import land_fraction
+    ro = runoff_mm(tm, ta, pr) * area * land_fraction(hyps, 0.0)
+    num, den = ro * sh, ro.copy()
+    for c in topo:
+        d = down[c]
+        if d >= 0:
+            num[d] += num[c]
+            den[d] += den[c]
+    return np.where(den > 0, num / np.maximum(den, 1e-9), sh)
+
+
 # ---------------------------------------------------------------------------
 # Runoff and discharge (reference implementation for the game)
 
@@ -202,6 +241,9 @@ def main():
         Section("PANN", np.clip(np.round(pann), 0, 65535).astype(np.uint16).ravel()),
         Section("PSEA", np.clip(np.round(psea), 0, 255).astype(np.uint8).ravel()),
     ]
+    if all(k in s for k in ("DOWN", "TOPO", "AREA", "HYPS")):
+        fsum = summer_flood(pos, elev, args.data_dir, s["AREA"].astype(np.float64), s["HYPS"], s["DOWN"], s["TOPO"])
+        sections.append(Section("FSUM", np.clip(np.round(fsum * 255), 0, 255).astype(np.uint8)))
     update_world(args.world_in, args.world_out, sections, {
         "climate": {
             "source": "PaleoClim (Brown et al. 2018, Scientific Data 5:180254, CC BY 4.0) and CHELSA "
