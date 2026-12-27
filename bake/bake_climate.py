@@ -124,12 +124,75 @@ def fill_missing(cell_pos, elev, fields, has, temp_fields=()):
     return out
 
 
+PREVIOUS_WORLD = "previous_world_f77.s8w"     # written by fetch_data when a source could not be downloaded
+# A rebuilt snapshot may differ from the previous world's in a few cells without the inputs having changed: a
+# different Pillow/SciPy/NumPy (Linux 12.3 against the Windows build's 13.0, say) rounds a handful of half-way
+# values the other way or breaks a nearest-neighbour tie the other way in the fill, up to 2 of 59,292
+# cells when tested. A changed input or bake moves thousands. A guess between the two: 0.5% of cells.
+CARRY_TOLERANCE = 0.005
+
+
+def carry_over(cell_pos, rows, missing, data_dir):
+    """Fill the snapshots whose zip could not be downloaded from the world of the last successful build.
+
+    That world was baked from the same files on the same grid, so its rows are what this bake would make, as
+    long as the grid and the inputs have not changed. Checked: the cell positions must match, and every snapshot
+    this bake did compute must match the old world's row (same rounding as the saved sections) in all but
+    CARRY_TOLERANCE of the cells; otherwise this raises rather than mixing old and new climate."""
+    path = pathlib.Path(data_dir) / PREVIOUS_WORLD
+    if not path.exists():
+        raise RuntimeError(f"no climate data for {', '.join(SNAPSHOTS[s][1] for s in missing)} "
+                           f"and no previous world to carry it over from")
+    head, p = read_world(path)
+    if p["CPOS"].shape != cell_pos.shape or not np.array_equal(p["CPOS"].astype(np.float64), cell_pos):
+        raise RuntimeError("the previous world is on a different grid; cannot carry its climate over")
+    years = list(p["CYRS"])
+    n = len(cell_pos)
+    old = {
+        "TMEA": p["TMEA"].reshape(len(years), n), "TAMP": p["TAMP"].reshape(len(years), n),
+        "PANN": p["PANN"].reshape(len(years), n), "PSEA": p["PSEA"].reshape(len(years), n),
+    }
+    tmea, tamp, pann, psea = rows
+    quant = {"TMEA": lambda x: np.round(x * 100).astype(np.int16), "TAMP": lambda x: np.round(x * 100).astype(np.int16),
+             "PANN": lambda x: np.clip(np.round(x), 0, 65535).astype(np.uint16),
+             "PSEA": lambda x: np.clip(np.round(x), 0, 255).astype(np.uint8)}
+    mine = {"TMEA": tmea, "TAMP": tamp, "PANN": pann, "PSEA": psea}
+    checked, worst = 0, 0
+    for s, (_, fname, year) in enumerate(SNAPSHOTS):
+        if s in missing or year not in years:
+            continue
+        k = years.index(year)
+        for key in old:
+            bad = int((quant[key](mine[key][s]) != old[key][k]).sum())
+            worst = max(worst, bad)
+            if bad > CARRY_TOLERANCE * n:
+                raise RuntimeError(f"{fname} bakes differently from the previous world ({key}: {bad:,} of {n:,} "
+                                   f"cells differ), so its other snapshots cannot be carried over")
+        checked += 1
+    if checked == 0:
+        raise RuntimeError("no snapshot to check the previous world against")
+    for s in missing:
+        label, fname, year = SNAPSHOTS[s]
+        if year not in years:
+            raise RuntimeError(f"the previous world has no {label} snapshot ({year})")
+        k = years.index(year)
+        tmea[s], tamp[s] = old["TMEA"][k] / 100.0, old["TAMP"][k] / 100.0
+        pann[s], psea[s] = old["PANN"][k].astype(np.float64), old["PSEA"][k].astype(np.float64)
+        print(f"  {label:28s} year {year:6d}: carried over from the previous world ({fname} unavailable; "
+              f"{checked} recomputed snapshots match it, at most {worst:,} cells differing in a field)")
+    return checked
+
+
 def bake(cell_pos, elev, data_dir):
     k, n = len(SNAPSHOTS), len(cell_pos)
     tmea, tamp, pann, psea = (np.empty((k, n)) for _ in range(4))
-    info = []
+    info, missing = [], []
     for s, (label, fname, year) in enumerate(SNAPSHOTS):
         path = pathlib.Path(data_dir) / fname
+        if not (path.exists() and zipfile.is_zipfile(path)):
+            missing.append(s)
+            info.append({"label": label, "file": fname, "year": year, "carried_over": True})
+            continue
         lat, lon, t1 = read_bio(path, "bio_1")
         _, _, t10 = read_bio(path, "bio_10")
         _, _, t11 = read_bio(path, "bio_11")
@@ -144,6 +207,8 @@ def bake(cell_pos, elev, data_dir):
         info.append({"label": label, "file": fname, "year": year,
                      "cells_with_data": int(has.sum()), "cells_filled": int((~has).sum())})
         print(f"  {label:28s} year {year:6d}: {has.sum():,} cells from data, {(~has).sum():,} filled")
+    if missing:
+        carry_over(cell_pos, (tmea, tamp, pann, psea), missing, data_dir)
     return tmea, tamp, pann, psea, info
 
 

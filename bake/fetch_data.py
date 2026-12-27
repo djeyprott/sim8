@@ -34,6 +34,7 @@ import pathlib
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 
 ETOPO2022_4MIN = (
     "https://oceanwatch.pifsc.noaa.gov/erddap/griddap/ETOPO_2022_v1_60s.nc?z"
@@ -65,7 +66,7 @@ FALLBACK_ELEVATION = {
 }
 
 
-def download(url, dest: pathlib.Path, tries=3):
+def download(url, dest: pathlib.Path, tries=5):
     tmp = dest.with_name(dest.name + ".part")
     for attempt in range(1, tries + 1):
         try:
@@ -81,12 +82,57 @@ def download(url, dest: pathlib.Path, tries=3):
             print(f"  attempt {attempt} failed: {e}")
             if attempt == tries:
                 raise
-            time.sleep(5 * attempt)
+            time.sleep(min(15 * 2 ** (attempt - 1), 120))   # 15, 30, 60, 120 s: a busy host ("503") recovers
 
 
 ICE_SHARE_HOST = "https://sharebox.lsce.ipsl.fr"
 ICE_SHARE_TOKEN = "1RSwVf7afj38cmG"
 ICE_DERIVED = "ice6g_c_derived_26ka.npz"
+# This repository's own copies: the source files and the world attached to the last successful build.
+RELEASE = "https://github.com/djeyprott/sim8/releases/download/latest/"
+PREVIOUS_WORLD = "previous_world_f77.s8w"
+LOG = "fetch_log.txt"
+
+
+def _log(dest_dir, msg):
+    print(msg, flush=True)
+    with open(pathlib.Path(dest_dir) / LOG, "a", encoding="utf-8") as f:
+        f.write(msg + "\n")
+
+
+def _head(path, n=300):
+    try:
+        return path.read_bytes()[:n].decode("utf-8", "replace").replace("\n", " ").replace("\r", " ")
+    except OSError:
+        return ""
+
+
+def fetch_zip(name, urls, dest_dir):
+    """A climate zip: try each source in turn, keep the first that really is a zip. Never raises; returns
+    the path, or None if no source served one (the reason, and what each source sent, go to fetch_log.txt)."""
+    dest = pathlib.Path(dest_dir) / name
+    if dest.exists() and zipfile.is_zipfile(dest):
+        print(f"have {dest}")
+        return dest
+    tmp = dest.with_name(dest.name + ".part")
+    for url in urls:
+        _log(dest_dir, f"downloading {name} from {url} ...")
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "sim8-bake/1.0"})
+            with urllib.request.urlopen(req, timeout=300) as r, open(tmp, "wb") as f:
+                while chunk := r.read(1 << 20):
+                    f.write(chunk)
+        except Exception as e:
+            _log(dest_dir, f"  failed: {e}")
+            continue
+        if zipfile.is_zipfile(tmp):
+            tmp.replace(dest)
+            _log(dest_dir, f"  wrote {dest} ({dest.stat().st_size:,} bytes)")
+            return dest
+        _log(dest_dir, f"  not a zip ({tmp.stat().st_size:,} bytes), starts: {_head(tmp)!r}")
+        tmp.unlink()
+    _log(dest_dir, f"{name} unavailable from every source")
+    return None
 
 
 def _looks_like_netcdf(path):
@@ -194,29 +240,54 @@ def fetch_ice(dest_dir):
         bake_ice.extract(raw, derived)
         return derived
     except Exception as e:
-        log(f"ICE-6G_C unavailable: {e}. The world will be baked without ice sheets and sea-level curve.")
+        log(f"ICE-6G_C unavailable: {e}. Trying this repository's copy of {derived.name}.")
+        try:
+            download(RELEASE + derived.name, derived)
+            log(f"  ok via {RELEASE}{derived.name} ({derived.stat().st_size:,} bytes)")
+            return derived
+        except Exception as e2:
+            log(f"  failed: {e2}. The previous world's ice will be carried over if it matches, "
+                f"otherwise the world is baked without ice sheets and sea-level curve.")
         return None
     finally:
-        (dest_dir / "fetch_log.txt").write_text("\n".join(log_lines) + "\n")
+        with open(dest_dir / LOG, "a", encoding="utf-8") as f:
+            f.write("\n".join(log_lines) + "\n")
 
 
 def fetch(dest_dir, fallback=False, climate=True, ice=True):
     dest_dir = pathlib.Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
+    (dest_dir / LOG).write_text("", encoding="utf-8")
     files = dict(FALLBACK_ELEVATION if fallback else ELEVATION)
     files.update(RIVERS)
-    if climate:
-        files.update(CLIMATE)
     for name, url in files.items():
         dest = dest_dir / name
         if dest.exists():
             print(f"have {dest}")
             continue
         print(f"downloading {name} ...", flush=True)
-        download(url, dest)
+        try:
+            download(url, dest)
+        except Exception as e:
+            _log(dest_dir, f"  {url} failed ({e}); trying this repository's copy")
+            download(RELEASE + name, dest)
         print(f"  wrote {dest} ({dest.stat().st_size:,} bytes)")
-    if ice:
-        fetch_ice(dest_dir)
+    missing = []
+    if climate:
+        for name, url in CLIMATE.items():
+            if fetch_zip(name, [url, RELEASE + name], dest_dir) is None:
+                missing.append(name)
+    derived = fetch_ice(dest_dir) if ice else None
+    if missing or (ice and derived is None):
+        # What could not be downloaded is carried over from the world of the last successful build, which
+        # was baked from it (bake_climate and sim8_bake check that the grid and elevation still match).
+        prev = dest_dir / PREVIOUS_WORLD
+        if not prev.exists():
+            _log(dest_dir, f"fetching the last published world for what is missing ({', '.join(missing) or 'ICE-6G_C'})")
+            try:
+                download(RELEASE + "world_f77.s8w", prev)
+            except Exception as e:
+                _log(dest_dir, f"  failed: {e}")
     return dest_dir
 
 
