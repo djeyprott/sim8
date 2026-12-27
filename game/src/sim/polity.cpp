@@ -1298,11 +1298,11 @@ void Simulation::economy_year(int32_t yr) {
         grain_at[o - 1] += take * pf * (1.0f - haul[c]);
         // The enslaved yield their masters far more than a free farmer pays in dues: the surplus of the estates and
         // workshops of the great families, which the realm shares in.
-        const float sl = bond > 0 ? bond * float(P.income_rate) * kSlaveYield * tier : 0.0f;
+        const float sl = bond > 0 ? bond * kSlaveYield * tier : 0.0f;
         slaves[o - 1] += sl * pf / pay;
         // Serfs work their lord's demesne on top of their dues (serfdom.cpp): their land yields its holder more.
         const float sv = serf_share(c);
-        const float sd = sv > 0 ? sv * free * float(P.income_rate) * kSerfYield * tier : 0.0f;
+        const float sd = sv > 0 ? sv * free * kSerfYield * tier : 0.0f;
         income[o - 1] += sd * pf / pay;
         if (c < state_.cell_church.size() && state_.cell_church[c] > 0)
             church[o - 1] += state_.cell_church[c] * take * pf / pay;

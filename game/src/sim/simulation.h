@@ -31,8 +31,11 @@ constexpr int64_t kStartYear = -9999;   // 10,000 BCE
 constexpr uint32_t kSaveVersion = 36;
 // Slavery (design doc: "Slavery"; slavery.cpp).
 constexpr float kSlaveDeaths = 0.004f;      // extra deaths a year among the enslaved (hard labour)
-constexpr float kSlaveYield = 2.0f;         // what an enslaved worker yields his masters, beyond a free farmer's dues
-constexpr float kSerfYield = 0.6f;          // what a serf's labour on the demesne yields his lord, beyond a free farmer's dues
+// What an enslaved worker yields his masters beyond a free farmer's dues, and what a serf's labour on the demesne yields
+// his lord: person-years of food a year in the core (both guesses, set when the crown took 0.03 of a harvest: twice and
+// 0.6 times that; they stay where they were when the crown's rate rose to Rome's, being surplus wrung out on top).
+constexpr float kSlaveYield = 0.06f;
+constexpr float kSerfYield = 0.018f;
 constexpr float kManumission = 0.003f;      // share of the enslaved freed each year by custom (more where masters are kind)
 constexpr float kConquestSlaves = 0.04f;    // share of a conquered realm's people its conqueror carries off (3x at its capital)
 constexpr uint8_t kBondCaptive = 1;         // Groups::bond: slaves by capture, purchase or birth
@@ -86,11 +89,12 @@ struct PolityParams {
     double chiefdom_density = 0.6;    // people per km2 around a settlement before a chiefdom can form there
     double chiefdom_town = 900;       // ...and people in the settlement itself
     // What the crown takes: person-years of food per farmer or herder a year, in its core (provinces 0.6 of it, land
-    // held loosely 0.3). Rome's revenue was about 1-1.3 billion sesterces a year for some 70 million people (Scheidel,
-    // "State revenue and expenditure in the Han and Roman empires", 2012), 14-19 a head, against a bare subsistence of
-    // about 165 a head (Hopkins): 9-11% of a person's living; Han land and poll taxes together took about 10% of a farming
-    // household's yield (Lewis, in Alfani, Bolla and Scheidel). (The Han land tax alone was a thirtieth: 0.03.)
-    double income_rate = 0.10;
+    // held loosely 0.3). Rome's provincial tribute was nominally a seventh to a fifth of farm output (Scheidel, "State
+    // revenue and expenditure in the Han and Roman empires", 2012), the core's rate here; over a whole realm that comes to
+    // about what Rome took: some 1-1.3 billion sesterces a year from 70 million people, 14-19 a head, against a bare
+    // subsistence of about 165 a head (Hopkins), 9-11% of a person's living. Han land and poll taxes together took about
+    // 10% of a farming household's yield (Lewis, in Alfani, Bolla and Scheidel). (The Han land tax alone was a thirtieth.)
+    double income_rate = 0.15;
     // The treasury counts in soldier-years: what keeps one soldier a year, in person-years of food. A legionary was paid
     // 900 sesterces a year (Augustus to Domitian), 5.45 times that subsistence; auxiliaries most likely 5/6 of it, and they
     // were three-fifths of the regular forces: on average 0.4 + 0.6 x 5/6 = 0.9 of a legionary's pay, 4.9 person-years.
