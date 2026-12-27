@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import json
 import pathlib
 import sys
 import time
@@ -40,6 +41,37 @@ def argv(*args):
 
 def step(name):
     print(f"\n=== {name} ===", flush=True)
+
+
+ICE_SECTIONS = ("ICYR", "ICEF", "SLYR", "SLVL")
+
+
+def carry_over_ice(world, previous):
+    """ICE-6G_C could not be downloaded: take the ice and sea-level sections from the world of the last
+    successful build, which was baked from it. Only if that world has them and this world's grid, elevation and
+    cell areas (all the ice bake reads) are the same. Returns True if the sections were carried over."""
+    import numpy as np
+    import worldfile
+    if not pathlib.Path(previous).exists():
+        return False
+    _, old = worldfile.read_world(previous)
+    _, cur = worldfile.read_world(world)
+    if not all(k in old for k in ICE_SECTIONS):
+        print("the previous world has no ice sections to carry over")
+        return False
+    for key in ("CPOS", "ELEV", "AREA"):
+        if key in cur and (key not in old or not np.array_equal(old[key], cur[key])):
+            print(f"the previous world's {key} differs from this one; not carrying its ice over")
+            return False
+    meta = json.loads(old.get("META", b"{}"))
+    ice_meta = dict(meta.get("ice_and_sea_level", {}))
+    ice_meta["carried_over"] = "ICE-6G_C was unavailable; these sections are the previous build's, whose grid, " \
+                               "elevation and cell areas match this world's"
+    worldfile.update_world(world, world, [worldfile.Section(k, old[k]) for k in ICE_SECTIONS],
+                           {"ice_and_sea_level": ice_meta})
+    print("ICE-6G_C unavailable; ice sheets and sea level carried over from the previous world "
+          "(grid, elevation and cell areas match)")
+    return True
 
 
 def main():
@@ -71,6 +103,7 @@ def main():
     import test_ice
     import test_regions
     import test_rivers
+    import worldfile
 
     t0 = time.time()
     out = pathlib.Path(args.out).resolve()
@@ -107,8 +140,9 @@ def main():
     derived = data / fetch_data.ICE_DERIVED
     if derived.exists():
         bake_ice.bake(world, derived, world)
-    else:
+    elif not carry_over_ice(world, data / fetch_data.PREVIOUS_WORLD):
         print("ICE-6G_C data not available; world baked without ice sheets and sea-level curve")
+    has_ice = "ICEF" in worldfile.read_world(world)[1]
 
     step("7/10 soils, flags, deposits, wild species")
     bake_features.bake(world, data / "PB2002_steps.json", world, data / "PB2002_orogens.json")
@@ -125,7 +159,7 @@ def main():
         "features": test_features.main(str(world)),
         "regions": test_regions.main(str(world)),
     }
-    if derived.exists():
+    if has_ice:
         results["ice"] = test_ice.main(str(world))
 
     step("10/10 previews")
@@ -135,7 +169,7 @@ def main():
     preview_climate.main(str(world), str(out / f"world_f{f}_climate.png"))
     preview_features.main(str(world), str(out / f"world_f{f}_features.png"))
     preview_regions.main(str(world), str(out / f"world_f{f}_regions.png"))
-    if derived.exists():
+    if has_ice:
         preview_ice.main(str(world), str(out / f"world_f{f}_ice.png"))
 
     failed = [k for k, ok in results.items() if not ok]
