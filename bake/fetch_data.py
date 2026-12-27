@@ -66,7 +66,7 @@ FALLBACK_ELEVATION = {
 }
 
 
-def download(url, dest: pathlib.Path, tries=3):
+def download(url, dest: pathlib.Path, tries=5):
     tmp = dest.with_name(dest.name + ".part")
     for attempt in range(1, tries + 1):
         try:
@@ -82,7 +82,7 @@ def download(url, dest: pathlib.Path, tries=3):
             print(f"  attempt {attempt} failed: {e}")
             if attempt == tries:
                 raise
-            time.sleep(5 * attempt)
+            time.sleep(min(15 * 2 ** (attempt - 1), 120))   # 15, 30, 60, 120 s: a busy host ("503") recovers
 
 
 ICE_SHARE_HOST = "https://sharebox.lsce.ipsl.fr"
@@ -266,7 +266,11 @@ def fetch(dest_dir, fallback=False, climate=True, ice=True):
             print(f"have {dest}")
             continue
         print(f"downloading {name} ...", flush=True)
-        download(url, dest)
+        try:
+            download(url, dest)
+        except Exception as e:
+            _log(dest_dir, f"  {url} failed ({e}); trying this repository's copy")
+            download(RELEASE + name, dest)
         print(f"  wrote {dest} ({dest.stat().st_size:,} bytes)")
     missing = []
     if climate:

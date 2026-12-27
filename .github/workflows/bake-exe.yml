@@ -45,7 +45,7 @@ jobs:
           gh release delete ci-debug --cleanup-tag --yes || true
           gh release create ci-debug --prerelease --title "CI debug logs (failed bake)" \
             --notes "Bake failed at commit ${GITHUB_SHA::7}; see bake_log.txt." --target "$GITHUB_SHA" \
-            work/bake_log.txt $(ls work/data/fetch_log.txt 2>/dev/null)
+            work/bake_log.txt $(find work/data -maxdepth 1 -name fetch_log.txt -size +0 2>/dev/null)
           exit 1
 
       - name: Build the exe
@@ -90,5 +90,6 @@ jobs:
             work/bake_log.txt work/data/fetch_log.txt $(ls work/world_f77_ice.png work/data/ice6g_c_derived*.npz 2>/dev/null) \
             $(ls work/data/chelsa_LGM_v1_2B_r10m.zip work/data/HS1_v1_10m.zip work/data/BA_v1_10m.zip 2>/dev/null) \
             work/data/etopo2022_4arcmin.nc work/data/ne_10m_rivers_lake_centerlines.geojson \
+            work/data/PB2002_steps.json work/data/PB2002_orogens.json \
             work/data/YDS_v1_10m.zip work/data/EH_v1_10m.zip work/data/MH_v1_10m.zip \
             work/data/LH_v1_10m.zip work/data/CHELSA_cur_V1_2B_r10m.zip
