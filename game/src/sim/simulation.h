@@ -99,6 +99,12 @@ struct PolityParams {
     // 900 sesterces a year (Augustus to Domitian), 5.45 times that subsistence; auxiliaries most likely 5/6 of it, and they
     // were three-fifths of the regular forces: on average 0.4 + 0.6 x 5/6 = 0.9 of a legionary's pay, 4.9 person-years.
     double soldier_pay = 4.9;
+    // What a war costs a year, in years of the realm's income, with its whole field army out (85% of its army), on top of
+    // the standing army's pay; less in proportion with fewer men. Athens in 431 BCE had about 1,000 talents of income;
+    // its fleet at sea cost some 1,600 talents a year (a talent a trireme a month, 200 ships for eight months) and its
+    // land army some 420 (Kagan, The Archidamian War; Thuc. 2.13), and its 6,000-talent reserve fell below 1,000 by
+    // 428. One city's first year at full stretch: a realm that fights nearer home or with fewer men pays less.
+    double war_cost = 2.0;
     double captains_cut = 0.05;       // what a warrior band's officers draw on top of their men's pay, per man
     double retinue_share = 0.5;       // of a house's income, what it spends on armed retainers
     double temple_guard = 0.01;       // ...a priesthood's on temple guards

@@ -345,9 +345,23 @@ void Simulation::war_month(uint32_t wi, int month, int32_t yr) {
             raid_month(wi, month, yr);
             return;
         }
-        // Keeping an army in the field costs grain and silver; a long war wears both sides down.
-        A.treasury -= 0.04f * W.men[0];
-        D.treasury -= 0.02f * W.men[1];
+        // Keeping an army in the field costs grain and silver; a long war wears both sides down. A month in the field
+        // with the whole field army costs a twelfth of PolityParams::war_cost years of income (Athens's first year of
+        // the Archidamian War), in proportion to the men out.
+        {
+            Polity* side_pol[2] = {&A, &D};
+            const uint32_t side_id[2] = {a, d};
+            for (int s = 0; s < 2; ++s) {
+                Polity& Q = *side_pol[s];
+                if (Q.flags & PF_NOMAD) {   // (a horde's leader feeds his riders from his store of plunder, as before)
+                    Q.treasury -= (s == 0 ? 0.04f : 0.02f) * W.men[s];
+                    continue;
+                }
+                const float inc = side_id[s] < income_.size() ? std::max(income_[side_id[s]], 0.0f) : 0.0f;
+                const float full = 0.85f * std::max(Q.army, 1.0f);
+                Q.treasury -= float(pol_.war_cost) / 12.0f * inc * std::min(W.men[s] / full, 1.0f);
+            }
+        }
         W.exhaustion[0] += 0.012f + (A.treasury < 0 ? 0.02f : 0.0f);
         W.exhaustion[1] += 0.008f + (D.treasury < 0 ? 0.02f : 0.0f);
         const bool season = campaigning(W.cell[0], month);
