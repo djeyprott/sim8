@@ -1283,6 +1283,7 @@ void Simulation::economy_year(int32_t yr) {
     state_.cell_dole.assign(w.n, 0.0f);
     state_.cell_dole_room.assign(w.n, 0.0f);
     std::vector<double> grain_at(np, 0.0), grain_all(np, 0.0);   // the realm's dues, as they would arrive at the capital
+    std::vector<double> food_in(np, 0.0);   // all it collects in food (dues, the enslaved's yield, the serfs' labour)
     for (uint32_t c = 0; c < w.n; ++c) {
         const uint32_t o = state_.cell_owner[c];
         if (!o || cell_tilled_[c] <= 0) continue;
@@ -1308,6 +1309,7 @@ void Simulation::economy_year(int32_t yr) {
         if (c < state_.cell_province.size() && state_.cell_province[c])   // (what each province pays: provinces.cpp)
             prov_rev[state_.cell_province[c] - 1] += (take + sl + sd) * pf / pay;
         if (!cell_rev.empty()) cell_rev[c] = (take + sl + sd) * pf / pay;
+        food_in[o - 1] += (take + sl + sd) * pf;
         float priests = 0;
         if (cell_top_[c]) {   // (who the land's people pray with: their priests' tithes, below)
             const uint64_t key = uint64_t(o - 1) << 32 | (state_.groups.faith[cell_top_[c] - 1] + 1);
@@ -1321,6 +1323,23 @@ void Simulation::economy_year(int32_t yr) {
         if (bond > 0) state_.cell_dues_bond[c] = (take * bond / cell_tilled_[c] + sl) / bond;
     }
     for (uint32_t p = 0; p < np; ++p) income[p] += slaves[p];
+    // What the crown collects is eaten where it is spent: by its soldiers, officials, servants and the craftsmen and
+    // labourers it pays, who live in its towns. It goes back to the realm's towns as food, by their people (a province's
+    // dues mostly kept and spent in the province: no haul), and is room for those who come to live on it (population.cpp).
+    {
+        const auto& S = state_.settlements;
+        std::vector<double> town_pop(np, 0.0);
+        for (const Settlement& st : S)
+            if (st.alive && st.cell < w.n && state_.cell_owner[st.cell]) town_pop[state_.cell_owner[st.cell] - 1] += st.pop;
+        for (const Settlement& st : S) {
+            if (!st.alive || st.cell >= w.n || !state_.cell_owner[st.cell]) continue;
+            const uint32_t o = state_.cell_owner[st.cell] - 1;
+            if (town_pop[o] <= 0 || food_in[o] <= 0) continue;
+            const float f = float(food_in[o] * st.pop / town_pop[o]);
+            state_.cell_dole[st.cell] += f;
+            state_.cell_dole_room[st.cell] += f;
+        }
+    }
     // The temples' lands pay the priesthood of the realm's faith, not the crown.
     for (const uint32_t og_k : living_orgs())
         if (Organization& og = state_.orgs[og_k]; true)
@@ -1441,9 +1460,9 @@ void Simulation::economy_year(int32_t yr) {
                 if (arrive > 0.01f) {   // (in food: the treasury's soldier-years times their pay)
                     const float pay = float(P.soldier_pay);
                     const float afford = std::min(float(P.annona_share) * std::max(income[p], 0.0f), po.treasury) * pay * arrive;
-                    const float need = std::min(std::max(0.0f, 1.25f * people - fields), afford);
-                    state_.cell_dole_room[c0] = afford;
-                    state_.cell_dole[c0] = need;
+                    const float need = std::min(std::max(0.0f, 1.25f * people - fields - state_.cell_dole[c0]), afford);
+                    state_.cell_dole_room[c0] += afford;
+                    state_.cell_dole[c0] += need;
                     po.treasury -= need / arrive / pay;
                 }
             }
