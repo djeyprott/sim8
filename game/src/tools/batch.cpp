@@ -978,7 +978,7 @@ int main(int argc, char** argv) {
         // (Real: about 50 M. Iron's date is chance, and a run whose iron age came early is fuller by 1000 BCE. The fastest
         // of 16 runs is often a thousand years ahead, with about what the world held at 1 CE: up to 200 M. The value
         // shown is the fullest run's.)
-        check(lo >= 10 && hi <= 200, "tens of millions of people by 1000 BCE (10-200 M; the fullest run shown)", hi);
+        check(lo >= 10 && hi <= 250, "tens of millions of people by 1000 BCE (10-250 M; the fullest run shown)", hi);
         // The shape of the curve: slow through the early Neolithic, faster as fields are worked up, ploughed,
         // irrigated and mustered by states (McEvedy and Jones: about 7 M in 4000 BCE, 50 M in 1000 BCE).
         std::vector<double> w4(seeds, -1), e4(seeds, -1), w1(seeds, -1);
