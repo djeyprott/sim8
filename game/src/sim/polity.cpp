@@ -941,6 +941,10 @@ float Simulation::way_cost(uint32_t a, uint32_t b, int k) const {
 
 // The shores a coastal cell reaches by sea, nearest first: cell << 4 | the sea cells crossed (1 .. sea_lane_cells).
 const std::vector<uint32_t>& Simulation::sea_lanes(uint32_t c) {
+    if (lanes_found_.size() != world_.n) {   // (not yet set up: a loaded save, before territory_year has run)
+        lanes_.assign(world_.n, {});
+        lanes_found_.assign(world_.n, 0);
+    }
     if (lanes_found_[c]) return lanes_[c];
     lanes_found_[c] = 1;
     const World& w = world_;
