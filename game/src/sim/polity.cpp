@@ -941,6 +941,10 @@ float Simulation::way_cost(uint32_t a, uint32_t b, int k) const {
 
 // The shores a coastal cell reaches by sea, nearest first: cell << 4 | the sea cells crossed (1 .. sea_lane_cells).
 const std::vector<uint32_t>& Simulation::sea_lanes(uint32_t c) {
+    if (lanes_found_.size() != world_.n) {   // (not yet set up: a loaded save, before territory_year has run)
+        lanes_.assign(world_.n, {});
+        lanes_found_.assign(world_.n, 0);
+    }
     if (lanes_found_[c]) return lanes_[c];
     lanes_found_[c] = 1;
     const World& w = world_;
@@ -1277,6 +1281,7 @@ void Simulation::economy_year(int32_t yr) {
     std::vector<float> haul;
     realm_haul(haul);
     state_.cell_dole.assign(w.n, 0.0f);
+    state_.cell_dole_room.assign(w.n, 0.0f);
     std::vector<double> grain_at(np, 0.0), grain_all(np, 0.0);   // the realm's dues, as they would arrive at the capital
     for (uint32_t c = 0; c < w.n; ++c) {
         const uint32_t o = state_.cell_owner[c];
@@ -1285,23 +1290,24 @@ void Simulation::economy_year(int32_t yr) {
         const float ctl = state_.cell_control[c];
         const float tier = ctl >= kCoreControl ? 1.0f : ctl >= kProvinceControl ? 0.6f : 0.3f;
         const float bond = c < cell_bond_.size() ? std::min(cell_bond_[c], cell_tilled_[c]) : 0.0f, free = cell_tilled_[c] - bond;
-        const float take = cell_tilled_[c] * float(P.income_rate) * tier;
-        income[o - 1] += take * pf;
+        // (dues are food out of the harvests; the treasury counts them in soldier-years: PolityParams::soldier_pay)
+        const float take = cell_tilled_[c] * float(P.income_rate) * tier, pay = float(P.soldier_pay);
+        income[o - 1] += take * pf / pay;
         grain_all[o - 1] += take * pf;
         grain_at[o - 1] += take * pf * (1.0f - haul[c]);
         // The enslaved yield their masters far more than a free farmer pays in dues: the surplus of the estates and
         // workshops of the great families, which the realm shares in.
         const float sl = bond > 0 ? bond * float(P.income_rate) * kSlaveYield * tier : 0.0f;
-        slaves[o - 1] += sl * pf;
+        slaves[o - 1] += sl * pf / pay;
         // Serfs work their lord's demesne on top of their dues (serfdom.cpp): their land yields its holder more.
         const float sv = serf_share(c);
         const float sd = sv > 0 ? sv * free * float(P.income_rate) * kSerfYield * tier : 0.0f;
-        income[o - 1] += sd * pf;
+        income[o - 1] += sd * pf / pay;
         if (c < state_.cell_church.size() && state_.cell_church[c] > 0)
-            church[o - 1] += state_.cell_church[c] * take * pf;
+            church[o - 1] += state_.cell_church[c] * take * pf / pay;
         if (c < state_.cell_province.size() && state_.cell_province[c])   // (what each province pays: provinces.cpp)
-            prov_rev[state_.cell_province[c] - 1] += (take + sl + sd) * pf;
-        if (!cell_rev.empty()) cell_rev[c] = (take + sl + sd) * pf;
+            prov_rev[state_.cell_province[c] - 1] += (take + sl + sd) * pf / pay;
+        if (!cell_rev.empty()) cell_rev[c] = (take + sl + sd) * pf / pay;
         float priests = 0;
         if (cell_top_[c]) {   // (who the land's people pray with: their priests' tithes, below)
             const uint64_t key = uint64_t(o - 1) << 32 | (state_.groups.faith[cell_top_[c] - 1] + 1);
@@ -1425,17 +1431,20 @@ void Simulation::economy_year(int32_t yr) {
             po.treasury += in - std::max(0.0f, po.army - levies_[p]) - 0.1f * po.level * income[p];   // (the lords pay their own men)
             // Grain for the capital (PolityParams::annona_share): a state feeds its capital's people beyond what its
             // own fields give, as far as its treasury and the haul allow. The grain arrives at the share of its worth
-            // the realm's dues keep on the way (the realm's own provinces by its roads, rivers and seas).
+            // the realm's dues keep on the way (the realm's own provinces by its roads, rivers and seas). What it could
+            // afford to ship is room the city offers newcomers: cities grew by those who came to be fed.
             const uint32_t c0 = po.capital_cell;
             if (po.level >= 3 && c0 < w.n && po.treasury > 0 && grain_all[p] > 0 && c0 < state_.cell_crowd.size()) {
                 const float arrive = float(grain_at[p] / grain_all[p]);
                 const float people = cell_people_[c0], u = state_.cell_crowd[c0];
                 const float fields = u > 0 ? people / u : people;   // (what its own land feeds)
-                float need = std::max(0.0f, 1.25f * people - fields);
-                if (arrive > 0.01f && need > 0) {
-                    need = std::min({need, float(P.annona_share) * std::max(income[p], 0.0f) * arrive, po.treasury * arrive});
+                if (arrive > 0.01f) {   // (in food: the treasury's soldier-years times their pay)
+                    const float pay = float(P.soldier_pay);
+                    const float afford = std::min(float(P.annona_share) * std::max(income[p], 0.0f), po.treasury) * pay * arrive;
+                    const float need = std::min(std::max(0.0f, 1.25f * people - fields), afford);
+                    state_.cell_dole_room[c0] = afford;
                     state_.cell_dole[c0] = need;
-                    po.treasury -= need / arrive;
+                    po.treasury -= need / arrive / pay;
                 }
             }
         }

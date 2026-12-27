@@ -605,7 +605,7 @@ void Simulation::faith_year(int32_t yr) {
                 }
             }
             if (FP[p] == FP_TAX) {
-                po.treasury += kStep * 0.5f * float(pol_.income_rate) * minority[p];   // (the poll tax)
+                po.treasury += kStep * 0.5f * float(pol_.income_rate / pol_.soldier_pay) * minority[p];   // (the poll tax)
             } else if (m >= 0.02f && FP[p] == FP_PERSECUTE && worst_cell[p] != kNone) {
                 // A massacre, or a people driven out: where most of the unbelievers live.
                 const uint32_t c = worst_cell[p];
@@ -659,7 +659,7 @@ void Simulation::faith_year(int32_t yr) {
             float& ch = state_.cell_church[c];
             if (!o || o > np || !PF[o - 1]) { ch = 0; continue; }
             if (ch > 0 && state_.cell_church_faith[c] != PF[o - 1]) {   // (seized by rulers of another faith, for the crown)
-                state_.polities[o - 1].treasury += ch * cell_tilled_[c] * float(pol_.income_rate) * 10.0f;
+                state_.polities[o - 1].treasury += ch * cell_tilled_[c] * float(pol_.income_rate / pol_.soldier_pay) * 10.0f;
                 ch = 0;
             }
             before[o - 1] += ch;
@@ -685,7 +685,7 @@ void Simulation::faith_year(int32_t yr) {
                 float seized = 0;
                 for (uint32_t c = 0; c < n; ++c)
                     if (state_.cell_owner[c] == p + 1 && state_.cell_church[c] > 0) {
-                        seized += state_.cell_church[c] * cell_tilled_[c] * float(pol_.income_rate) * 10.0f;   // (ten years of their rents)
+                        seized += state_.cell_church[c] * cell_tilled_[c] * float(pol_.income_rate / pol_.soldier_pay) * 10.0f;   // (ten years of their rents)
                         state_.cell_church[c] = 0;
                     }
                 if (priests[p] != kNone) {

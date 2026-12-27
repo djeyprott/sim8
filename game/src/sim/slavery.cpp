@@ -120,7 +120,7 @@ void Simulation::slave_trade_year(int32_t yr) {
     Groups& G = state_.groups;
     const size_t np = state_.polities.size();
     auto& P = state_.polities;
-    const float price = 3.0f * float(pol_.income_rate) * kSlaveYield;   // (three years of a slave's labour)
+    const float price = 3.0f * float(pol_.income_rate / pol_.soldier_pay) * kSlaveYield;   // (three years of a slave's labour)
     std::vector<float> appetite(np + 1, 0.02f);   // [0]: no realm's land
     for (uint32_t p = 0; p < np; ++p) appetite[p + 1] = slave_appetite(p);
     auto owner = [&](uint32_t c) { return c < state_.cell_owner.size() ? state_.cell_owner[c] : 0u; };

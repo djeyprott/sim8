@@ -693,8 +693,8 @@ void Simulation::population_year() {
         if (lv == LV_FARMING) {
             const float f = farm_capacity(w, species_, farm_, m, T, R, L, I, known, nullptr, state_.cell_salt[m]);
             float u = cell_u_[m];
-            if (doled && state_.cell_dole[m] > 0 && u > 0)   // (a fed city has room for more: its fields and its grain)
-                u = cell_pfarm_[m] / (cell_pfarm_[m] / u + state_.cell_dole[m]);
+            if (doled && state_.cell_dole_room.size() == n && state_.cell_dole_room[m] > 0 && u > 0)   // (a fed city has room
+                u = cell_pfarm_[m] / (cell_pfarm_[m] / u + state_.cell_dole_room[m]);              //  for what the crown can buy)
             return f > 0 ? std::max(0.02f, 1.0f - u) : 0.0f;
         }
         if (lv == LV_HERDING) {

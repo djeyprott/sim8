@@ -85,7 +85,16 @@ struct PolityParams {
     double formation_rate = 0.006;    // per settlement per decade, at full conditions
     double chiefdom_density = 0.6;    // people per km2 around a settlement before a chiefdom can form there
     double chiefdom_town = 900;       // ...and people in the settlement itself
-    double income_rate = 0.03;        // person-years of food taken per farmer or herder per year (in the core)
+    // What the crown takes: person-years of food per farmer or herder a year, in its core (provinces 0.6 of it, land
+    // held loosely 0.3). Rome's revenue was about 1-1.3 billion sesterces a year for some 70 million people (Scheidel,
+    // "State revenue and expenditure in the Han and Roman empires", 2012), 14-19 a head, against a bare subsistence of
+    // about 165 a head (Hopkins): 9-11% of a person's living; Han land and poll taxes together took about 10% of a farming
+    // household's yield (Lewis, in Alfani, Bolla and Scheidel). (The Han land tax alone was a thirtieth: 0.03.)
+    double income_rate = 0.10;
+    // The treasury counts in soldier-years: what keeps one soldier a year, in person-years of food. A legionary was paid
+    // 900 sesterces a year (Augustus to Domitian), 5.45 times that subsistence; auxiliaries most likely 5/6 of it, and they
+    // were three-fifths of the regular forces: on average 0.4 + 0.6 x 5/6 = 0.9 of a legionary's pay, 4.9 person-years.
+    double soldier_pay = 4.9;
     double captains_cut = 0.05;       // what a warrior band's officers draw on top of their men's pay, per man
     double retinue_share = 0.5;       // of a house's income, what it spends on armed retainers
     double temple_guard = 0.01;       // ...a priesthood's on temple guards
@@ -625,6 +634,7 @@ struct SimState {
     std::vector<float> cell_fields;                   // per cell: how far its fields are improved (0 new .. 1 long worked)
     std::vector<float> cell_salt;                     // per cell: salinity of its irrigated floodplain, dS/m (FarmParams::salt_in)
     std::vector<float> cell_dole;                     // per cell: grain shipped in for its people this year, person-years (annona)
+    std::vector<float> cell_dole_room;                // ...and as much as the crown could afford to ship: room for newcomers
     std::vector<float> cell_road;                     // per cell: how good a made road runs through it (0 none .. 1 paved highway)
     std::vector<float> cell_crowd;                    // per cell: share of its farmland in use, as of the last year (debt: slavery.cpp)
     std::vector<uint32_t> cell_church_faith;          // per cell: whose temples (religion + 1)
