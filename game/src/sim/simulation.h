@@ -216,6 +216,13 @@ struct PopulationParams {
     double culture_split_reach_km = 450; // how far a people can spread from its centre before its far edge drifts apart
     double culture_split_reach_rate = 0.15;   // per 5 years, per reach beyond that
     double dialect_level_chance = 0.03;  // per 5 years: a group outnumbered among its own people takes up their tongue     // how much the largest village stands out (raised by later phases)
+    // Per 5 years: a free group in a kingdom or state takes up its rulers' tongue (language shift under rule), times
+    // min(1, the rulers' speakers in the realm / this tongue's speakers in the realm): a thin conquering elite imposes
+    // little (Normans in England, Manchus in China), a ruling people as numerous as its subjects imposes it fully. 0.02
+    // is about 0.4% a year, half of a people in some 170 years: a guess against Gaul (conquered 50 BCE, Gaulish gone by
+    // about the 6th century CE) and Egypt (conquered 641, mostly Arabic-speaking 400-650 years later), Sumerian under
+    // Akkad's successors (dead as a spoken tongue some five centuries on).
+    double ruler_tongue_chance = 0.02;
     double settlement_lost = 400;        // and is abandoned below this
 };
 

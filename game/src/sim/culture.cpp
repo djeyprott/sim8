@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <unordered_map>
 
 #include "core/rng.h"
 #include "sim/simulation.h"
@@ -409,6 +410,37 @@ void Simulation::culture_step() {
         }
     }
 
+    // --- Language shift under rule: the ruled take up their rulers' tongue (PopulationParams::ruler_tongue_chance),
+    // the faster the more its speakers in the realm outnumber their own.
+    std::vector<uint32_t> ruler_tongue(state_.polities.size(), kNone);
+    {
+        std::unordered_map<uint64_t, float> realm_speakers;   // (polity, language) -> free speakers in the realm
+        for (size_t g = 0; g < slots; ++g) {
+            if (G.pop[g] <= 0 || G.bond[g]) continue;
+            const uint32_t o = state_.cell_owner[G.cell[g]];
+            if (o) realm_speakers[(uint64_t(o - 1) << 32) | G.language[g]] += G.pop[g];
+        }
+        for (uint32_t p = 0; p < state_.polities.size(); ++p) {
+            const Polity& P = state_.polities[p];
+            if ((P.flags & PF_ENDED) || P.level < 2) continue;
+            ruler_tongue[p] = state_.cultures[P.culture].language;
+        }
+        auto speakers = [&](uint32_t p, uint32_t l) {
+            const auto it = realm_speakers.find((uint64_t(p) << 32) | l);
+            return it == realm_speakers.end() ? 0.0f : it->second;
+        };
+        for (size_t g = 0; g < slots; ++g) {
+            if (G.pop[g] <= 0 || G.bond[g]) continue;
+            const uint32_t o = state_.cell_owner[G.cell[g]];
+            if (!o || ruler_tongue[o - 1] == kNone || ruler_tongue[o - 1] == G.language[g]) continue;
+            const float theirs = speakers(o - 1, ruler_tongue[o - 1]), mine = speakers(o - 1, G.language[g]);
+            if (theirs <= 0) continue;
+            Rng rng(state_.seed, SYS_LANGUAGE, g, uint64_t(yr) * 7 + 5);
+            if (rng.uniform() < pop_.ruler_tongue_chance * std::min(1.0f, theirs / std::max(mine, 1.0f)))
+                G.language[g] = ruler_tongue[o - 1];
+        }
+    }
+
     // --- Dialect levelling: a group whose tongue is a minority among its own people around it (its cell and the
     // cells next door) takes up theirs. A people's frontier advanced by many small founder groups, each with its
     // own tongue, would otherwise keep their streaks forever.
@@ -439,6 +471,9 @@ void Simulation::culture_step() {
             if (ls.size() < 2) continue;
             const size_t top = size_t(std::max_element(lp.begin(), lp.end()) - lp.begin());
             if (ls[top] == G.language[g]) continue;
+            // (one who took up the rulers' tongue keeps it: their own people around them follow, not the reverse)
+            {   const uint32_t o = state_.cell_owner[c];
+                if (o && ruler_tongue[o - 1] == G.language[g]) continue; }
             const float mine = lp[size_t(std::find(ls.begin(), ls.end(), G.language[g]) - ls.begin())];
             if (mine >= 0.5f * total) continue;
             Rng rng(state_.seed, SYS_LANGUAGE, g, uint64_t(yr) * 5 + 3);
