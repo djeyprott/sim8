@@ -205,7 +205,10 @@ enum EventType : uint16_t {
     EV_CEDES = 112,           // a beaten king gives up provinces to the victor at the peace (Carthage's Sicily and Spain,
                               // the Seleucids' Asia Minor at Apamea): culture = the realm that cedes (polity), culture2 = the
                               // victor, cell = the nearest seat (cell), amount = provinces, amount2 = their land (km2)
-    EV_TYPE_COUNT = 113,
+    EV_FAMINE_RELIEF = 113,   // the crown ships grain to a starving district: culture = the realm (polity), culture2 = the
+                              // hungry people (culture), cell = the district (cell), amount = grain that arrives
+                              // (person-years), amount2 = what it cost the treasury (soldier-years)
+    EV_TYPE_COUNT = 114,
 };
 
 // 40 bytes, no padding (hashed and saved as raw bytes).

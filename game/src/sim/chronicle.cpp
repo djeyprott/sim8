@@ -243,6 +243,10 @@ int participants(const Event& e, Participant* out, int max) {
             add(ET_POLITY, e.culture, "tributary");
             add(ET_POLITY, e.culture2, "overlord");
             break;
+        case EV_FAMINE_RELIEF:
+            add(ET_POLITY, e.culture, "relief from");
+            add(ET_CULTURE, e.culture2, "the hungry");
+            break;
         case EV_CEDES:
             add(ET_POLITY, e.culture, "ceded by");
             add(ET_POLITY, e.culture2, "ceded to");

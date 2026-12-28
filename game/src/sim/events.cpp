@@ -48,6 +48,7 @@ const char* event_type_name(uint16_t type) {
         case EV_TRUCE_BROKEN: return "Peace broken";
         case EV_SUBMITS: return "Submission";
         case EV_CEDES: return "Provinces ceded";
+        case EV_FAMINE_RELIEF: return "Famine relief";
         case EV_PILLAGE: return "Pillage";
         case EV_TRIBUTE_DEMAND: return "Tribute demanded";
         case EV_REFUGEES: return "Refugees";
@@ -303,6 +304,10 @@ std::string describe_event(const Event& e, const World& w, const NameBook* nb) {
         case EV_CEDES:
             std::snprintf(b, sizeof b, "%s gives up %.0f province%s (%.0f km2) to %s at the peace, nearest %s", pol(e.culture).c_str(),
                           e.amount, e.amount == 1 ? "" : "s", e.amount2, pol(e.culture2).c_str(), at.c_str());
+            break;
+        case EV_FAMINE_RELIEF:
+            std::snprintf(b, sizeof b, "%s opens its granaries: grain to feed %.0f for a year reaches the hungry of %s around %s",
+                          pol(e.culture).c_str(), e.amount, cul(e.culture2).c_str(), at.c_str());
             break;
         case EV_REFUGEES:
             std::snprintf(b, sizeof b, "%.0f of %s flee the fighting at %s for %s", e.amount, cul(e.culture).c_str(), at.c_str(),

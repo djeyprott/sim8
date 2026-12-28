@@ -1514,9 +1514,44 @@ void Simulation::economy_year(int32_t yr) {
         if (p < state_.realm_faith_share.size() && pfaith) leg_target += 0.15f * (state_.realm_faith_share[p] - 0.6f);
         float dl = 0.05f * (leg_target - po.legitimacy) + 0.015f * float(rng.normal());
         if (famine[p]) {
-            if (ruler && ruler->pers[P_COMPASSION] > 20 && po.treasury > 0.5f * income[p]) {
-                po.treasury -= 0.5f * income[p];   // grain from the stores
-                realm_shift(p, RF_TREASURY, -0.5f * income[p], famine[p]);
+            // Relief: a state (three tiers of rule and more) keeps granaries and feeds a starving district as a matter of
+            // course, unless its ruler is callous (the ever-normal granaries of Han China from 54 BCE; Ptolemaic Egypt's
+            // royal grain); a kingdom does so only under a compassionate ruler. It ships what the famine's dead lacked
+            // (their deaths over PopulationParams::famine_deaths) into the district's food for the coming year, as far as
+            // a year's grain budget goes (PolityParams::annona_share of income, as for the capital), paying the haul from
+            // the capital as the annona does.
+            const bool relieves = ruler && po.treasury > 0 &&
+                                  (po.level >= 3 ? ruler->pers[P_COMPASSION] > -20 : ruler->pers[P_COMPASSION] > 20);
+            float shipped = 0;
+            if (relieves) {
+                const float pay = float(P.soldier_pay);
+                float budget = std::min(float(P.annona_share) * std::max(income[p], 0.0f), po.treasury);
+                for (size_t k = state_.events.size(); k-- > 0 && budget > 0;) {
+                    const Event& fe = state_.events[k];
+                    if (fe.year < yr - 1) break;
+                    if (fe.type != EV_FAMINE || fe.cell >= w.n || state_.cell_owner[fe.cell] != p + 1) continue;
+                    const float arrive = std::max(0.05f, 1.0f - haul[fe.cell]);
+                    const float need = fe.amount / float(pop_.famine_deaths);
+                    const float cost = std::min(need / arrive / pay, budget);
+                    if (cost <= 0) continue;
+                    const float food = cost * pay * arrive;
+                    budget -= cost;
+                    po.treasury -= cost;
+                    state_.cell_dole[fe.cell] += food;
+                    shipped += food;
+                    Event re;
+                    re.year = yr;
+                    re.type = EV_FAMINE_RELIEF;
+                    re.culture = p;
+                    re.culture2 = fe.culture;
+                    re.cell = fe.cell;
+                    re.amount = food;
+                    re.amount2 = cost;
+                    const uint32_t rev = log_event(re, {{uint32_t(k) + 1, 1.0f}});
+                    realm_shift(p, RF_TREASURY, -cost, rev);
+                }
+            }
+            if (shipped > 0) {
                 dl += 0.01f;
             } else {
                 dl -= 0.04f;

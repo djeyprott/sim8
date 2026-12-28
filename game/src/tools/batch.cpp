@@ -96,6 +96,8 @@ int main(int argc, char** argv) {
     std::vector<int64_t> europe_half(seeds, INT64_MAX);
     std::vector<int64_t> first_dom(seeds, INT64_MAX);
     std::vector<double> top5_share(seeds, 0.0), families(seeds, 0.0), languages(seeds, 0.0), splits(seeds, 0.0);
+    std::vector<double> lang_far(seeds, 0.0), lang_reach(seeds, 0.0);   // share of people over 2,000 km from their family's home; farthest large family
+    std::vector<double> famines_n(seeds, 0.0), famine_dead(seeds, 0.0), relieved(seeds, 0.0), relief_food(seeds, 0.0);
     std::vector<double> stay_empty_pop(seeds, 0.0);
     std::vector<double> south_africa_farm(seeds, 0.0);   // share of people south of 20 S who farm or herd, at the end
     std::vector<double> ms_per_year(seeds, 0.0);
@@ -228,6 +230,30 @@ int main(int argc, char** argv) {
                 for (size_t i = 0; i < sorted.size() && i < 5; ++i) top += sorted[i];
                 top5_share[k] = tot > 0 ? top / tot : 0;
                 families[k] = double(sorted.size());
+                // How far the families have spread: each person's distance from where their family's first tongue was
+                // spoken (the homeland of the culture it was born with).
+                const auto& cu = sim.state().cultures;
+                auto km = [&](uint32_t a, uint32_t b) {
+                    const double la1 = world.lat[a] * M_PI / 180, la2 = world.lat[b] * M_PI / 180, dl = (world.lon[b] - world.lon[a]) * M_PI / 180;
+                    const double c = std::sin(la1) * std::sin(la2) + std::cos(la1) * std::cos(la2) * std::cos(dl);
+                    return 6371.0 * std::acos(std::clamp(c, -1.0, 1.0));
+                };
+                double far = 0;
+                std::vector<double> reach(L.size(), 0.0);
+                for (size_t i = 0; i < g.slots(); ++i) {
+                    if (g.pop[i] <= 0) continue;
+                    const uint32_t f = L[g.language[i]].family;
+                    const double d = km(cu[L[f].culture].origin_cell, g.cell[i]);
+                    if (d > 2000) far += g.pop[i];
+                    if (fam[f] >= 0.02 * tot && g.pop[i] > 2000) reach[f] = std::max(reach[f], d);
+                }
+                lang_far[k] = tot > 0 ? far / tot : 0;
+                lang_reach[k] = *std::max_element(reach.begin(), reach.end());
+                // Famine and relief over the whole run.
+                for (const Event& e : sim.state().events) {
+                    if (e.type == EV_FAMINE) { famines_n[k] += 1; famine_dead[k] += e.amount; }
+                    if (e.type == EV_FAMINE_RELIEF) { relieved[k] += 1; relief_food[k] += e.amount; }
+                }
                 for (const Language& l : L) languages[k] += l.speakers > 0;
                 splits[k] = double(rows[k].back().stats.events_by_type[EV_CULTURE_SPLIT]) * 100.0 / std::max(1, years);
             }
@@ -1006,6 +1032,15 @@ int main(int argc, char** argv) {
         check(quantile(top5_share, 0) >= 0.25,
               "a few language families spread: the largest 5 hold a quarter of the people or more", quantile(top5_share, 0.5));
     std::printf("       (%.0f language families still spoken, median)\n", quantile(families, 0.5));
+    // Rulers' tongues carry families far from home (Latin, Akkadian; Indo-European from the steppe to Iberia and India by
+    // 1 CE). At least 12% of people over 2,000 km from their family's homeland at 1000 BCE (median): a guess, between
+    // 10-14% at 1 CE before language shift under rule, and 19% at 1000 BCE with it.
+    check(quantile(lang_far, 0.5) >= 0.12, "language families spread far: 12%+ of people live over 2,000 km from their family's homeland (median)",
+          quantile(lang_far, 0.5));
+    std::printf("       language spread: %.0f%% of people live over 2,000 km from their family's homeland; the farthest large family reaches %.0f km (medians)\n",
+                100 * quantile(lang_far, 0.5), quantile(lang_reach, 0.5));
+    std::printf("       famine: %.0f famines per run, %.0f thousand dead; the crown sent grain %.0f times, %.0f thousand person-years of it (medians)\n",
+                quantile(famines_n, 0.5), quantile(famine_dead, 0.5) / 1e3, quantile(relieved, 0.5), quantile(relief_food, 0.5) / 1e3);
     if (years >= 7000) {   // Phase 6: the key checkpoint
         std::printf("\n       first states (year, circumscription, largest polity at the end):\n");
         for (int k = 0; k < seeds; ++k)
