@@ -234,7 +234,8 @@ int main(int argc, char** argv) {
                 // spoken (the homeland of the culture it was born with).
                 const auto& cu = sim.state().cultures;
                 auto km = [&](uint32_t a, uint32_t b) {
-                    const double la1 = world.lat[a] * M_PI / 180, la2 = world.lat[b] * M_PI / 180, dl = (world.lon[b] - world.lon[a]) * M_PI / 180;
+                    constexpr double kPi = 3.14159265358979323846;   // (M_PI is not standard: MSVC lacks it)
+                    const double la1 = world.lat[a] * kPi / 180, la2 = world.lat[b] * kPi / 180, dl = (world.lon[b] - world.lon[a]) * kPi / 180;
                     const double c = std::sin(la1) * std::sin(la2) + std::cos(la1) * std::cos(la2) * std::cos(dl);
                     return 6371.0 * std::acos(std::clamp(c, -1.0, 1.0));
                 };
