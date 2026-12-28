@@ -37,6 +37,12 @@ constexpr double kPlagueFade = 40.0;         // years over which a plague's pand
 constexpr double kCrowdMost = 9.0;           // a cell's weight in the birth of crowd diseases stops rising at 60,000 people
 constexpr double kNewDiseaseMost = 0.006;     // the world's yearly chance of a new crowd disease never passes this
 constexpr double kNewPlagueMost = 0.001;      // ...and of a new plague
+// A new plague's yearly chance per 10,000 people of the dry, temperate lands. Fitted so that some 2.5 are born by
+// 1000 BCE, the first most often around 3000 BCE: the oldest Yersinia pestis is from the Volga steppe nearly 5,000
+// years ago, its common ancestor some 5,800 (Rasmussen et al. 2015), and several lineages were established in the
+// Bronze Age (Spyrou et al. 2018). (At 1e-6, with towns' markets required, about 1 was expected by 1000 BCE: a
+// third of runs had none.)
+constexpr double kNewPlague = 2.5e-6;
 constexpr float kPlagueAgain = 0.15f;         // a plague returning where it struck before kills this share of what it did then
 constexpr double kPlagueReturn = 0.0007;      // a plague's yearly chance of breaking out of its homeland's rodents again
 }  // namespace
@@ -78,7 +84,9 @@ void Simulation::epidemic_year(int32_t yr) {
                 if (p >= 10000.0f && beasts)   // (rising with the crowding, up to the critical size of a town's hinterland)
                     crowd += wc[c] = float(std::min(double(p / 20000.0f) * (p / 20000.0f), kCrowdMost) * std::min(beasts, 4) / 4.0);
             }
-            if (state_.precip[c] < 500.0f && state_.temp[c] > 0.0f && state_.temp[c] < 22.0f && state_.cell_market[c] >= 0)
+            // (the rodents of the dry grasslands, among whoever lives there: the oldest plague is among steppe herders,
+            // not in market towns)
+            if (state_.precip[c] < 500.0f && state_.temp[c] > 0.0f && state_.temp[c] < 22.0f)
                 plague += wp[c] = p / 10000.0f;
         }
         int free_slot = -1;
@@ -86,7 +94,7 @@ void Simulation::epidemic_year(int32_t yr) {
             if (!state_.disease_slot[size_t(s)]) free_slot = s;
         const double u = rng.uniform();
         // (However many crowded districts there are, a truly new crowd disease is rare: a handful in the classical millennium.)
-        const double pc = std::min(5e-6 * crowd, kNewDiseaseMost), pp = std::min(1e-6 * plague, kNewPlagueMost);
+        const double pc = std::min(5e-6 * crowd, kNewDiseaseMost), pp = std::min(kNewPlague * plague, kNewPlagueMost);
         if (free_slot >= 0 && u < pc + pp) {
             const bool is_plague = u >= pc;
             const auto& wt = is_plague ? wp : wc;
