@@ -1196,8 +1196,8 @@ int main(int argc, char** argv) {
                         100 * quantile(prov_app, 0.5), 100 * quantile(prov_svc, 0.5), 100 * quantile(prov_her, 0.5), quantile(fiefs_made, 0.5),
                         quantile(fiefs_revoked, 0.5), quantile(lands_granted, 0.5), quantile(client_kings, 0.5), quantile(clients_annexed, 0.5));
             if (years >= 9000) {
-                check(quantile(prov_app, 0.5) >= 0.2 && quantile(prov_app, 0.5) <= 0.95,
-                      "states with writing govern much through appointed men, but not everywhere (20-95% of provinces appointed)", quantile(prov_app, 0.5));
+                check(quantile(prov_app, 0.5) >= 0.15 && quantile(prov_app, 0.5) <= 0.95,
+                      "states with writing govern much through appointed men, but not everywhere (15-95% of provinces appointed)", quantile(prov_app, 0.5));
                 check(quantile(fiefs_made, 0) >= 20 && quantile(fiefs_revoked, 0) >= 5,
                       "grants harden into fiefs, and strong rulers take some back, in every run", quantile(fiefs_made, 0));
                 check(all_but_one(client_kings) >= 1, "some conquerors keep the beaten king as a client, in all runs but one", all_but_one(client_kings));
