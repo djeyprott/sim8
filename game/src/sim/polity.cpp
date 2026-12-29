@@ -2674,7 +2674,9 @@ void Simulation::confederation_year(int32_t yr) {
     for (uint32_t c = 0; c < n; ++c) {
         if (crowded[c] || state_.cell_owner[c] || !herding(c)) continue;
         // Near a settled realm, herders unite to raid it. Far from any, only riders do: horses let the clans of a wide
-        // steppe gather, move together and strike far off (Anthony 2007, the steppe after riding).
+        // steppe gather, move together and strike far off (Anthony 2007, the steppe after riding); and more rarely
+        // (a quarter as often, a guess: the great unions gathered round the plunder and tribute of settled states,
+        // Barfield 1989).
         if (riches[c] != 2 && !(horse_bit_ >= 0 && (G.known[cell_top_[c] - 1] >> horse_bit_ & 1))) continue;
         if (state_.precip[c] > 700.0f || state_.temp[c] < -2.0f) continue;   // open, dry grazing (not forest or tundra)
         float herders = cell_people_[c];
@@ -2687,7 +2689,7 @@ void Simulation::confederation_year(int32_t yr) {
         const uint32_t cu = G.culture[g];
         const float* t = &state_.culture_traits[size_t(cu) * kTraits];
         const double p = pol_.confederation_rate * std::clamp(herders / 8000.0, 0.25, 2.0) *
-                         std::clamp(1.0 + double(t[T_MARTIAL]), 0.3, 2.0) * (riches[c] == 2 ? 2.0 : 1.0) *
+                         std::clamp(1.0 + double(t[T_MARTIAL]), 0.3, 2.0) * (riches[c] == 2 ? 2.0 : 0.25) *
                          (1.0 + std::min(2.0, double(G.stress[g]) * 3.0)) * (1.0 + group_mod(g, TE_RAID));
         Rng rng(state_.seed, SYS_NOMAD, c, uint64_t(yr - kStartYear));
         if (rng.uniform() >= p) continue;

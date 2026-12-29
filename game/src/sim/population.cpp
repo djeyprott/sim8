@@ -856,6 +856,9 @@ void Simulation::population_year() {
                 if (m < 0) continue;
                 float pl = pull(uint32_t(m), lv, known);
                 if (pl > 0) {
+                    // (farmers shun land the raiders ride over: they go where it is safer)
+                    if (lv == LV_FARMING && uint32_t(m) < state_.raid_pressure.size())
+                        pl /= 1.0f + state_.raid_pressure[m] / 10.0f;
                     tgt[nt] = uint32_t(m);
                     wt[nt] = pl / cost(c, uint32_t(m), i);
                     W += wt[nt++];
@@ -877,8 +880,18 @@ void Simulation::population_year() {
             }
             if (W > 0 && p > 0) {
                 const float crowding = std::max(0.0f, p / std::max(share, 1e-3f) - 0.7f);
-                // Farmers seldom wander, but a crowded village sends its young to clear new fields nearby.
-                float drive = lv == LV_FARMING ? float(P.mobility) * restless * (0.05f + 1.5f * stress + 3.0f * crowding)
+                // Farmers seldom wander, but a crowded village sends its young to clear new fields nearby. Raiders drive
+                // farmers off open land: where they come often, villages empty toward safer ground and walled towns.
+                // At a raid pressure of 10 (about 1.5 raids a year: the Wild Fields of 1600-1647, seventy recorded Tatar
+                // raids, when the open steppe stayed empty and its farmers fled to fortified towns) it moves them as
+                // much as hunger does; less in proportion below, and not where rough ground or a castle shelters them.
+                float fear = 0;
+                if (lv == LV_FARMING && c < state_.raid_pressure.size()) {
+                    const bool castle = c < state_.cell_castle.size() && state_.cell_castle[c];
+                    const float open = std::clamp(1.0f - float(w.rugg[c]) / 600.0f, 0.0f, 1.0f) * (castle ? 0.5f : 1.0f);
+                    fear = std::min(1.0f, state_.raid_pressure[c] / 10.0f) * open;
+                }
+                float drive = lv == LV_FARMING ? float(P.mobility) * restless * (0.05f + 1.5f * (stress + fear) + 3.0f * crowding)
                                                : mobility * (0.15f + 1.5f * stress + 0.5f * crowding);
                 float m = p * std::min(drive, 0.3f) * W / (W + 0.5f) * (1.0f - bound);   // (serfs may not leave their lord's land)
                 if (m >= 0.5f) {

@@ -311,7 +311,8 @@ bool Simulation::tribes_succession(uint32_t p, uint32_t cause) {
     });
     int made = 0;
     for (uint32_t t : leave) {
-        if (made >= 2 || T[t].people < 2000.0f) break;
+        // (a tribe strong enough to stand against the heir: 2,000 people, and a fifth of the confederation)
+        if (made >= 2 || T[t].people < std::max(2000.0f, 0.2f * total)) break;
         const Organization& og = state_.orgs[T[t].org];
         if (!og.leader || state_.figures[og.leader - 1].died != kAlive || state_.figures[og.leader - 1].role == FR_RULER) continue;
         const uint32_t home = T[t].home;
