@@ -293,6 +293,9 @@ minpop 2000
 effect reach 0.15
 major
 
+# Riding helps herders move camp, drive their herds and carry word across a wide steppe; for some 2,500 years
+# after horses were first tamed (about 3500 BCE) it did not make them masters in war: horses drew chariots, and
+# settled realms fielded those too. The nomads' edge came with mounted archery (below).
 tech riding
 name horse riding
 category transport
@@ -300,7 +303,7 @@ held common
 when horse
 rate 3e-7
 minpop 300
-effect raid 0.4
+effect raid 0.05
 effect reach 0.1
 major
 
@@ -322,8 +325,24 @@ needs bow riding
 when herding
 rate 1e-7
 minpop 1000
-effect raid 0.2
+effect raid 0.1
 effect war 0.1
+
+# The horse archer: riding warfare with bit and bridle, a bow short enough to draw from the saddle, horses bred big
+# enough to fight from. It came together on the steppe around 1000-800 BCE (the Cimmerians and Scythians in the Near
+# East from the 8th century BCE; the Xiongnu; Carrhae, 53 BCE) and made the herders of the steppe the match of
+# kingdoms. Effects and rate are guesses: it should come well after riding.
+tech mounted_archery
+name mounted archery
+category military
+held common
+needs riding composite_bow
+when herding
+rate 2e-8
+minpop 1000
+effect raid 0.4
+effect war 0.2
+major
 
 tech roads
 name paved roads
@@ -335,15 +354,17 @@ rate 5e-8
 minpop 20000
 effect reach 0.25
 
+# Paired stirrups: China by about 300-320 CE, Europe with the Avars in the 6th century. A steadier seat for the lance
+# and heavier cavalry; horse archers had done without them (Lynn White's view that they remade warfare is doubted).
 tech stirrup
 name the stirrup
 category military
 held common
-needs riding iron
+needs mounted_archery iron
 rate 3e-9
 minpop 1000
 effect war 0.15
-effect raid 0.2
+effect raid 0.05
 
 tech compass
 name the compass
