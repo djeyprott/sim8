@@ -1067,6 +1067,8 @@ void Simulation::raid_month(uint32_t wi, int month, int32_t yr) {
                     float loot = 0, taken = 0, killed = 0, most = 0;
                     uint32_t teacher = UINT32_MAX;
                     const float can_carry = 0.5f * W3.men[0];   // captives are driven home by the raiders
+                    for (uint32_t pc : cells)   // (the land remembers: farmers weigh it before they sow there again)
+                        if (pc < state_.raid_pressure.size()) state_.raid_pressure[pc] += 1.0f;
                     for (size_t g = 0; g < G.slots(); ++g) {
                         if (G.pop[g] <= 0 || std::find(cells.begin(), cells.end(), G.cell[g]) == cells.end()) continue;
                         const float st = G.stores[g] * 0.4f;

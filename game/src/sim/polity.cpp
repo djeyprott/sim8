@@ -2487,7 +2487,8 @@ namespace sim8 {
 // Herding clans on the edge of settled, farming lands unite under a war leader: a confederation, ruled from his
 // camp, holding the herders' land and living by raiding its rich neighbours and taking tribute. Open grazing
 // country, many herders, a martial people and riches nearby make it likelier; horses come later and make the
-// raids far worse, but are not needed (the donkey-and-sheep raiders of the desert edges and highlands).
+// raids far worse, but are not needed near a realm (the donkey-and-sheep raiders of the desert edges and highlands).
+// Far from any realm, only horse peoples unite.
 void Simulation::confederation_year(int32_t yr) {
     const World& w = world_;
     const Groups& G = state_.groups;
@@ -2671,7 +2672,10 @@ void Simulation::confederation_year(int32_t yr) {
         crowded[dest] = 1;
     }
     for (uint32_t c = 0; c < n; ++c) {
-        if (riches[c] != 2 || crowded[c] || state_.cell_owner[c] || !herding(c)) continue;   // a realm worth raiding nearby
+        if (crowded[c] || state_.cell_owner[c] || !herding(c)) continue;
+        // Near a settled realm, herders unite to raid it. Far from any, only riders do: horses let the clans of a wide
+        // steppe gather, move together and strike far off (Anthony 2007, the steppe after riding).
+        if (riches[c] != 2 && !(horse_bit_ >= 0 && (G.known[cell_top_[c] - 1] >> horse_bit_ & 1))) continue;
         if (state_.precip[c] > 700.0f || state_.temp[c] < -2.0f) continue;   // open, dry grazing (not forest or tundra)
         float herders = cell_people_[c];
         for (int k = 0; k < w.neighbour_count(c); ++k) {

@@ -98,6 +98,8 @@ SpeciesTable::SpeciesTable(const World& world) {
             s.difficulty = r.difficulty;
             s.irrigable = r.irrigable;
             s.start_known = r.start_known;
+            if (std::string(r.key) == "horse" || std::string(r.key) == "dromedary" || std::string(r.key) == "bactrian camel")
+                mounts_ |= uint64_t(1) << b;
             {   // Near Eastern winter crops: their rain comes in the cool season.
                 const std::string k = r.key;
                 s.cool_season = k == "wheat" || k == "barley" || k == "legumes" || k == "flax";
@@ -167,6 +169,22 @@ float salt_yield(const SpeciesInfo& s, float salt) {
     return std::clamp(1.0f - s.salt_b / 100.0f * std::max(0.0f, salt - s.salt_a), 0.0f, 1.0f);
 }
 
+// A rain-fed crop over good years and bad: rain varies from year to year, the more so the drier the land (Nicholls and
+// Wong 1990: relative variability rises as mean rainfall falls), and a crop fails in the years its rain falls short.
+// Its yield is averaged over the years (five-point Gauss-Hermite over a normal spread of annual rain). The spread,
+// 0.25 * (500 mm / rain)^0.35 between 0.10 and 0.50 (0.31 at 250 mm, 0.20 at 1,000 mm), is a guess at that relation's
+// shape (Odessa and Volgograd, about 0.25).
+static float rain_fed_fit(const SpeciesTable& sp, size_t b, float temp, float precip, float elev, float lat) {
+    const float f = sp.fit(b, temp, precip, elev, lat);
+    const float cv = std::clamp(0.25f * std::pow(500.0f / std::max(precip, 20.0f), 0.35f), 0.10f, 0.50f);
+    if (precip * (1.0f - 2.02f * cv) >= sp[b].pmin) return f;   // (even a dry year brings enough rain)
+    static const float z[5] = {-2.020f, -0.959f, 0.0f, 0.959f, 2.020f};
+    static const float wt[5] = {0.0113f, 0.2221f, 0.5333f, 0.2221f, 0.0113f};
+    float sum = 0;
+    for (int i = 0; i < 5; ++i) sum += wt[i] * sp.fit(b, temp, std::max(0.0f, precip * (1.0f + z[i] * cv)), elev, lat);
+    return sum;
+}
+
 float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
                     float precip, float land, float ice, uint64_t known, int* best_staple, float salt) {
     if (best_staple) *best_staple = -1;
@@ -179,7 +197,7 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
     float best = 0, flood = 0;
     for (uint64_t m = staples; m; m &= m - 1) {
         const int b = std::countr_zero(m);
-        const float f = sp.fit(size_t(b), temp, precip, elev, lat) * sp[size_t(b)].yield * season(sp, fp, size_t(b), temp);
+        const float f = rain_fed_fit(sp, size_t(b), temp, precip, elev, lat) * sp[size_t(b)].yield * season(sp, fp, size_t(b), temp);
         if (f > best) { best = f; if (best_staple) *best_staple = b; }
         if (big_river) {   // floodplains are farmed whatever the rain, if it is warm enough
             const SpeciesInfo& s = sp[size_t(b)];
@@ -240,15 +258,21 @@ float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
         if (f > best) { best = f; if (best_animal) *best_animal = b; }
     }
     if (best <= 0) return 0.0f;
-    // Grass: dense forest and true desert make poor pasture.
-    // Open grassland is a dry-climate thing: above ~500 mm the land is mostly forest (cleared later by farmers).
-    const float forest = std::clamp((precip - 500.0f) / 600.0f, 0.0f, 0.85f);
+    // Grass: dense forest and true desert make poor pasture. Open grassland is a dry-climate thing: above some rain
+    // the land is mostly forest (cleared later by farmers). How much rain depends on warmth, as less of it evaporates in
+    // the cold: 200 mm + 30 mm per degree of mean temperature, between 300 and 600 mm, forest full 400 mm above that (a
+    // guess fitted to the Mongolian steppe at -2 C and 250 mm, the forest round Moscow at 5 C and 600 mm, the steppe of
+    // southern Ukraine at 10 C and 450 mm, and the savanna at 25 C, as before; it was 500 mm everywhere, with full
+    // forest 600 mm above, which made the taiga pasture).
+    const float wood_from = std::clamp(200.0f + 30.0f * temp, 300.0f, 600.0f);
+    const float forest = std::clamp((precip - wood_from) / 400.0f, 0.0f, 0.85f);
     float grass = std::clamp(precip / 350.0f, 0.15f, 1.0f);
     if (river) grass = std::max(grass, 0.6f);
     // The tsetse fly: sleeping sickness kills cattle in the hot, wet tropical lowlands.
     const float tsetse = std::clamp((temp - 21.0f) / 4.0f, 0.0f, 1.0f) * std::clamp((precip - 700.0f) / 500.0f, 0.0f, 1.0f) *
                          std::clamp((1800.0f - elev) / 600.0f, 0.0f, 1.0f);
-    return w.area[c] * usable * (1.0f - forest) * grass * float(fp.herd_density) * best * (1.0f - float(fp.tsetse) * tsetse);
+    const float density = float((known & sp.mounts()) ? fp.herd_density_riders : fp.herd_density);
+    return w.area[c] * usable * (1.0f - forest) * grass * density * best * (1.0f - float(fp.tsetse) * tsetse);
 }
 
 float herd_river_fit(const SpeciesTable& sp, size_t b, float temp, float lat) {

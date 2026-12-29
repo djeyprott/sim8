@@ -470,12 +470,24 @@ void Simulation::population_year() {
             const float wild = state_.capacity[c];
             farm_cap_[g] = fc;
             herd_cap_[g] = hc;
-            // Choose a way of life: the one this land feeds best, with some reluctance to change.
+            // Choose a way of life: the one this land feeds best, with some reluctance to change. Farming is judged by
+            // what its fields yield once worked (long-worked land, 1.0), not by a first year's clearings: people take
+            // up the plough for the harvests to come, and the fields come with the work.
             const uint8_t cur = G.livelihood[g];
-            const float now = cur == LV_FARMING ? fc : cur == LV_HERDING ? hc : wild;
+            // Raiders take a share of what is sown where they ride often: each raid or pillage carries off 30-40% of the
+            // stores (conflict.cpp, war.cpp), and a cell's raid pressure (+1 a raid, keeping 85% a year) is about
+            // 1/0.15 of its raids a year, so the share lost is about 0.4 * 0.15 = 0.06 of the harvest per unit of
+            // pressure. Herds can be driven off out of reach; fields cannot.
+            const float raided = c < state_.raid_pressure.size() ? state_.raid_pressure[c] : 0.0f;
+            float fc_worked = fc / fields * std::max(fields, 1.0f) * std::max(0.1f, 1.0f - 0.06f * raided);
+            // While a confederation holds the land, its pasture is not ploughed up by its own herders.
+            {   const uint32_t o = c < state_.cell_owner.size() ? state_.cell_owner[c] : 0;
+                if (o && (state_.polities[o - 1].flags & (PF_NOMAD | PF_ENDED)) == PF_NOMAD && G.livelihood[g] == LV_HERDING)
+                    fc_worked = 0.0f; }
+            const float now = cur == LV_FARMING ? fc_worked : cur == LV_HERDING ? hc : wild;
             uint8_t best = cell_aquatic_[c];
             float bv = wild;
-            if (fc > bv) { best = LV_FARMING; bv = fc; }
+            if (fc_worked > bv) { best = LV_FARMING; bv = fc_worked; }
             // Herders take the land where herds feed more people than fields (dry grassland, cold steppe);
             // elsewhere herds are part of mixed farming.
             if (hc > bv) { best = LV_HERDING; bv = hc; }

@@ -49,6 +49,7 @@ public:
     uint64_t mask(SpeciesRole r) const { return masks_[r]; }
     uint64_t start_known() const { return start_known_; }
     uint64_t needs_farmers() const { return needs_farmers_; }
+    uint64_t mounts() const { return mounts_; }    // animals ridden by herders (horse, camels)
     const char* name(size_t bit) const;           // what it becomes ("wheat", "taurine cattle")
 
     // 0..1: how well a domesticated species does in this climate (soft edges).
@@ -66,6 +67,7 @@ private:
     uint64_t masks_[5] = {};
     uint64_t start_known_ = 0;
     uint64_t needs_farmers_ = 0;
+    uint64_t mounts_ = 0;
     float lat_lo_[64], lat_hi_[64];
 };
 
@@ -76,7 +78,13 @@ struct FarmParams {
     double flood_density = 10.0;     // on river floodplains (flood-recession and simple irrigation)
     double flood_share = 0.12;       // share of a big river's cell that is floodplain
     double flood_catchment = 1e5;    // km^2 upstream for a river to have a floodplain worth farming
-    double herd_density = 0.15;      // people per km^2 of good pasture
+    double herd_density = 0.15;      // people per km^2 of good pasture, herding on foot (unsourced: kept as it was)
+    // ...and for herders who ride (horse or camel): riding lets a few herdsmen drive and guard large herds over wide
+    // grazing, and move camp far (Khazanov 1984: full nomadism comes with riding; Anthony 2007). Steppe lands held by
+    // mobile pastoralists carry about 1.5 people per km^2 (Masanov 1995, the Kazakh steppe); Mongolia's first census,
+    // in 1918, counted 647,500 Mongols, about 0.4 per km^2 over the whole country with the Gobi; the Xiongnu were under
+    // 1.5 million. 1.0 lies between. (With 0.15 for all, the Mongolian steppe held 0.1 per km^2 at 1 CE.)
+    double herd_density_riders = 1.0;
     double tsetse = 0.85;            // share of pasture lost to sleeping sickness in hot, wet tropical lowlands
     double side_bonus = 0.12;        // per complementary crop
     double animal_bonus = 0.15;      // farm animals kept alongside crops
