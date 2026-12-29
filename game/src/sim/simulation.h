@@ -1031,6 +1031,7 @@ private:
     std::vector<int32_t> mass_;                       // per cell: land mass id this year (-1 = sea)
     std::vector<float> mass_area_;                    // per land mass: km2
     int horse_bit_ = -1;
+    int horse_archery_slot_ = -1;   // group tech slot of mounted archery (technology.cpp)
     std::vector<uint32_t> start_family_;              // per starting culture: its language family area (set-up only)
 };
 

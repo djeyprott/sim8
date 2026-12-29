@@ -79,8 +79,9 @@ struct FarmParams {
     double flood_share = 0.12;       // share of a big river's cell that is floodplain
     double flood_catchment = 1e5;    // km^2 upstream for a river to have a floodplain worth farming
     double herd_density = 0.15;      // people per km^2 of good pasture, herding on foot (unsourced: kept as it was)
-    // ...and for herders who ride (horse or camel): riding lets a few herdsmen drive and guard large herds over wide
-    // grazing, and move camp far (Khazanov 1984: full nomadism comes with riding; Anthony 2007). Steppe lands held by
+    // ...and for herders who are horse archers (mounted archery known): full nomadism, a few herdsmen driving and
+    // guarding large herds over wide grazing and moving camp far, came with riding warfare in the first millennium BCE
+    // (Khazanov 1984; Anthony 2007; the Cimmerians and Scythians). Steppe lands held by
     // mobile pastoralists carry about 1.5 people per km^2 (Masanov 1995, the Kazakh steppe); Mongolia's first census,
     // in 1918, counted 647,500 Mongols, about 0.4 per km^2 over the whole country with the Gobi; the Xiongnu were under
     // 1.5 million. 1.0 lies between. (With 0.15 for all, the Mongolian steppe held 0.1 per km^2 at 1 CE.)
@@ -120,7 +121,7 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
 // How much of a crop's yield survives this salinity (dS/m).
 float salt_yield(const SpeciesInfo& s, float salt);
 float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
-                    float precip, float land, float ice, uint64_t known, int* best_animal = nullptr);
+                    float precip, float land, float ice, uint64_t known, int* best_animal = nullptr, bool riders = false);
 // How long a crop's season is here, relative to a full one (1 from its best warmth up).
 float season(const SpeciesTable& sp, const FarmParams& fp, size_t bit, float temp);
 // How well a herd animal does on riverside pasture in a dry land (temperature and bred-for latitude only).

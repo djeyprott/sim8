@@ -57,6 +57,8 @@ void Simulation::tech_init() {
     const TechTable& T = techs();
     for (size_t b = 0; b < species_.size(); ++b)
         if (species_[b].key == "horse") horse_bit_ = int(b);
+    {   const int id = T.find("mounted_archery");
+        if (id >= 0) horse_archery_slot_ = T[size_t(id)].slot; }
     // Distance to the nearest deposit of each metal, over land and (at twice the cost) by sea.
     for (int r = 0; r < 3; ++r) {
         std::vector<float>& d = res_km_[r];

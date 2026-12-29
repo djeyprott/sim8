@@ -322,7 +322,6 @@ name the composite bow
 category military
 held common
 needs bow riding
-when herding
 rate 1e-7
 minpop 1000
 effect raid 0.1
@@ -331,14 +330,14 @@ effect war 0.1
 # The horse archer: riding warfare with bit and bridle, a bow short enough to draw from the saddle, horses bred big
 # enough to fight from. It came together on the steppe around 1000-800 BCE (the Cimmerians and Scythians in the Near
 # East from the 8th century BCE; the Xiongnu; Carrhae, 53 BCE) and made the herders of the steppe the match of
-# kingdoms. Effects and rate are guesses: it should come well after riding.
+# kingdoms; settled realms took it up from them (Parthia, Han China). Effects and rate are guesses.
 tech mounted_archery
 name mounted archery
 category military
 held common
 needs riding composite_bow
-when herding
-rate 2e-8
+invent herding
+rate 2e-7
 minpop 1000
 effect raid 0.4
 effect war 0.2

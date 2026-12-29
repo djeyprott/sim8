@@ -242,7 +242,7 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
 }
 
 float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
-                    float precip, float land, float ice, uint64_t known, int* best_animal) {
+                    float precip, float land, float ice, uint64_t known, int* best_animal, bool riders) {
     if (best_animal) *best_animal = -1;
     const uint64_t herds = known & sp.mask(ROLE_HERD);
     if (!herds) return 0.0f;
@@ -271,7 +271,7 @@ float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
     // The tsetse fly: sleeping sickness kills cattle in the hot, wet tropical lowlands.
     const float tsetse = std::clamp((temp - 21.0f) / 4.0f, 0.0f, 1.0f) * std::clamp((precip - 700.0f) / 500.0f, 0.0f, 1.0f) *
                          std::clamp((1800.0f - elev) / 600.0f, 0.0f, 1.0f);
-    const float density = float((known & sp.mounts()) ? fp.herd_density_riders : fp.herd_density);
+    const float density = float(riders ? fp.herd_density_riders : fp.herd_density);
     return w.area[c] * usable * (1.0f - forest) * grass * density * best * (1.0f - float(fp.tsetse) * tsetse);
 }
 

@@ -466,7 +466,9 @@ void Simulation::population_year() {
             const float fields = float(P.field_start) + float(P.field_full - P.field_start) * state_.cell_fields[c];
             const float fc = farm_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &crop, state_.cell_salt[c]) *
                              (1.0f + group_mod(uint32_t(g), TE_FARM)) * fields;
-            const float hc = herd_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &animal) * (1.0f + group_mod(uint32_t(g), TE_HERD));
+            const bool riders = horse_archery_slot_ >= 0 && size_t(g) * kMaxCommonTech + size_t(horse_archery_slot_) < G.tech.size() &&
+                                G.tech[size_t(g) * kMaxCommonTech + size_t(horse_archery_slot_)] > 0;
+            const float hc = herd_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &animal, riders) * (1.0f + group_mod(uint32_t(g), TE_HERD));
             const float wild = state_.capacity[c];
             farm_cap_[g] = fc;
             herd_cap_[g] = hc;
