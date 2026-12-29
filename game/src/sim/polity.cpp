@@ -2539,7 +2539,15 @@ void Simulation::confederation_year(int32_t yr) {
                           std::clamp(1.0 + (lead ? lead->pers[P_BOLDNESS] : 0) / 100.0, 0.5, 2.0);
         Rng rng(state_.seed, SYS_NOMAD, uint64_t(p) * 7 + 3, uint64_t(yr - kStartYear));
         if (rng.uniform() >= pm) continue;
-        // Where to: open grazing 4-12 steps off, empty of towns and settled realms, near riches if possible.
+        // Where to: open grazing 4-12 steps off, empty of towns, near riches if possible. Empty of settled realms too,
+        // unless the horde is far the stronger: then it rides onto a weak realm's open country, and takes it (the Huns on
+        // the Gothic lands, whose people fled across the Danube in 376; the Avars in 568; the Magyars in 895). Far the
+        // stronger: the realm's army two-thirds of the horde's or less (a guess). It still prefers empty grazing.
+        auto weak = [&](uint32_t o1) {
+            if (!o1 || o1 == p + 1) return false;
+            const Polity& O = state_.polities[o1 - 1];
+            return !(O.flags & (PF_NOMAD | PF_ENDED)) && O.army <= 0.67f * po.army;
+        };
         const uint32_t from = po.capital_cell;
         std::vector<int8_t> steps(n, -1);
         std::vector<uint32_t> frontier{from}, next;
@@ -2559,8 +2567,10 @@ void Simulation::confederation_year(int32_t yr) {
                     next.push_back(uint32_t(m));
                     if (s < 4 || town[m] || state_.precip[m] > 800.0f || state_.precip[m] < 120.0f || state_.temp[m] < -2.0f) continue;
                     const uint32_t o = state_.cell_owner[m];
-                    if (o && o != p + 1) continue;
-                    const double score = (riches[m] == 2 ? 1.5 : 0.0) - double(cell_people_[m]) / 5000.0 + rng.uniform();
+                    const bool invade = o && o != p + 1;
+                    if (invade && (!weak(o) || state_.polities[o - 1].capital_cell == uint32_t(m))) continue;
+                    const double score = (riches[m] == 2 ? 1.5 : 0.0) - double(cell_people_[m]) / 5000.0 + rng.uniform() -
+                                         (invade ? 0.5 : 0.0);
                     if (score > best) {
                         best = score;
                         dest = uint32_t(m);
@@ -2577,8 +2587,9 @@ void Simulation::confederation_year(int32_t yr) {
                 const int32_t m = w.nbrs[6 * size_t(range[i]) + size_t(k)];
                 if (m < 0 || steps[m] < 0 || state_.land[m] < 0.5f || state_.ice[m] >= 0.5f || town[m]) continue;
                 if (state_.precip[m] > 800.0f || state_.precip[m] < 120.0f || state_.temp[m] < -2.0f) continue;
-                if ((state_.cell_owner[m] && state_.cell_owner[m] != p + 1) || std::find(range.begin(), range.end(), uint32_t(m)) != range.end())
-                    continue;
+                {   const uint32_t o = state_.cell_owner[m];
+                    if (o && o != p + 1 && (!weak(o) || state_.polities[o - 1].capital_cell == uint32_t(m))) continue; }
+                if (std::find(range.begin(), range.end(), uint32_t(m)) != range.end()) continue;
                 bool near = false;   // (within two steps of the camp)
                 for (int j = 0; j < w.neighbour_count(dest) && !near; ++j) {
                     const int32_t d1 = w.nbrs[6 * size_t(dest) + size_t(j)];
@@ -2653,7 +2664,14 @@ void Simulation::confederation_year(int32_t yr) {
         if (pm2.capital < state_.settlements.size()) state_.settlements[pm2.capital].cell = dest;
         state_.cell_owner[from] = 0;
         pm2.capital_cell = dest;
+        uint32_t taken_from = 0, taken = 0;
         for (uint32_t r : range) {
+            const uint32_t o = state_.cell_owner[r];
+            if (o && o != p + 1) {   // (a weak realm's open country: its farmers are terrorised, and many flee)
+                taken_from = o;
+                ++taken;
+                if (r < state_.raid_pressure.size()) state_.raid_pressure[r] += 5.0f;
+            }
             state_.cell_owner[r] = p + 1;
             state_.cell_control[r] = 1.0f;
         }
@@ -2668,7 +2686,18 @@ void Simulation::confederation_year(int32_t yr) {
         e.amount2 = left;                                          // the people of the tribes that stay
         e.spare = uint16_t(std::min<size_t>(stay.size(), 65535));  // how many tribes stay
         e.flags = flight ? 1 : 0;                                  // 1: in flight (hunger or defeat)
-        log_event(e, legitimacy_causes(p));
+        const uint32_t mv = log_event(e, legitimacy_causes(p));
+        if (taken) {   // the realm's open country is the horde's now
+            Event ce;
+            ce.year = yr;
+            ce.type = EV_CEDES;
+            ce.culture = taken_from - 1;
+            ce.culture2 = p;
+            ce.cell = dest;
+            ce.amount = float(taken);
+            for (uint32_t r : range) ce.amount2 += world_.area[r];
+            log_event(ce, {{mv, 1.0f}});
+        }
         crowded[dest] = 1;
     }
     for (uint32_t c = 0; c < n; ++c) {
