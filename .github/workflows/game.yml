@@ -42,8 +42,9 @@ jobs:
       # check read 40.2% on seeds 1-8 and 29.2% on seeds 1-16). A fresh random draw every run, so the targets are
       # met by the model and not by one fixed set of histories; the first seed is printed (and kept in the job
       # summary) so a failing draw can be rerun exactly with the first_seed input.
+      # 71 minutes before the steppe changes (Dec 2026), which made the simulation about 1.6 times slower.
       - name: "Batch runner: 16 random seeds x 9,000 years against the calibration targets, then on to 1 CE (reported)"
-        timeout-minutes: 90
+        timeout-minutes: 150
         env:
           FIRST_SEED: ${{ github.event.inputs.first_seed }}
         run: |
