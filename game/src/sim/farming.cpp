@@ -252,9 +252,13 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
     if (flood > 0) {
         const float plain = std::min(float(fp.flood_share), usable) *
                             std::clamp(dm::log10(w.upar[c] / float(fp.flood_catchment)) + 0.5f, 0.5f, 1.5f);
-        // Flood farming is what makes a dry valley rich (Nile, Mesopotamia, Indus); where the rains alone
-        // feed the fields, a floodplain adds little more.
-        const float dry = std::clamp((1000.0f - precip) / 700.0f, 0.0f, 1.0f);
+        // Flood farming is what makes a desert valley rich (Nile, Mesopotamia, the lower Indus, the Oxus): where the
+        // rain fails the crops, the river's water is the harvest; where the rains feed the fields, people farm the
+        // uplands as much as the river and a floodplain adds little. Full below about 250 mm, the limit of dry farming
+        // in the Near East (the 200-300 mm "zone of uncertainty" of Mesopotamia's rain-fed north), none by 500 mm (a
+        // guess). (It was full below 300 mm and gone at 1000, which, with the Nile's density, filled the Niger, the
+        // Senegal, the Don and the Volga as densely as Egypt.)
+        const float dry = std::clamp((500.0f - precip) / 250.0f, 0.0f, 1.0f);
         const float fcap = w.area[c] * plain * float(fp.flood_density) * flood * bonus * dry;
         cap += fcap;
         if (flood_part) *flood_part = fcap;
