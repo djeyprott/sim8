@@ -29,6 +29,8 @@ Simulation::Simulation(const World& world, uint64_t seed, int threads, ClimatePa
                        PopulationParams population)
     : world_(world), jobs_(threads), climate_(climate), palette_(world), pop_(population), species_(world) {
     state_.seed = seed;
+    river_q_.assign(world.n, 0.0f);
+    farm_.river_flow = river_q_.data();   // (river_q_ is never resized)
     climate_init();
     // The clock counts days; these systems settle a whole year (or more) at once, on its last day.
     constexpr int Y = kDaysPerYear;
@@ -420,6 +422,30 @@ void Simulation::climate_year() {
             state_.ice[c] = replay ? w.ice_at(uint32_t(c), year) : w.ice_at_sea_level(uint32_t(c), state_.sea_level);
         }
     });
+    rivers_year();
+}
+
+// River flow (design doc: "Rivers that carry water"): runoff from each cell's climate this year, its warmth's
+// seasonal swing from the climate snapshots, summed down the river network from source to mouth (the bake's
+// discharge_m3s). Droughts dry the rivers that drain them.
+void Simulation::rivers_year() {
+    const World& w = world_;
+    const bool replay = climate_.strength <= 0;
+    const double year = double(this->year());
+    constexpr double kSecondsPerYear = 365.25 * 86400;
+    jobs_.parallel_for(w.n, kCellChunk, [&](size_t b, size_t e, size_t) {
+        for (size_t c = b; c < e; ++c) {
+            if (state_.land[c] <= 0.0f) { river_q_[c] = 0.0f; continue; }
+            const float amp = replay ? w.climate_at(uint32_t(c), year).amp
+                                     : palette_.at(uint32_t(c), state_.global.glacial, state_.global.monsoon).amp;
+            const double mm = runoff_mm(state_.temp[c], amp, state_.precip[c]);
+            river_q_[c] = float(mm / 1000.0 * double(w.area[c]) * double(state_.land[c]) * 1e6 / kSecondsPerYear);
+        }
+    });
+    for (int32_t c : w.topo) {
+        const int32_t d = w.down[size_t(c)];
+        if (d >= 0) river_q_[size_t(d)] += river_q_[size_t(c)];
+    }
 }
 
 void Simulation::step() {
@@ -826,6 +852,7 @@ void Simulation::load(const std::string& path) {
         climate_.strength = settings[1];
     }
     state_ = std::move(s);
+    rivers_year();   // derived from the loaded climate
     reset_figure_indexes();
 }
 

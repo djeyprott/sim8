@@ -539,7 +539,7 @@ bool Simulation::war_battle(uint32_t wi, int month, int32_t yr, bool assault) {
     // Numbers, spirit, the commanders' skill, arms and drill; the ground and walls favour the defender.
     const float ta = 1.0f + float(ca ? F[ca - 1].talent[TL_WAR] : 40) / 200.0f;
     const float td = 1.0f + float(cd ? F[cd - 1].talent[TL_WAR] : 40) / 200.0f;
-    const bool river = w.upar[where] >= farm_.flood_catchment;
+    const bool river = big_river(w, farm_, where);
     const float ground = 1.0f + float(w.rugg[where]) / 1500.0f + (river && !assault ? 0.15f : 0.0f);
     const float walls = assault && !(D.flags & PF_NOMAD) ? 1.8f + 1.0f * float(D.level - 1) + 3.0f * polity_mod(d, TE_DEFENCE) : 1.0f;
     const float sa = W.men[0] * W.morale[0] * ta * (1.0f + polity_mod(a, TE_WAR)) *

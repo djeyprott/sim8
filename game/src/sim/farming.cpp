@@ -176,13 +176,31 @@ float salt_yield(const SpeciesInfo& s, float salt) {
 // shape (Odessa and Volgograd, about 0.25).
 static float rain_fed_fit(const SpeciesTable& sp, size_t b, float temp, float precip, float elev, float lat) {
     const float f = sp.fit(b, temp, precip, elev, lat);
-    const float cv = std::clamp(0.25f * std::pow(500.0f / std::max(precip, 20.0f), 0.35f), 0.10f, 0.50f);
+    const float cv = std::clamp(0.25f * dm::pow(500.0f / std::max(precip, 20.0f), 0.35f), 0.10f, 0.50f);
     if (precip * (1.0f - 2.02f * cv) >= sp[b].pmin) return f;   // (even a dry year brings enough rain)
     static const float z[5] = {-2.020f, -0.959f, 0.0f, 0.959f, 2.020f};
     static const float wt[5] = {0.0113f, 0.2221f, 0.5333f, 0.2221f, 0.0113f};
     float sum = 0;
     for (int i = 0; i < 5; ++i) sum += wt[i] * sp.fit(b, temp, std::max(0.0f, precip * (1.0f + z[i] * cv)), elev, lat);
     return sum;
+}
+
+float runoff_mm(float tmea, float tamp, float pann) {
+    static const float phase[12] = {
+        float(dm::cos(2 * 3.14159265358979323846 * 0.5 / 12)), float(dm::cos(2 * 3.14159265358979323846 * 1.5 / 12)),
+        float(dm::cos(2 * 3.14159265358979323846 * 2.5 / 12)), float(dm::cos(2 * 3.14159265358979323846 * 3.5 / 12)),
+        float(dm::cos(2 * 3.14159265358979323846 * 4.5 / 12)), float(dm::cos(2 * 3.14159265358979323846 * 5.5 / 12)),
+        float(dm::cos(2 * 3.14159265358979323846 * 6.5 / 12)), float(dm::cos(2 * 3.14159265358979323846 * 7.5 / 12)),
+        float(dm::cos(2 * 3.14159265358979323846 * 8.5 / 12)), float(dm::cos(2 * 3.14159265358979323846 * 9.5 / 12)),
+        float(dm::cos(2 * 3.14159265358979323846 * 10.5 / 12)), float(dm::cos(2 * 3.14159265358979323846 * 11.5 / 12))};
+    if (pann <= 0) return 0.0f;
+    float bio = 0;
+    for (int m = 0; m < 12; ++m) bio += std::clamp(tmea + tamp * phase[m], 0.0f, 30.0f);
+    const float pet = 58.93f * bio / 12.0f;
+    if (pet <= 0) return pann;   // nothing evaporates (ice and snow melt away downstream)
+    const float r = pann / pet;
+    const float aet = pann / float(dm::pow(1.0 + double(r) * r * r, 1.0 / 3.0));
+    return std::max(pann - aet, 0.0f);
 }
 
 float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
@@ -193,13 +211,13 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
     const float usable = land * (1.0f - ice);
     if (usable < 0.02f || ice > 0.5f) return 0.0f;
     const float elev = float(w.elev[c]), lat = float(w.lat[c]);
-    const bool big_river = w.upar[c] >= fp.flood_catchment;
+    const bool flood_plain = big_river(w, fp, c);
     float best = 0, flood = 0;
     for (uint64_t m = staples; m; m &= m - 1) {
         const int b = std::countr_zero(m);
         const float f = rain_fed_fit(sp, size_t(b), temp, precip, elev, lat) * sp[size_t(b)].yield * season(sp, fp, size_t(b), temp);
         if (f > best) { best = f; if (best_staple) *best_staple = b; }
-        if (big_river) {   // floodplains are farmed whatever the rain, if it is warm enough
+        if (flood_plain) {   // floodplains are farmed whatever the rain, if it is warm enough
             const SpeciesInfo& s = sp[size_t(b)];
             // Flood farming belongs to warm valleys (Nile, Mesopotamia, Indus); cold steppe rivers give little.
             float fl = soft(temp, s.tmin, s.tmax, 3.0f) * s.yield * (s.irrigable ? 1.3f : 1.0f) * sp.adapted(size_t(b), lat) *
@@ -249,7 +267,7 @@ float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
     const float usable = land * (1.0f - ice);
     if (usable < 0.02f || ice > 0.5f) return 0.0f;
     const float elev = float(w.elev[c]), lat = float(w.lat[c]);
-    const bool river = w.upar[c] >= fp.flood_catchment;   // riverside grazing in a dry land (the Nile, the Indus)
+    const bool river = big_river(w, fp, c);   // riverside grazing in a dry land (the Nile, the Indus)
     float best = 0;
     for (uint64_t m = herds; m; m &= m - 1) {
         const int b = std::countr_zero(m);
@@ -285,13 +303,13 @@ uint64_t usable_species(const World& w, const SpeciesTable& sp, const FarmParams
     const uint64_t raised = sp.mask(ROLE_STAPLE) | sp.mask(ROLE_SIDE) | sp.mask(ROLE_HERD) | sp.mask(ROLE_FARM_ANIMAL);
     uint64_t keep = known & ~raised;   // the dog, and species with no effect yet
     const float elev = float(w.elev[c]), lat = float(w.lat[c]);
-    const bool big_river = w.upar[c] >= fp.flood_catchment;
+    const bool river = big_river(w, fp, c);
     for (uint64_t m = known & raised; m; m &= m - 1) {
         const int b = std::countr_zero(m);
         const SpeciesInfo& s = sp[size_t(b)];
         bool ok = sp.fit(size_t(b), temp, precip, elev, lat) > 0.2f;   // worth the trouble of keeping
-        if (!ok && big_river && s.role == ROLE_HERD) ok = herd_river_fit(sp, size_t(b), temp, lat) > 0.2f;   // river pasture
-        if (!ok && big_river && s.role == ROLE_STAPLE)   // a floodplain crop, as in farm_capacity
+        if (!ok && river && s.role == ROLE_HERD) ok = herd_river_fit(sp, size_t(b), temp, lat) > 0.2f;   // river pasture
+        if (!ok && river && s.role == ROLE_STAPLE)   // a floodplain crop, as in farm_capacity
             ok = soft(temp, s.tmin, s.tmax, 3.0f) * sp.adapted(size_t(b), lat) * (s.cool_season ? 1.0f - lowland_tropics(lat, elev) : 1.0f) > 0.2f &&
                  temp > 6.0f;
         if (ok) keep |= 1ull << b;

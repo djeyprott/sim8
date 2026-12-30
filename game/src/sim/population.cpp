@@ -473,15 +473,17 @@ void Simulation::population_year() {
             farm_cap_[g] = fc;
             herd_cap_[g] = hc;
             // Choose a way of life: the one this land feeds best, with some reluctance to change. Farming is judged by
-            // what its fields yield once worked (long-worked land, 1.0), not by a first year's clearings: people take
-            // up the plough for the harvests to come, and the fields come with the work.
+            // the fields there are (a first year's clearings feed few). (Judging it by long-worked fields, 1.0, let
+            // farming beat foraging and herding on far more land: the world held about twice its people by 1000 BCE,
+            // Europe three to six times, and empires grew across the farmland. It was added when every herder grazed
+            // at the horse archers' density; now only horse archers do.)
             const uint8_t cur = G.livelihood[g];
             // Raiders take a share of what is sown where they ride often: each raid or pillage carries off 30-40% of the
             // stores (conflict.cpp, war.cpp), and a cell's raid pressure (+1 a raid, keeping 85% a year) is about
             // 1/0.15 of its raids a year, so the share lost is about 0.4 * 0.15 = 0.06 of the harvest per unit of
             // pressure. Herds can be driven off out of reach; fields cannot.
             const float raided = c < state_.raid_pressure.size() ? state_.raid_pressure[c] : 0.0f;
-            float fc_worked = fc / fields * std::max(fields, 1.0f) * std::max(0.1f, 1.0f - 0.06f * raided);
+            float fc_worked = fc * std::max(0.1f, 1.0f - 0.06f * raided);
             // While a confederation holds the land, its pasture is not ploughed up by its own herders.
             {   const uint32_t o = c < state_.cell_owner.size() ? state_.cell_owner[c] : 0;
                 if (o && (state_.polities[o - 1].flags & (PF_NOMAD | PF_ENDED)) == PF_NOMAD && G.livelihood[g] == LV_HERDING)
@@ -639,7 +641,7 @@ void Simulation::population_year() {
     for (uint32_t c = 0; c < n; ++c) {
         float& s = state_.cell_salt[c];
         float add = 0;
-        if (cell_pfarm_[c] > 0 && w.upar[c] >= float(farm_.flood_catchment) && !w.fsum.empty()) {
+        if (cell_pfarm_[c] > 0 && big_river(w, farm_, c) && !w.fsum.empty()) {
             const float winter = std::clamp((float(farm_.salt_summer_full) - w.fsum[c] / 255.0f) / float(farm_.salt_summer_span), 0.0f, 1.0f);
             const float dry = std::clamp((1000.0f - state_.precip[c]) / 700.0f, 0.0f, 1.0f);
             add = float(farm_.salt_in) * std::min(cell_u_[c], 1.0f) * std::min(state_.cell_fields[c], 1.0f) * dry * winter;

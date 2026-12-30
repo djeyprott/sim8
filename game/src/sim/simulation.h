@@ -739,6 +739,7 @@ public:
 private:
     void climate_init();
     void climate_year();
+    void rivers_year();   // each cell's runoff from this year's climate, summed down the rivers (river_q_)
     void global_climate_year();
     void population_init();
     void population_year();
@@ -970,6 +971,7 @@ private:
     const std::vector<uint32_t>& sea_lanes(uint32_t c);
     std::vector<uint32_t> cell_head_, group_next_;   // per-year cell -> groups index
     std::vector<float> cell_pop_;                    // per-year people per cell (start of year)
+    std::vector<float> river_q_;                     // per cell: m^3/s leaving it this year (derived, not saved)
     std::vector<uint8_t> cell_aquatic_;              // per-year: coasts and rivers feed more than land
     std::vector<float> farm_cap_, herd_cap_, share_;  // per group, this year
     std::vector<uint64_t> known_next_;                // per group, this year's learning

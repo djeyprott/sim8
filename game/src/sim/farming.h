@@ -78,6 +78,12 @@ struct FarmParams {
     double flood_density = 10.0;     // on river floodplains (flood-recession and simple irrigation)
     double flood_share = 0.12;       // share of a big river's cell that is floodplain
     double flood_catchment = 1e5;    // km^2 upstream for a river to have a floodplain worth farming
+    // ...if water flows down it: a large catchment in a desert (the Saharan and Arabian wadis) is dry. The smallest
+    // rivers that fed early irrigated lands in dry country carry about 150-200 m^3/s (the Helmand of Shahr-i Sokhta,
+    // the Zeravshan of Samarkand and Bukhara); 100 is a guess below them. Flow: the bake's runoff model (Holdridge
+    // evapotranspiration, Turc-Pike curve, tuned to 20 major rivers), mirrored each year (Simulation::rivers_year).
+    double river_min_flow = 100;     // m^3/s
+    const float* river_flow = nullptr;   // per cell, m^3/s leaving it this year (set by the simulation; none: any)
     double herd_density = 0.15;      // people per km^2 of good pasture, herding on foot (unsourced: kept as it was)
     // ...and for herders who are horse archers (mounted archery known): full nomadism, a few herdsmen driving and
     // guarding large herds over wide grazing and moving camp far, came with riding warfare in the first millennium BCE
@@ -112,6 +118,16 @@ struct FarmParams {
     double salt_summer_full = 0.65;   // a river this much summer-fed is washed each year (no salt) (a guess)
     double salt_summer_span = 0.25;   // ...and fully winter-fed at 0.25 less (a guess: the Euphrates is 0.40)
 };
+
+// A river big enough for a floodplain, riverside pasture and a defended crossing: a large catchment with water in it.
+inline bool big_river(const World& w, const FarmParams& fp, uint32_t c) {
+    return w.upar[c] >= fp.flood_catchment && (!fp.river_flow || fp.river_flow[c] >= fp.river_min_flow);
+}
+
+// Annual runoff (mm) from a cell's climate: the bake's runoff_mm (bake_climate.py). PET from the Holdridge
+// biotemperature (58.93 x the year's mean of monthly temperature clipped to 0-30 C, months a sinusoid of the mean and
+// amplitude), actual evapotranspiration from the Turc-Pike curve with n = 3.
+float runoff_mm(float tmea, float tamp, float pann);
 
 // What a group knowing `known` could feed if it had the whole cell (people).
 // best_staple returns the bit of the crop that does it (or -1).
