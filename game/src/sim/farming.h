@@ -75,7 +75,13 @@ struct FarmParams {
     double farm_density = 2.5;       // people per km^2 of farmed arable land, best crop, average soil
     double tropical_burden = 0.5;    // share of that lost in the hot, wet tropics (soils, malaria, tsetse)
     double arable_share = 0.33;      // share of flat, usable land that early farmers could till
-    double flood_density = 10.0;     // on river floodplains (flood-recession and simple irrigation)
+    // On river floodplains (flood-recession and basin irrigation), at long-worked yield (which the flood gives from the
+    // first year: no forest to clear, and each year's silt renews the land) and Bronze Age skills: Butzer (1976) puts
+    // Egypt at 0.87 million in 3000 BCE and 1.6 million in 2500 BCE on some 16,000-17,000 km^2 of valley and delta
+    // (55-95 per km^2), 2.9 million under Ramesses II. On the model's floodplain of the Nile (about 24,000 km^2) 45
+    // feeds about 1.6 million, and improved basins and canals (to the best-worked land, 1.6) about 2.6 million. (It was
+    // 10, unsourced, and floodplains started as new clearings: the Nile held a third of Butzer's people at most.)
+    double flood_density = 45.0;
     double flood_share = 0.12;       // share of a big river's cell that is floodplain
     double flood_catchment = 1e5;    // km^2 upstream for a river to have a floodplain worth farming
     // ...if water flows down it: a large catchment in a desert (the Saharan and Arabian wadis) is dry. The smallest
@@ -133,7 +139,8 @@ float runoff_mm(float tmea, float tamp, float pann);
 // best_staple returns the bit of the crop that does it (or -1).
 // salt: the soil salinity of its irrigated floodplain (dS/m), which only the floodplain's crops feel.
 float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
-                    float precip, float land, float ice, uint64_t known, int* best_staple = nullptr, float salt = 0.0f);
+                    float precip, float land, float ice, uint64_t known, int* best_staple = nullptr, float salt = 0.0f,
+                    float* flood_part = nullptr);   // (of which on the floodplain)
 // How much of a crop's yield survives this salinity (dS/m).
 float salt_yield(const SpeciesInfo& s, float salt);
 float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,

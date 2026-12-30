@@ -204,8 +204,9 @@ float runoff_mm(float tmea, float tamp, float pann) {
 }
 
 float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
-                    float precip, float land, float ice, uint64_t known, int* best_staple, float salt) {
+                    float precip, float land, float ice, uint64_t known, int* best_staple, float salt, float* flood_part) {
     if (best_staple) *best_staple = -1;
+    if (flood_part) *flood_part = 0.0f;
     const uint64_t staples = known & sp.mask(ROLE_STAPLE);
     if (!staples) return 0.0f;
     const float usable = land * (1.0f - ice);
@@ -254,7 +255,9 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
         // Flood farming is what makes a dry valley rich (Nile, Mesopotamia, Indus); where the rains alone
         // feed the fields, a floodplain adds little more.
         const float dry = std::clamp((1000.0f - precip) / 700.0f, 0.0f, 1.0f);
-        cap += w.area[c] * plain * float(fp.flood_density) * flood * bonus * dry;
+        const float fcap = w.area[c] * plain * float(fp.flood_density) * flood * bonus * dry;
+        cap += fcap;
+        if (flood_part) *flood_part = fcap;
     }
     return cap;
 }

@@ -463,9 +463,13 @@ void Simulation::population_year() {
             const float T = state_.temp[c], R = state_.precip[c], L = state_.land[c], I = state_.ice[c];
             int crop = -1, animal = -1;
             // What the group knows (ploughs, irrigation, terraces) raises what the land yields.
+            // (A floodplain yields as long-worked land from the first year, the flood renewing it; basins and canals
+            // improve it as far as the best-worked land, but iron's further reach is for cleared land: FarmParams.)
             const float fields = float(P.field_start) + float(P.field_full - P.field_start) * state_.cell_fields[c];
-            const float fc = farm_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &crop, state_.cell_salt[c]) *
-                             (1.0f + group_mod(uint32_t(g), TE_FARM)) * fields;
+            float flood_part = 0;
+            const float fraw = farm_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &crop, state_.cell_salt[c], &flood_part);
+            const float fc = ((fraw - flood_part) * fields + flood_part * std::clamp(fields, 1.0f, float(P.field_full))) *
+                             (1.0f + group_mod(uint32_t(g), TE_FARM));
             const bool riders = horse_archery_slot_ >= 0 && size_t(g) * kMaxCommonTech + size_t(horse_archery_slot_) < G.tech.size() &&
                                 G.tech[size_t(g) * kMaxCommonTech + size_t(horse_archery_slot_)] > 0;
             const float hc = herd_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &animal, riders) * (1.0f + group_mod(uint32_t(g), TE_HERD));
