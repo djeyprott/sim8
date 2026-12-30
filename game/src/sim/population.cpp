@@ -652,16 +652,14 @@ void Simulation::population_year() {
         }
         s += add - float(farm_.salt_leach) * s;
     }
-    // Fields improve under the pressure of the farmers working them, faster under kings who muster labour.
+    // Fields improve under the pressure of the farmers working them (PopulationParams::field_rate), faster near a market.
     for (uint32_t c = 0; c < n; ++c) {
         float& fl = state_.cell_fields[c];
         if (cell_pfarm_[c] <= 0) {
             fl *= 1.0f - float(P.field_decay);
             continue;
         }
-        const uint32_t o = c < state_.cell_owner.size() ? state_.cell_owner[c] : 0;
-        const int level = o ? state_.polities[o - 1].level : 0;
-        float muster = level >= 3 ? float(P.field_state) : level >= 2 ? 0.5f * float(P.field_state) : level >= 1 ? 2.0f : 1.0f;
+        float muster = 1.0f;
         if (c < state_.cell_market.size() && state_.cell_market[c] >= 0) muster *= 1.5f;   // (a market to sell to)
         const float pressure = std::min(cell_u_[c], 1.0f);
         // How far the land can be worked: with iron (axes for the woods and the heavy soils, ploughshares, spades

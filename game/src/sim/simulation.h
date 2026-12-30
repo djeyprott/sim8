@@ -190,9 +190,15 @@ struct PopulationParams {
     // dykes; abandoned fields go back to bush over centuries.
     double field_start = 0.22;           // yield of new fields, relative to long-worked land
     double field_full = 1.6;             // ...and of the best-worked land
-    double field_rate = 7.5e-4;          // per year, at full pressure, without a state (times field_seed + level)
+    // Per year, at full pressure (times field_seed + level). Pressure drives it (Boserup 1965, 1981: forest fallow
+    // below about 4 people per km^2, bush fallow above, short fallow where dense), a market to sell to helps
+    // (Binswanger and Ruthenberg's opportunity), and rulers do not: there is no evidence they sped peasants' fallow up.
+    // 1.5e-3 takes new clearings to long-worked yield in about 2,500 years of full pressure: farming reached Britain
+    // about 4000 BCE, and its permanent field systems (Dartmoor's reaves, the "Celtic fields") about 1700-1500 BCE.
+    // (It was 7.5e-4 times 2 under a chief, 4 under a kingdom and 8 under a state, unsourced: 310 years under a state,
+    // so that states, once they arose, filled the lands they ruled three to four times over.)
+    double field_rate = 1.5e-3;
     double field_seed = 0.03;            // how readily improvement starts on new fields
-    double field_state = 8.0;            // how much faster under a state (half that under a kingdom, 2 under a chief)
     double field_decay = 0.003;          // per year, of land no one farms
     double field_iron = 2.0;             // how far beyond the best-worked land iron lets farmers go (manuring, short
                                          // fallow, drains, terraced valleys), at full skill: fields to 1 + this
