@@ -84,6 +84,11 @@ struct FarmParams {
     // ...with irrigation (basins and canals). Without, farmers sow the mud the receding flood leaves: Butzer's Egypt
     // held about 350,000 people before the basins (the Predynastic) against 1.6 million with them, 0.22.
     double flood_bare = 0.22;
+    // The cool steppe's sod: a mat of perennial grass roots that the ard cannot break. Farmers with the ard kept to
+    // the river valleys and the forest edge; the Black Earth was ploughed up only with heavy ploughs, in the 18th and
+    // 19th centuries (as the prairie with the steel plough). Share of rain-fed yield lost on open cool steppe without
+    // the heavy plough: a guess.
+    double sod_loss = 0.85;
     double flood_share = 0.12;       // share of a big river's cell that is floodplain
     double flood_catchment = 1e5;    // km^2 upstream for a river to have a floodplain worth farming
     // ...if water flows down it: a large catchment in a desert (the Saharan and Arabian wadis) is dry. The smallest
@@ -136,6 +141,11 @@ inline bool big_river(const World& w, const FarmParams& fp, uint32_t c) {
 // biotemperature (58.93 x the year's mean of monthly temperature clipped to 0-30 C, months a sinusoid of the mean and
 // amplitude), actual evapotranspiration from the Turc-Pike curve with n = 3.
 float runoff_mm(float tmea, float tamp, float pann);
+
+// How much of a cell is open, sodded steppe: drier than the forest line (herd_capacity's, by warmth) and cool (the
+// Mediterranean's and the Near East's annual grasses make no sod). Full 50 mm below the forest line, none 100 mm above;
+// full at 10 C and below, none at 15 C.
+float sod_share(float temp, float precip);
 
 // What a group knowing `known` could feed if it had the whole cell (people).
 // best_staple returns the bit of the crop that does it (or -1).

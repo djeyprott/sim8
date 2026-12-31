@@ -1041,6 +1041,7 @@ private:
     int horse_bit_ = -1;
     int horse_archery_slot_ = -1;   // group tech slot of mounted archery (technology.cpp)
     int irrigation_slot_ = -1;      // ...and of irrigation
+    int heavy_plough_slot_ = -1;    // ...and of the heavy plough
     std::vector<uint32_t> start_family_;              // per starting culture: its language family area (set-up only)
 };
 

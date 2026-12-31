@@ -476,6 +476,8 @@ void Simulation::population_year() {
                 fraw -= flood_part * (1.0f - keep);
                 flood_part *= keep;
             }
+            if (const float sod = sod_share(T, R); sod > 0 && (heavy_plough_slot_ < 0 || G.tech[size_t(g) * kMaxCommonTech + size_t(heavy_plough_slot_)] == 0))
+                fraw -= (fraw - flood_part) * float(farm_.sod_loss) * sod;   // (the ard cannot break the steppe's sod)
             const float fc = ((fraw - flood_part) * fields + flood_part * std::min(fields, float(P.field_full))) *
                              (1.0f + group_mod(uint32_t(g), TE_FARM));
             const bool riders = horse_archery_slot_ >= 0 && size_t(g) * kMaxCommonTech + size_t(horse_archery_slot_) < G.tech.size() &&

@@ -203,6 +203,13 @@ float runoff_mm(float tmea, float tamp, float pann) {
     return std::max(pann - aet, 0.0f);
 }
 
+float sod_share(float temp, float precip) {
+    const float wood_from = std::clamp(200.0f + 30.0f * temp, 300.0f, 600.0f);
+    const float open = std::clamp((wood_from + 100.0f - precip) / 150.0f, 0.0f, 1.0f);
+    const float cool = std::clamp((15.0f - temp) / 5.0f, 0.0f, 1.0f);
+    return open * cool;
+}
+
 float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
                     float precip, float land, float ice, uint64_t known, int* best_staple, float salt, float* flood_part) {
     if (best_staple) *best_staple = -1;

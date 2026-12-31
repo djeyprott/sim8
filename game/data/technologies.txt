@@ -112,6 +112,20 @@ minpop 1500
 effect farm 0.15
 major
 
+# The heavy plough (an iron share and coulter, a mouldboard, an ox team) turns heavy soil and the matted sod of the
+# cool steppe, which the ard only scratches (FarmParams::sod_loss): the Slavs' and Germans' plough of the early middle
+# ages, the Han's iron mouldboard. The rate is a guess.
+tech heavy_plough
+name the heavy plough
+category food
+held common
+needs plough iron
+when farming herds
+invent dense forest
+rate 2e-9
+minpop 3000
+major
+
 tech granaries
 name granaries
 category food

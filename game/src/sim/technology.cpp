@@ -61,6 +61,8 @@ void Simulation::tech_init() {
         if (id >= 0) horse_archery_slot_ = T[size_t(id)].slot; }
     { const int id = T.find("irrigation");
         if (id >= 0) irrigation_slot_ = T[size_t(id)].slot; }
+    { const int id = T.find("heavy_plough");
+        if (id >= 0) heavy_plough_slot_ = T[size_t(id)].slot; }
     // Distance to the nearest deposit of each metal, over land and (at twice the cost) by sea.
     for (int r = 0; r < 3; ++r) {
         std::vector<float>& d = res_km_[r];
