@@ -172,16 +172,19 @@ effect war 0.25
 effect raid 0.1
 major
 
+# Iron is smelted where bronze-smiths had worked hot furnaces for a long time: Anatolia and the Levant, about two
+# thousand years after bronze (bloomery iron spreads from about 1200 BCE). The rate is calibrated to that, not
+# measured: it was 4e-8 with copper alone needed, and iron came 500-800 years after the first states (2900-3900 BCE).
 tech iron
 name ironworking
 category materials
 held common
-needs copper
+needs bronze
 takes
 when producers
 invent state iron forest
 boost town 2
-rate 4e-8
+rate 4e-9
 spread 0.03
 minpop 3000
 effect war 0.3

@@ -463,12 +463,20 @@ void Simulation::population_year() {
             const float T = state_.temp[c], R = state_.precip[c], L = state_.land[c], I = state_.ice[c];
             int crop = -1, animal = -1;
             // What the group knows (ploughs, irrigation, terraces) raises what the land yields.
-            // (A floodplain yields as long-worked land from the first year, the flood renewing it; basins and canals
-            // improve it as far as the best-worked land, but iron's further reach is for cleared land: FarmParams.)
+            // (A floodplain's fields improve as others do, as far as the best-worked land: iron's further reach is for
+            // cleared land. Its full yield needs irrigation: without basins and canals, farmers sow the mud the flood
+            // leaves, FarmParams::flood_bare. Taking it as long-worked from the first year put chiefdoms in Sumer by
+            // 7700 BCE and states by 6300 BCE, some 3,000 years early.)
             const float fields = float(P.field_start) + float(P.field_full - P.field_start) * state_.cell_fields[c];
             float flood_part = 0;
-            const float fraw = farm_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &crop, state_.cell_salt[c], &flood_part);
-            const float fc = ((fraw - flood_part) * fields + flood_part * std::clamp(fields, 1.0f, float(P.field_full))) *
+            float fraw = farm_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &crop, state_.cell_salt[c], &flood_part);
+            if (flood_part > 0) {
+                const float irr = irrigation_slot_ >= 0 ? float(G.tech[size_t(g) * kMaxCommonTech + size_t(irrigation_slot_)]) / 255.0f : 0.0f;
+                const float keep = float(farm_.flood_bare) + (1.0f - float(farm_.flood_bare)) * irr;
+                fraw -= flood_part * (1.0f - keep);
+                flood_part *= keep;
+            }
+            const float fc = ((fraw - flood_part) * fields + flood_part * std::min(fields, float(P.field_full))) *
                              (1.0f + group_mod(uint32_t(g), TE_FARM));
             const bool riders = horse_archery_slot_ >= 0 && size_t(g) * kMaxCommonTech + size_t(horse_archery_slot_) < G.tech.size() &&
                                 G.tech[size_t(g) * kMaxCommonTech + size_t(horse_archery_slot_)] > 0;
