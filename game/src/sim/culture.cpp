@@ -631,11 +631,14 @@ void Simulation::culture_step() {
         }
     }
 
-    // --- Each culture speaks the language most of its people speak.
+    // --- Each culture speaks the language most of its people speak, once it has clearly won: 60% of the people, the
+    // old tongue under 25% (the margins a group needs to take up its neighbours' tongue, above). At a bare majority the
+    // name flickered as groups grew, moved and died: a quarter of switches went straight back, 361 within a century,
+    // and one people switched 22 times by 1 CE.
     {
         const size_t nc = state_.cultures.size();
         std::vector<uint32_t> best(nc, kNone);
-        std::vector<float> best_pop(nc, 0.0f);
+        std::vector<float> best_pop(nc, 0.0f), cur_pop(nc, 0.0f);
         std::vector<std::pair<uint64_t, float>> pairs;   // (culture << 32 | language, people)
         for (size_t g = 0; g < slots; ++g)
             if (G.pop[g] > 0) pairs.push_back({(uint64_t(G.culture[g]) << 32) | G.language[g], G.pop[g]});
@@ -647,11 +650,12 @@ void Simulation::culture_step() {
             while (j < pairs.size() && pairs[j].first == pairs[i].first) s += pairs[j++].second;
             const uint32_t cu = uint32_t(pairs[i].first >> 32), lang = uint32_t(pairs[i].first & 0xFFFFFFFFu);
             if (s > best_pop[cu]) { best_pop[cu] = s; best[cu] = lang; }
+            if (lang == state_.cultures[cu].language) cur_pop[cu] = s;
             i = j;
         }
         for (size_t cu = 0; cu < nc; ++cu) {
             Culture& c = state_.cultures[cu];
-            if (best[cu] == kNone || best[cu] == c.language || best_pop[cu] < 0.5f * c.pop) continue;
+            if (best[cu] == kNone || best[cu] == c.language || best_pop[cu] < 0.6f * c.pop || cur_pop[cu] >= 0.25f * c.pop) continue;
             Event e;
             e.year = int32_t(yr);
             e.type = EV_LANGUAGE_SWITCH;

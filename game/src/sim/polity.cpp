@@ -170,9 +170,30 @@ uint32_t Simulation::new_figure(uint32_t culture, uint32_t polity1, int32_t born
     }
     for (int k = 0; k < kTalents; ++k)   // long-tailed: most near 40, a rare few past 200
         f.talent[k] = uint8_t(std::clamp(40.0 * dm::exp(0.5 * rng.normal()), 0.0, 255.0));
-    // Names: often a grandparent's.
+    // Names: often a grandparent's. In a ruling line a son is usually named for a forebear who ruled (the Ptolemies,
+    // the Capetians' Louis and Philip, Greek papponymy), the grandfather first: a dynasty's names come from a small
+    // stock. (Drawn freely, 7,373 reigns of realms with 8 or more rulers had 0.92 names per reign, and 10% of rulers a
+    // number; England since 1066 has had some 43 reigns under 14 names, 0.33.) 0.7 a guess, fitted to that.
     const Figure* grand = nullptr;
-    if (fa && fa->father && rng.uniform() < 0.3 && state_.figures[fa->father - 1].sex == sex) grand = &state_.figures[fa->father - 1];
+    if (sex == 0 && fa) {
+        const Figure* line[4] = {};
+        int n = 0;
+        for (const Figure* x = fa; x && n < 4; x = x->father ? &state_.figures[x->father - 1] : nullptr, ++n) line[n] = x;
+        const Figure* ruled[4] = {};
+        int nr = 0;
+        const int order[4] = {1, 2, 0, 3};   // grandfather first, then great-grandfather, the father, his grandfather
+        for (int k : order)
+            if (k < n && line[k]->sex == 0 && (line[k]->role == FR_RULER || line[k]->role == FR_FORMER_RULER || line[k]->regnal))
+                ruled[nr++] = line[k];
+        if (nr && rng.uniform() < 0.7) grand = ruled[rng.uniform() < 0.6 ? 0 : rng.below(uint32_t(nr))];
+        // (and in a great house, a grandfather's name or the father's own more often than among commoners)
+        if (!grand && fa->house) {
+            const double u = rng.uniform();
+            if (u < 0.45 && fa->father && state_.figures[fa->father - 1].sex == 0) grand = &state_.figures[fa->father - 1];
+            else if (u >= 0.45 && u < 0.60) grand = fa;
+        }
+    }
+    if (!grand && fa && fa->father && rng.uniform() < 0.3 && state_.figures[fa->father - 1].sex == sex) grand = &state_.figures[fa->father - 1];
     if (grand) {
         f.name_a = grand->name_a;
         f.name_b = grand->name_b;
