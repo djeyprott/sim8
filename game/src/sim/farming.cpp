@@ -210,6 +210,11 @@ float sod_share(float temp, float precip) {
     return open * cool;
 }
 
+float forest_share(float temp, float precip) {
+    const float wood_from = std::clamp(200.0f + 30.0f * temp, 300.0f, 600.0f);
+    return std::clamp((precip - wood_from) / 400.0f, 0.0f, 0.85f);
+}
+
 float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
                     float precip, float land, float ice, uint64_t known, int* best_staple, float salt, float* flood_part) {
     if (best_staple) *best_staple = -1;

@@ -559,6 +559,7 @@ uint64_t Simulation::hash() const {
     h.vec(state_.faith_policy);
     h.vec(state_.cell_church);
     h.vec(state_.cell_fields);
+    h.vec(state_.cell_cleared);
     h.vec(state_.cell_salt);
     h.vec(state_.cell_dole);
     h.vec(state_.cell_dole_room);
@@ -689,6 +690,7 @@ void Simulation::save(const std::string& path) const {
     w.put("FPOL", state_.faith_policy);
     w.put("CCHU", state_.cell_church);
     w.put("CFLD", state_.cell_fields);
+    w.put("CCLR", state_.cell_cleared);
     w.put("CSLT", state_.cell_salt);
     w.put("CDOL", state_.cell_dole);
     w.put("CDLR", state_.cell_dole_room);
@@ -822,6 +824,7 @@ void Simulation::load(const std::string& path) {
     s.faith_policy = r.get<uint8_t>("FPOL");
     s.cell_church = r.get<float>("CCHU");
     s.cell_fields = r.get<float>("CFLD");
+    if (r.has("CCLR")) s.cell_cleared = r.get<float>("CCLR");
     s.cell_salt = r.get<float>("CSLT");
     s.cell_dole = r.get<float>("CDOL");
     s.cell_dole_room = r.get<float>("CDLR");

@@ -211,6 +211,17 @@ struct PopulationParams {
     double field_rate = 1.5e-3;
     double field_seed = 0.03;            // how readily improvement starts on new fields
     double field_decay = 0.003;          // per year, of land no one farms
+    // Clearing (design doc: "Clearing"): how much of a cell's farmable land is cleared and tilled. The first farmers
+    // tilled the best patches by their villages (the Rhineland's Bandkeramik, the 51st century BCE: about 0.6 people per
+    // km^2, on the loess), and cleared outward for millennia (Iron Age 1.8, Roman 14.4 over the region, 57 on settled
+    // land, with nearly 90% of suitable land in use: Zimmermann, Hilpert and Wendt 2009). Rain-fed harvests scale with
+    // the cleared share against clear_start (so early farming is as before; cleared land feeds 1/clear_start as much).
+    double clear_start = 0.15;
+    double clear_rate = 1.2e-4;          // per year at full pressure, of what is left, with stone axes in woodland:
+                                         // about half cleared in 4,400 years (the Rhineland from the LBK to the Iron Age)
+    double clear_open = 4.0;             // as much faster where there are no trees to fell (calibrated, a guess)
+    double clear_iron = 4.0;             // as much faster with iron axes (calibrated, a guess)
+    double clear_decay = 0.002;          // per year, the woods taking back land no one farms (toward clear_start)
     // How far beyond the best-worked land iron lets farmers go (axes for the woods and heavy soils, ploughshares,
     // spades for drains and terraces, manuring and rotation), at full skill: fields to 1 + this. By how often the land
     // is cropped (Boserup's R, 100 x years cropped / years in the cycle): new clearings are forest fallow (R 5-10), the
@@ -672,6 +683,7 @@ struct SimState {
     std::vector<uint8_t> faith_policy;                // per polity: FP_ toward those of other faiths
     std::vector<float> cell_church;                   // per cell: share of its land held by the temples
     std::vector<float> cell_fields;                   // per cell: how far its fields are improved (0 new .. 1 long worked)
+    std::vector<float> cell_cleared;                  // per cell: share of its farmable land cleared and tilled
     std::vector<float> cell_salt;                     // per cell: salinity of its irrigated floodplain, dS/m (FarmParams::salt_in)
     std::vector<float> cell_dole;                     // per cell: grain shipped in for its people this year, person-years (annona)
     std::vector<float> cell_dole_room;                // ...and as much as the crown could afford to ship: room for newcomers

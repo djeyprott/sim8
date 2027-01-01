@@ -147,6 +147,9 @@ float runoff_mm(float tmea, float tamp, float pann);
 // full at 10 C and below, none at 15 C.
 float sod_share(float temp, float precip);
 
+// How much of a cell is wooded, by warmth and rain (the forest line of herd_capacity): 0 open to 0.85.
+float forest_share(float temp, float precip);
+
 // What a group knowing `known` could feed if it had the whole cell (people).
 // best_staple returns the bit of the crop that does it (or -1).
 // salt: the soil salinity of its irrigated floodplain (dS/m), which only the floodplain's crops feel.
