@@ -839,6 +839,7 @@ void Simulation::war_ends(uint32_t wi, uint8_t result, int32_t yr, uint32_t) {
             const double km = km_between(A.capital_cell, D.capital_cell);
             const bool foreign = D.culture != A.culture;
             double chance = pol_.client_base + (km > 600.0 ? 0.25 : 0.0) + (foreign ? 0.2 : 0.0);
+            if (A.level < 3) chance = std::max(chance, pol_.client_kingdom);   // (no governors to rule it with)
             if (A.ruler && F[A.ruler - 1].pers[P_AMBITION] > 50) chance *= 0.5;
             if (rng.uniform() < chance) {
                 W.result = WR_CLIENT;

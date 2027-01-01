@@ -1669,11 +1669,18 @@ void Simulation::figures_year(int32_t yr) {
         const Polity& po = state_.polities[p1 - 1];
         // Only the ruler and the ruler's children found families (the design's "close kin").
         auto ruled = [&](uint32_t k) { return k && (F[k - 1].role == FR_RULER || F[k - 1].role == FR_FORMER_RULER); };
-        const bool close = fg.house && fg.house == po.house &&
-                           (fg.role == FR_RULER || ruled(fg.father) || ruled(fg.mother) || (fg.spouse && F[fg.spouse - 1].role == FR_RULER));
+        auto blood = [&](const Figure& x) {
+            return x.house && x.house == po.house && (x.role == FR_RULER || ruled(x.father) || ruled(x.mother));
+        };
+        // (and their wives and husbands, who married in from no house or another: the queen once was not "close", and
+        // so bore no children; half of all kings had none, and half of all dynasties ended with a stranger chosen)
+        const bool close = (fg.house && fg.house == po.house && (blood(fg) || (fg.spouse && F[fg.spouse - 1].role == FR_RULER))) ||
+                           (fg.spouse && alive(F[fg.spouse - 1]) && blood(F[fg.spouse - 1]));
         if (!close) continue;
-        // Marriage.
-        if (!fg.spouse && a >= 16 && a <= 45 && rng.uniform() < 0.3) {
+        // Marriage, and marriage again for the widowed: a king who had buried his queen took another (the dead spouse
+        // once stayed on record, and a widowed king never remarried: half the rulers whose throne passed to a stranger
+        // had had no child at all).
+        if ((!fg.spouse || !alive(F[fg.spouse - 1])) && a >= 16 && a <= 45 && rng.uniform() < 0.3) {
             // A match with a neighbouring ruling family, when one has someone to offer.
             uint32_t match = 0;
             if (rng.uniform() < 0.4) {
@@ -1699,7 +1706,11 @@ void Simulation::figures_year(int32_t yr) {
             if (match) {
                 spouse = match - 1;
             } else {
-                spouse = new_figure(fg.culture, p1, yr - std::max(15, a - 5 + int(rng.below(8))), uint8_t(1 - fg.sex), 0, 0, 0);
+                // A king takes a young bride, whatever his age: brides of royal and noble houses married at about
+                // twenty (Hollingsworth's British peerage: women's mean age at first marriage 20-22). A ruling queen's
+                // husband is of about her age. (Once about his own age: a king crowned at 45 had a wife past bearing.)
+                const int spouse_age = fg.sex == 0 ? 16 + int(rng.below(9)) : std::max(15, a - 5 + int(rng.below(8)));
+                spouse = new_figure(fg.culture, p1, yr - spouse_age, uint8_t(1 - fg.sex), 0, 0, 0);
             }
             F[f].spouse = spouse + 1;
             F[spouse].spouse = f + 1;
@@ -1738,8 +1749,10 @@ void Simulation::succession(uint32_t p, uint32_t cause) {
             const uint32_t ov = cp.overlord - 1;
             const Polity& op = state_.polities[ov];
             Rng ar(state_.seed, SYS_PROVINCE, uint64_t(p) * 5 + 5, uint64_t(int32_t(year()) - kStartYear));
+            // (An overlord without a state's governors mostly confirms the heir: PolityParams::client_kingdom.)
             const double chance = (0.1 + 0.4 * (1.0 - cp.legitimacy)) * (op.legitimacy > cp.legitimacy ? 1.0 : 0.3) *
-                                  (op.ruler && state_.figures[op.ruler - 1].pers[P_AMBITION] > 30 ? 1.5 : 1.0);
+                                  (op.ruler && state_.figures[op.ruler - 1].pers[P_AMBITION] > 30 ? 1.5 : 1.0) *
+                                  (op.level < 3 ? 1.0 - pol_.client_kingdom : 1.0);
             if (ar.uniform() < chance) {
                 Event e;
                 e.year = int32_t(year());

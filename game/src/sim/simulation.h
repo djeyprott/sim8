@@ -122,6 +122,11 @@ struct PolityParams {
     double submit_ratio = 3.0;       // a king may bow without a fight to a neighbour with this many times his warriors
     double submit_chance = 0.4;      // ...at most this likely (less for a bold king, more the more outmatched)
     double client_base = 0.3;        // a conqueror keeps the beaten king as a client (before distance, foreignness, ambition)
+    // ...at least this likely for a conqueror without the tiers of a state to govern what it takes: kings ruled beaten
+    // kings as vassals (the Hittites' treaties, the Amarna letters' Levant, early Assyria); provinces under governors
+    // came with states (Assyria's from Tiglath-Pileser III, 745 BCE). A guess. With client_base alone, kingdoms lasted
+    // a median of 20 years (55 of 200,000 people or more), nearly all ended by one lost war.
+    double client_kingdom = 0.8;
     double breakaway_rate = 0.004;    // per governor per year, before modifiers
     double swallow_ratio = 2.0;       // a war of conquest that takes the capital swallows a realm this many times smaller
     double state_reach = 1.3;         // how far a state's rule carries from its capital (a kingdom's 0.8, a chiefdom's 0.45)
