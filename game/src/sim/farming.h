@@ -150,9 +150,11 @@ float sod_share(float temp, float precip);
 // What a group knowing `known` could feed if it had the whole cell (people).
 // best_staple returns the bit of the crop that does it (or -1).
 // salt: the soil salinity of its irrigated floodplain (dS/m), which only the floodplain's crops feel.
+// canals: how far its farmers build and keep a state's canal works (0..1), which bring the floodplain's harvest to rainy
+// river plains too (the Wei and the Min under Qin, the Ganges under the Mauryas).
 float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
                     float precip, float land, float ice, uint64_t known, int* best_staple = nullptr, float salt = 0.0f,
-                    float* flood_part = nullptr);   // (of which on the floodplain)
+                    float* flood_part = nullptr, float canals = 0.0f);   // (of which on the floodplain)
 // How much of a crop's yield survives this salinity (dS/m).
 float salt_yield(const SpeciesInfo& s, float salt);
 float herd_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,

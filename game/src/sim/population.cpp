@@ -469,7 +469,8 @@ void Simulation::population_year() {
             // 7700 BCE and states by 6300 BCE, some 3,000 years early.)
             const float fields = float(P.field_start) + float(P.field_full - P.field_start) * state_.cell_fields[c];
             float flood_part = 0;
-            float fraw = farm_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &crop, state_.cell_salt[c], &flood_part);
+            const float canals = canals_slot_ >= 0 ? float(G.tech[size_t(g) * kMaxCommonTech + size_t(canals_slot_)]) / 255.0f : 0.0f;
+            float fraw = farm_capacity(w, species_, farm_, c, T, R, L, I, G.known[g], &crop, state_.cell_salt[c], &flood_part, canals);
             if (flood_part > 0) {
                 const float irr = irrigation_slot_ >= 0 ? float(G.tech[size_t(g) * kMaxCommonTech + size_t(irrigation_slot_)]) / 255.0f : 0.0f;
                 const float keep = float(farm_.flood_bare) + (1.0f - float(farm_.flood_bare)) * irr;
@@ -641,8 +642,11 @@ void Simulation::population_year() {
             cell_u_[c] += p / farm_cap_[g];
             cell_pfarm_[c] += p;
             if (iron_slot >= 0) cell_firon_[c] += p * float(G.tech[g * kMaxCommonTech + size_t(iron_slot)]) / 255.0f;
-            // (paddies where the rains water them: monsoon Asia; a flood valley's rice is one flood crop)
-            if (staple_next_[g] >= 0 && species_[size_t(staple_next_[g])].irrigable && state_.precip[c] >= species_[size_t(staple_next_[g])].pmin)
+            // (paddies where the rains water them, or canals do on a rainy river plain: monsoon Asia; a dry flood valley's
+            // rice is one flood crop)
+            const bool canal_fed = canals_slot_ >= 0 && G.tech[g * kMaxCommonTech + size_t(canals_slot_)] > 0 && big_river(w, farm_, c) &&
+                                   state_.precip[c] >= 500.0f;
+            if (staple_next_[g] >= 0 && species_[size_t(staple_next_[g])].irrigable && (state_.precip[c] >= species_[size_t(staple_next_[g])].pmin || canal_fed))
                 cell_price_[c] += p;
         } else if (G.livelihood[g] != LV_HERDING || herd_cap_[g] <= 0) {
             cell_pfor_[c] += p;

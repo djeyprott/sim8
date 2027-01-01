@@ -211,7 +211,7 @@ float sod_share(float temp, float precip) {
 }
 
 float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp, uint32_t c, float temp,
-                    float precip, float land, float ice, uint64_t known, int* best_staple, float salt, float* flood_part) {
+                    float precip, float land, float ice, uint64_t known, int* best_staple, float salt, float* flood_part, float canals) {
     if (best_staple) *best_staple = -1;
     if (flood_part) *flood_part = 0.0f;
     const uint64_t staples = known & sp.mask(ROLE_STAPLE);
@@ -252,7 +252,7 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
         flat += (1.0f - flat) * hill;
     }
     const float arable = flat * usable * float(fp.arable_share);
-    const float soil = std::clamp(float(w.soil[2 * c + 1]) / 150.0f, 0.4f, 1.4f);
+    const float soil = std::clamp(float(w.soil[2 * c + 1]) / 150.0f, 0.4f, 1.6f);   // (to the map's best, 240: loess, alluvium)
     // The wet tropics feed fewer farmers than their warmth promises: leached soils, malaria, tsetse.
     const float wet_tropics = std::clamp((temp - 21.0f) / 4.0f, 0.0f, 1.0f) * std::clamp((precip - 600.0f) / 600.0f, 0.0f, 1.0f);
     float cap = w.area[c] * arable * float(fp.farm_density) * best * bonus * soil * (1.0f - float(fp.tropical_burden) * wet_tropics);
@@ -265,7 +265,15 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
         // in the Near East (the 200-300 mm "zone of uncertainty" of Mesopotamia's rain-fed north), none by 500 mm (a
         // guess). (It was full below 300 mm and gone at 1000, which, with the Nile's density, filled the Niger, the
         // Senegal, the Don and the Volga as densely as Egypt.)
-        const float dry = std::clamp((500.0f - precip) / 250.0f, 0.0f, 1.0f);
+        // Canals (the tech "canals", design doc "Canals") carry it to rainy plains: a state's works lead a great river
+        // to fields the rains already water, for a second crop, for wet rice where the rains alone fall short, and
+        // against the drought years (the Zhengguo canal, 246 BCE, watered some 40,000 qing of the Wei valley, about
+        // 1,800 km^2, and the Shiji says it made Guanzhong rich; Dujiangyan, about 256 BCE, the Chengdu plain).
+        // They matter as far as the rains fall short of what the crops need: fully at 500 mm, not at all by 1,500 mm,
+        // where the monsoon alone floods the paddies (a guess, about the top of the 900-2,250 mm a season of paddy rice
+        // takes; so the Yellow River plain gains most, the Ganges less, the Yangtze little).
+        float dry = std::clamp((500.0f - precip) / 250.0f, 0.0f, 1.0f);
+        dry += (1.0f - dry) * std::clamp(canals, 0.0f, 1.0f) * std::clamp((1500.0f - precip) / 1000.0f, 0.0f, 1.0f);
         const float fcap = w.area[c] * plain * float(fp.flood_density) * flood * bonus * dry;
         cap += fcap;
         if (flood_part) *flood_part = fcap;
