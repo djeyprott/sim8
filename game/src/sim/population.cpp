@@ -681,8 +681,15 @@ void Simulation::population_year() {
             fl = std::max(most, fl * (1.0f - float(P.field_decay)));
             continue;
         }
+        // Shorter fallow takes more work on the same land, so it comes with the hands to do it: Boserup's forest fallow
+        // below about 4 people per km^2, bush fallow above, short fallow from about 16, annual cropping dense. Thinly
+        // settled land, however full, stays at longer fallow; dense old farmland goes on (PopulationParams::field_hands).
+        // (Once by fullness alone: every region that filled reached annual cropping, and thin Gaul farmed as densely as
+        // the Han's North China plain, a ratio of 2 against about 7.)
+        const float dens = cell_pfarm_[c] / std::max(world_.area[c] * state_.land[c], 1.0f);
+        const float hands = dens / (dens + float(P.field_hands));
         // (Slow at first, then faster: methods that work spread from field to field and village to village.)
-        fl = std::min(most, fl + float(P.field_rate) * muster * pressure * (float(P.field_seed) + fl) * (most - fl) / most);
+        fl = std::min(most, fl + float(P.field_rate) * muster * pressure * hands * (float(P.field_seed) + fl) * (most - fl) / most);
     }
     auto pasture_left = [&](uint32_t c) { return 1.0f - 0.8f * std::min(cell_u_[c], 1.0f); };
     for (size_t g = 0; g < slots; ++g) {

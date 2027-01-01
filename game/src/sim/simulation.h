@@ -208,7 +208,8 @@ struct PopulationParams {
     // about 4000 BCE, and its permanent field systems (Dartmoor's reaves, the "Celtic fields") about 1700-1500 BCE.
     // (It was 7.5e-4 times 2 under a chief, 4 under a kingdom and 8 under a state, unsourced: 310 years under a state,
     // so that states, once they arose, filled the lands they ruled three to four times over.)
-    double field_rate = 1.5e-3;
+    double field_rate = 4.5e-3;          // (times hands: as fast as 1.5e-3 was at about 8 people per km^2)
+    double field_hands = 16.0;           // people per km^2 at which the work of shorter fallow comes half as readily
     double field_seed = 0.03;            // how readily improvement starts on new fields
     double field_decay = 0.003;          // per year, of land no one farms
     // How far beyond the best-worked land iron lets farmers go (axes for the woods and heavy soils, ploughshares,
