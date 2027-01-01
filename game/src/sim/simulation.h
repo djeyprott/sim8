@@ -113,7 +113,13 @@ struct PolityParams {
     double alms = 0.02;               // what a believer freely gives a sect, or priests who levy no tithe, a year (as devout)
     double skim = 0.2;                // the most a greedy governor's household skims of what his province sends the crown
     double tribute_share = 0.3;       // of a tributary's income
-    double war_rate = 0.01;          // per neighbouring pair per year, before modifiers (a war is a campaign)
+    // Per neighbouring pair per year, before modifiers (a war is a campaign). Checked against China's Spring and
+    // Autumn period (770-476 BCE), a system of many rival states: some 540 interstate wars (Tanner) among about 55
+    // states on average (148 named, 128 of them absorbed by the four largest by the end) is about 0.067 wars a state a
+    // year, in either role, and a median life near 100 years. The model's kingdoms fight 0.069 wars of conquest or
+    // tribute a year and last a median of about 77 years (seed 7 to 1 CE, Jan 2027). Hsu's larger count (1,211 wars)
+    // would double the historical rate.
+    double war_rate = 0.01;
     int truce_years = 10;            // a war that ends with neither side beaten swears a peace of this many years...
     int truce_more = 20;             // ...and up to this many more
     double truce_keep = 0.15;        // the chance of war between them while it holds, against the usual

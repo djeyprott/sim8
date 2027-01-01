@@ -1061,6 +1061,8 @@ Results on seed 7 to 1 CE: successions within the house 70% → 83%, new rulers 
 
 Batch (16 seeds, 386237758+): every target passes; fallen states lasted a median of 221 years, kingdoms of 200,000+ 76; the world at 1 CE 142 million.
 
+**War rate: checked, no change.** China’s Spring and Autumn period (770–476 BCE) is a benchmark system of many rival states: 148 states are named in the chronicles, 128 of them absorbed by the four largest by the end, about 0.67% a year or a median life near 100 years, and some 540 interstate wars are counted (Tanner), about 0.067 wars a state a year in either role among some 55 states on average. The model’s kingdoms fight 0.069 wars of conquest or tribute a year and last a median of about 77 years (seed 7 to 1 CE); states 221–234. `war_rate` (0.01 a pair a year before modifiers) stays. Hsu’s larger count, 1,211 wars, would double the historical rate. Spring and Autumn was a time of consolidation; city-states elsewhere (Sumer, the Greek poleis, the Maya) lasted centuries, mostly as clients of hegemons, which the model now allows.
+
 ## Rivers that carry water
 
 A floodplain to farm, riverside pasture in a dry land, salt from canal irrigation and the defender’s river crossing all came from a catchment of 100,000 km² (`upar`), whatever fell on it, so the dry wadis of the Sahara and Arabia counted as rivers like the Nile. On the failing CI draw nearly 4 million people farmed rice and sorghum where under 50 mm of rain falls, all on such wadis; the Sahara held 6–9 million farmers in 1000 BCE and Arabia 7 million (0.9 and 1.1 million before the steppe changes, which had hidden this behind the first-year penalty), and realms of 6–13 million km² grew across them.
