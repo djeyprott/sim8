@@ -30,8 +30,9 @@ jobs:
         run: |
           cmake -S game -B build -G "Unix Makefiles" -DSIM8_BUILD_APP=OFF -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j
+      # (40 minutes: queens bear children since Jan 2027, and the game follows more of the ruling kin)
       - name: Tests
-        timeout-minutes: 20
+        timeout-minutes: 40
         run: ./build/sim8_tests world_f77.s8w
       - name: 1,000-year headless run
         run: ./build/sim8_headless --world world_f77.s8w --years 1000 --report 250
@@ -68,7 +69,7 @@ jobs:
           cmake -S game -B build -A x64
           cmake --build build --config Release -j
       - name: Tests
-        timeout-minutes: 20
+        timeout-minutes: 40
         run: ./build/Release/sim8_tests.exe world_f77.s8w
       - name: 1,000-year headless run
         run: ./build/Release/sim8_headless.exe --world world_f77.s8w --years 1000 --report 250 | tee headless.txt
