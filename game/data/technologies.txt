@@ -189,6 +189,10 @@ major
 # Iron is smelted where bronze-smiths had worked hot furnaces for a long time: Anatolia and the Levant, about two
 # thousand years after bronze (bloomery iron spreads from about 1200 BCE). The rate is calibrated to that, not
 # measured: it was 4e-8 with copper alone needed, and iron came 500-800 years after the first states (2900-3900 BCE).
+# Invented under any ruler, not only a state: West Africa's first ironworkers (about 800 BCE) lived under none, and
+# with a state needed, runs whose states sat in forestless floodplains had no iron by 1 CE (half of one CI draw).
+# Then 2e-8: at 4e-9 some ten million who could invent it (bronze, a ruler, ore and woods) would wait some 17,000
+# years, and half of six runs had none by 1 CE.
 tech iron
 name ironworking
 category materials
@@ -196,9 +200,9 @@ held common
 needs bronze
 takes
 when producers
-invent state iron forest
+invent ruled iron forest
 boost town 2
-rate 4e-9
+rate 2e-8
 spread 0.03
 minpop 3000
 effect war 0.3

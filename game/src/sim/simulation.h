@@ -200,8 +200,14 @@ struct PopulationParams {
     double field_rate = 1.5e-3;
     double field_seed = 0.03;            // how readily improvement starts on new fields
     double field_decay = 0.003;          // per year, of land no one farms
-    double field_iron = 2.0;             // how far beyond the best-worked land iron lets farmers go (manuring, short
-                                         // fallow, drains, terraced valleys), at full skill: fields to 1 + this
+    // How far beyond the best-worked land iron lets farmers go (axes for the woods and heavy soils, ploughshares,
+    // spades for drains and terraces, manuring and rotation), at full skill: fields to 1 + this. By how often the land
+    // is cropped (Boserup's R, 100 x years cropped / years in the cycle): new clearings are forest fallow (R 5-10), the
+    // best of the bronze age short fallow (crop two years, rest two, R 50: 0.22 to 1.6 is the same step, 7 times), and
+    // iron's best annual cropping with rotation (R 100, the Han's and Rome's best land): twice 1.6, 3.2, field level
+    // 2.16. (It was 2.0, unsourced, 2.7 times the bronze-age best: a run with iron by 1000 BCE held two to three times
+    // the people of one without.) Two crops a year come only to paddies (FarmParams::paddy_extra).
+    double field_iron = 1.16;
     double herd_max_growth = 0.008;
     double farm_store_years = 0.5;       // granaries
     double herd_store_years = 0.25;      // herds are food on the hoof
