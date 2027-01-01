@@ -72,7 +72,7 @@ private:
 };
 
 struct FarmParams {
-    double farm_density = 2.5;       // people per km^2 of farmed arable land, best crop, average soil
+    double farm_density = 20.0;      // people per km^2 of farmed arable land, best crop, average soil (WIP rescale)
     double tropical_burden = 0.5;    // share of that lost in the hot, wet tropics (soils, malaria, tsetse)
     double arable_share = 0.33;      // share of flat, usable land that early farmers could till
     // On river floodplains with basin irrigation, at long-worked yield and Bronze Age skills: Butzer (1976) puts
