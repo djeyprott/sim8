@@ -214,7 +214,7 @@ takes
 when producers
 invent ruled iron forest
 boost town 2
-rate 2e-8
+rate 7e-9
 spread 0.03
 minpop 3000
 effect war 0.3
@@ -513,9 +513,9 @@ tech coinage
 name coinage
 category knowledge
 held scribes
-needs writing bronze | writing iron
+needs writing iron
 when state town
-rate 1e-6
+rate 1e-7
 spread 0.03
 effect income 0.2
 major

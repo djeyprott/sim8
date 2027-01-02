@@ -111,6 +111,7 @@ int main(int argc, char** argv) {
         double world = 0, cont[CT_COUNT] = {}, ruled = 0, states = 0, writes = 0, iron = 0, largest_area = 0, largest_pop = 0;
         double founded_share = 0, faiths_founded = 0, ruled_founded = 0, widest = 0, holy_wars = 0, persecutions = 0,
                schisms = 0, abolitions = 0, societies = 0, slave_share = 0, worst_wave_share = 0;
+        double first_iron = 1e9, first_coin = 1e9;   // year of the first invention, 1e9 if none yet
     };
     std::vector<Late> late(seeds);
     std::vector<double> big_life(seeds, 0);   // states (three tiers) that fell: median life
@@ -819,6 +820,11 @@ int main(int argc, char** argv) {
                 L.states = last.share[TR_STATE];
                 L.writes = last.share[TR_WRITING];
                 L.iron = last.share[TR_IRON];
+                {   const TechTable& T = techs();
+                    auto first = [&](int id) { return id >= 0 && st.tech_first[size_t(id)] ? double(st.events[st.tech_first[size_t(id)] - 1].year) : 1e9; };
+                    L.first_iron = first(T.iron);
+                    L.first_coin = first(T.find("coinage"));
+                }
                 double in_states = 0, held = 0, all = 0, fd = 0;
                 const Groups& GG = st.groups;
                 for (size_t g = 0; g < GG.slots(); ++g) {
@@ -1416,6 +1422,13 @@ int main(int argc, char** argv) {
         line("people under any ruler", q([](const Late& L) { return L.ruled; }), 100, "%");
         line("people in realms that write", q([](const Late& L) { return L.writes; }), 100, "%");
         line("people who know iron", q([](const Late& L) { return L.iron; }), 100, "%");
+        {   auto yr = [](double y) { return y < 1e8 ? format_year(int64_t(y)) : std::string("not yet"); };
+            std::printf("         first iron, by run:");
+            for (int k = 0; k < seeds; ++k) std::printf(" %s", yr(late[k].first_iron).c_str());
+            std::printf("\n         first coinage, by run:");
+            for (int k = 0; k < seeds; ++k) std::printf(" %s", yr(late[k].first_coin).c_str());
+            std::printf("\n");
+        }
         line("largest realm", q([](const Late& L) { return L.largest_area; }), 1e-6, "M km2");
         line("largest realm's people", q([](const Late& L) { return L.largest_pop; }), 1e-6, "M");
         line("faiths founded by prophets, all told", q([](const Late& L) { return L.faiths_founded; }), 1, "");
@@ -1431,6 +1444,16 @@ int main(int argc, char** argv) {
         line("worst epidemic wave since 1000 BCE (share of world)", q([](const Late& L) { return L.worst_wave_share; }), 100, "%");
         // The classical world's worst plague, the Antonine (165 CE, smallpox or measles), killed perhaps a few percent of
         // the world; plague pandemics like Justinian's came centuries apart. (Checked from 1000 years on.)
+        // Iron was first smelted for use in Anatolia about 1800-1400 BCE and made tools across the Near East from about
+        // 1200 BCE (later in Europe, India and China); coins were first struck in Lydia about 630 BCE, in China and the
+        // Ganges valley within a century or two after. Both bands are wide: a history is one draw.
+        if (late[0].year >= 0) {
+            const auto fi = q([](const Late& L) { return L.first_iron; }), fc = q([](const Late& L) { return L.first_coin; });
+            check(quantile(fi, 0.5) >= -2000 && quantile(fi, 0.5) <= -800, "iron is first worked about 2000-800 BCE (median run)",
+                  quantile(fi, 0.5));
+            check(quantile(fc, 0.5) >= -1100 && quantile(fc, 0.5) <= -200, "coins are first struck about 1100-200 BCE (median run)",
+                  quantile(fc, 0.5));
+        }
         if (extend >= 1000) {
             const auto ww = q([](const Late& L) { return L.worst_wave_share; });
             check(quantile(ww, 0.5) <= 0.08 && quantile(ww, 1) <= 0.15,
