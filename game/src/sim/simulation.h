@@ -211,6 +211,14 @@ struct PopulationParams {
     double field_rate = 1.5e-3;
     double field_seed = 0.03;            // how readily improvement starts on new fields
     double field_decay = 0.003;          // per year, of land no one farms
+    // Clearing for the market (design doc: "Clearing"): where a money economy reaches the farmers (their realm's
+    // keepers know coinage, and a market town is near to sell to), farmers pressed for land take the rest of the
+    // farmable land under the plough to pay taxes in coin and feed towns and armies. Before, a third of it is worked
+    // (FarmParams::arable_share); Roman Rhineland farmed nearly 90% of the suitable land within two centuries of the
+    // conquest (Zimmermann, Hilpert and Wendt 2009: 1.8 people per km^2 in the Iron Age, 14.4 under Rome, over the
+    // region). cell_cleared runs 0 (a third) to 1 (clear_full).
+    double clear_full = 0.9;             // share of farmable land worked when all is cleared
+    double clear_rate = 4.6e-3;          // per year at full pressure, of what is left: half in 150 years (calibrated)
     // How far beyond the best-worked land iron lets farmers go (axes for the woods and heavy soils, ploughshares,
     // spades for drains and terraces, manuring and rotation), at full skill: fields to 1 + this. By how often the land
     // is cropped (Boserup's R, 100 x years cropped / years in the cycle): new clearings are forest fallow (R 5-10), the
@@ -672,6 +680,7 @@ struct SimState {
     std::vector<uint8_t> faith_policy;                // per polity: FP_ toward those of other faiths
     std::vector<float> cell_church;                   // per cell: share of its land held by the temples
     std::vector<float> cell_fields;                   // per cell: how far its fields are improved (0 new .. 1 long worked)
+    std::vector<float> cell_cleared;                  // per cell: how far the market has cleared the rest of its farmable land
     std::vector<float> cell_salt;                     // per cell: salinity of its irrigated floodplain, dS/m (FarmParams::salt_in)
     std::vector<float> cell_dole;                     // per cell: grain shipped in for its people this year, person-years (annona)
     std::vector<float> cell_dole_room;                // ...and as much as the crown could afford to ship: room for newcomers

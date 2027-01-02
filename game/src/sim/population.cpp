@@ -90,6 +90,7 @@ void Simulation::compute_capacity() {
     const uint32_t n = world_.n;
     state_.capacity.resize(n);
     if (state_.cell_fields.size() != n) state_.cell_fields.assign(n, 0.0f);
+    if (state_.cell_cleared.size() != n) state_.cell_cleared.assign(n, 0.0f);
     if (state_.cell_salt.size() != n) state_.cell_salt.assign(n, 0.0f);
     cell_aquatic_.resize(n);
     jobs_.parallel_for(n, kCellChunk, [&](size_t b, size_t e, size_t) {
@@ -479,6 +480,7 @@ void Simulation::population_year() {
             }
             if (const float sod = sod_share(T, R); sod > 0 && (heavy_plough_slot_ < 0 || G.tech[size_t(g) * kMaxCommonTech + size_t(heavy_plough_slot_)] == 0))
                 fraw -= (fraw - flood_part) * float(farm_.sod_loss) * sod;   // (the ard cannot break the steppe's sod)
+            fraw += (fraw - flood_part) * state_.cell_cleared[c] * float(P.clear_full / farm_.arable_share - 1.0);   // (cleared for the market)
             const float fc = ((fraw - flood_part) * fields + flood_part * std::min(fields, float(P.field_full))) *
                              (1.0f + group_mod(uint32_t(g), TE_FARM));
             const bool riders = horse_archery_slot_ >= 0 && size_t(g) * kMaxCommonTech + size_t(horse_archery_slot_) < G.tech.size() &&
@@ -667,15 +669,22 @@ void Simulation::population_year() {
         s += add - float(farm_.salt_leach) * s;
     }
     // Fields improve under the pressure of the farmers working them (PopulationParams::field_rate), faster near a market.
+    const int coin_slot = [] { const int id = techs().find("coinage"); return id >= 0 ? techs()[size_t(id)].slot : -1; }();
     for (uint32_t c = 0; c < n; ++c) {
         float& fl = state_.cell_fields[c];
         if (cell_pfarm_[c] <= 0) {
             fl *= 1.0f - float(P.field_decay);
+            state_.cell_cleared[c] *= 1.0f - float(P.field_decay);
             continue;
         }
         float muster = 1.0f;
         if (c < state_.cell_market.size() && state_.cell_market[c] >= 0) muster *= 1.5f;   // (a market to sell to)
         const float pressure = std::min(cell_u_[c], 1.0f);
+        if (coin_slot >= 0 && c < state_.cell_market.size() && state_.cell_market[c] >= 0 && state_.cell_owner[c] &&
+            polity_knows(state_.cell_owner[c] - 1, coin_slot) >= 64) {   // (a money economy: PopulationParams::clear_rate)
+            float& cl = state_.cell_cleared[c];
+            cl = std::min(1.0f, cl + float(P.clear_rate) * pressure * (1.0f - cl));
+        }
         // How far the land can be worked: with iron (axes for the woods and the heavy soils, ploughshares, spades
         // for drains and terraces) farmers pressed for land go on past the best of the bronze-age field.
         // Paddies take rice fields further still, iron or none (the works are earth, water and labour).
