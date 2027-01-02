@@ -228,7 +228,11 @@ float farm_capacity(const World& w, const SpeciesTable& sp, const FarmParams& fp
         if (flood_plain) {   // floodplains are farmed whatever the rain, if it is warm enough
             const SpeciesInfo& s = sp[size_t(b)];
             // Flood farming belongs to warm valleys (Nile, Mesopotamia, Indus); cold steppe rivers give little.
-            float fl = soft(temp, s.tmin, s.tmax, 3.0f) * s.yield * (s.irrigable ? 1.3f : 1.0f) * sp.adapted(size_t(b), lat) *
+            // It is sown on the falling flood and grows in the cool season (Egypt's and Sumer's barley, emmer and
+            // wheat): a summer crop needs water through the heat, which only canal works bring (Egypt's rice and
+            // summer crops came with perennial irrigation, Mesopotamia's rice in the Persian era).
+            const float summer = s.cool_season ? 1.0f : std::clamp(canals, 0.0f, 1.0f);
+            float fl = summer * soft(temp, s.tmin, s.tmax, 3.0f) * s.yield * (s.irrigable ? 1.3f : 1.0f) * sp.adapted(size_t(b), lat) *
                        season(sp, fp, size_t(b), temp) *
                        (s.cool_season ? 1.0f - lowland_tropics(lat, elev) : 1.0f) *
                        std::clamp((temp - 6.0f) / 8.0f, 0.0f, 1.0f) * salt_yield(s, salt);
@@ -331,7 +335,7 @@ uint64_t usable_species(const World& w, const SpeciesTable& sp, const FarmParams
         const SpeciesInfo& s = sp[size_t(b)];
         bool ok = sp.fit(size_t(b), temp, precip, elev, lat) > 0.2f;   // worth the trouble of keeping
         if (!ok && river && s.role == ROLE_HERD) ok = herd_river_fit(sp, size_t(b), temp, lat) > 0.2f;   // river pasture
-        if (!ok && river && s.role == ROLE_STAPLE)   // a floodplain crop, as in farm_capacity
+        if (!ok && river && s.role == ROLE_STAPLE && s.cool_season)   // a floodplain crop, as in farm_capacity (without canals)
             ok = soft(temp, s.tmin, s.tmax, 3.0f) * sp.adapted(size_t(b), lat) * (s.cool_season ? 1.0f - lowland_tropics(lat, elev) : 1.0f) > 0.2f &&
                  temp > 6.0f;
         if (ok) keep |= 1ull << b;

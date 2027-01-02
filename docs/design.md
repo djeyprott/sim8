@@ -1090,6 +1090,13 @@ The cradles were empty: at 2500 BCE the model’s Egypt held 0.13–0.56 million
 
 The batch (16 seeds, 386237758+, batch95) passed every target. At 1 CE (medians; before in brackets): world 158 million (142), Asia 86 million (75), Africa 33 million (31), Europe 26 million (23). On seeds 7 and 386237758 the North China box rose from 7.9 to 10–11 million and the Ganges from 7–8 to 9–11. China and India stay short: most of their gap is dry farming on the North China plain, which Han farmers worked at many times Roman Gaul’s density; the model gives it less than twice.
 
+**Flood-recession crops.** Asian rice was the main staple of the Congo basin (99%), the Guinea coast (84%) and Egypt (82–94%) by 1 CE, in two runs; it reached Egypt’s Nile by 4200 BCE and went up the river from there. On a floodplain every warm crop counted, and rice scored 1.3 × 1.3 = 1.69 against wheat’s 1.0. In history a desert valley’s flood crop was sown on the falling flood and grown in the cool season (Egypt’s and Sumer’s barley, emmer and wheat); summer crops need water through the heat, and came with perennial irrigation (Egypt’s rice and summer crops) or in the Persian era (Mesopotamia’s rice). Now a warm-season crop on a floodplain yields only as far as its farmers know canal works, and migrants keep a warm crop for the floodplain only with canals. Since the floodplain’s density multiplies by the crop’s yield, the old rule also made `flood_density`’s 45 per km² (Butzer’s Egypt) about 76 with rice; with wheat, the model’s Egypt holds 2.3–2.9 million at 1 CE (5.3–5.7 before; the section above aimed at 2.6, Roman Egypt about 4.5).
+
+- **Crops at 1 CE**, two runs: sorghum, African rice and yams across Africa south of the Sahara, no Asian rice; wheat on the Nile. The Congo basin and East Africa fell to 0.1–0.3 people per km², the Bantu lands’ early iron age probably somewhat more.
+- **Costs:** the Indus, Mesopotamia and the Oxus lose their rice and millet floodplains until canal works come; the inland Niger delta’s flood sorghum and floating rice, which grow on a wet-season flood, are lost too.
+
+The batch (16 seeds, 386237758+, batch96) passed every target. At 1 CE (medians; before in brackets): world 122 million (158), Africa 11 million (33; McEvedy 16.5), Asia 71 million (86), Europe 22 million (26). The world in 4000 BCE is unchanged (22 million).
+
 ### Consequences in other systems
 
 | System | Effect |
